@@ -224,6 +224,20 @@ pub fn busy_button(
         .on_press(on_press)
 }
 
+/// A button that is always enabled. It passes `disabled` because a defaulted prop panics (see
+/// [`ButtonProps::disabled`]).
+pub fn action(
+    variant: Variant,
+    label: impl Into<SharedString>,
+    on_press: impl Fn() + 'static,
+) -> impl IntoElement {
+    button()
+        .variant(variant)
+        .label(label.into())
+        .disabled(|| false)
+        .on_press(on_press)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

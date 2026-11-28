@@ -5,7 +5,7 @@
 use nsh_core::prelude::*;
 
 use crate::ui::{
-    button::{Variant, button},
+    button::{Variant, action},
     overlay::{Toasts, toasts},
     status::badge,
     surface, tokens,
@@ -81,20 +81,8 @@ pub fn diagnostics(
             view()
                 .flex_row()
                 .gap_2()
-                .child(
-                    button()
-                        .variant(Variant::Default)
-                        .label("Import")
-                        .disabled(|| false)
-                        .on_press(on_import),
-                )
-                .child(
-                    button()
-                        .variant(Variant::Default)
-                        .label("Export")
-                        .disabled(|| false)
-                        .on_press(on_export),
-                ),
+                .child(action(Variant::Default, "Import", on_import))
+                .child(action(Variant::Default, "Export", on_export)),
         )
         .child(toasts(&results))
 }

@@ -4,7 +4,7 @@
 use nsh_core::prelude::*;
 
 use crate::ui::{
-    button::{Variant, button},
+    button::{Variant, action},
     overlay::decision,
     tokens,
 };
@@ -59,23 +59,11 @@ pub fn clear_question(
                 view()
                     .flex_row()
                     .gap_2()
-                    .child(
-                        button()
-                            .variant(Variant::Destructive)
-                            .label("Clear")
-                            .disabled(|| false)
-                            .on_press(move || {
-                                confirmed.clone()();
-                                asked.set(false);
-                            }),
-                    )
-                    .child(
-                        button()
-                            .variant(Variant::Default)
-                            .label("Stay")
-                            .disabled(|| false)
-                            .on_press(move || asked.set(false)),
-                    ),
+                    .child(action(Variant::Destructive, "Clear", move || {
+                        confirmed.clone()();
+                        asked.set(false);
+                    }))
+                    .child(action(Variant::Default, "Stay", move || asked.set(false))),
             )
     })
 }
@@ -102,33 +90,15 @@ pub fn leave_decision(
                 view()
                     .flex_row()
                     .gap_2()
-                    .child(
-                        button()
-                            .variant(Variant::Primary)
-                            .label("Save and leave")
-                            .disabled(|| false)
-                            .on_press(move || {
-                                save(Answer::Save);
-                                stay.set(false);
-                            }),
-                    )
-                    .child(
-                        button()
-                            .variant(Variant::Default)
-                            .label("Discard")
-                            .disabled(|| false)
-                            .on_press(move || {
-                                discard(Answer::Discard);
-                                stay.set(false);
-                            }),
-                    )
-                    .child(
-                        button()
-                            .variant(Variant::Ghost)
-                            .label("Stay")
-                            .disabled(|| false)
-                            .on_press(move || stay.set(false)),
-                    ),
+                    .child(action(Variant::Primary, "Save and leave", move || {
+                        save(Answer::Save);
+                        stay.set(false);
+                    }))
+                    .child(action(Variant::Default, "Discard", move || {
+                        discard(Answer::Discard);
+                        stay.set(false);
+                    }))
+                    .child(action(Variant::Ghost, "Stay", move || stay.set(false))),
             )
     })
 }

@@ -11,7 +11,7 @@ use typr_core::store::{Grade, Id};
 
 use crate::screens::keymap::keystroke_of;
 use crate::ui::{
-    button::{Variant, button},
+    button::{Variant, action},
     prose::prose,
     status::badge,
     tokens,
@@ -174,15 +174,11 @@ fn study_view(
                         .text_sm()
                         .text_color(tokens::foreground),
                     )
-                    .child(
-                        view().flex_row().child(
-                            button()
-                                .variant(Variant::Default)
-                                .label("Back to the library")
-                                .disabled(|| false)
-                                .on_press(move || leave.clone()()),
-                        ),
-                    )
+                    .child(view().flex_row().child(action(
+                        Variant::Default,
+                        "Back to the library",
+                        move || leave.clone()(),
+                    )))
                     .into_element();
             }
             let lines: Vec<String> = session.with(|s| {
@@ -204,32 +200,18 @@ fn study_view(
             let grading_ok = session.with(|s| s.borrow().gradeable());
             let mut row = view().flex_row().gap_2();
             if reveal_ok {
-                row = row.child(
-                    button()
-                        .variant(Variant::Primary)
-                        .label("Show answer")
-                        .disabled(|| false)
-                        .on_press(reveal),
-                );
+                row = row.child(action(Variant::Primary, "Show answer", reveal));
             }
             if grading_ok {
                 let forgot = grade_forgot.clone();
                 let remembered = grade_remembered.clone();
                 row = row
-                    .child(
-                        button()
-                            .variant(Variant::Destructive)
-                            .label("Forgot")
-                            .disabled(|| false)
-                            .on_press(move || forgot(Grade::Forgot)),
-                    )
-                    .child(
-                        button()
-                            .variant(Variant::Default)
-                            .label("Remembered")
-                            .disabled(|| false)
-                            .on_press(move || remembered(Grade::Remembered)),
-                    );
+                    .child(action(Variant::Destructive, "Forgot", move || {
+                        forgot(Grade::Forgot)
+                    }))
+                    .child(action(Variant::Default, "Remembered", move || {
+                        remembered(Grade::Remembered)
+                    }));
             }
             row.into_element()
         }))

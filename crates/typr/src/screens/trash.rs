@@ -5,7 +5,7 @@ use nsh_core::prelude::*;
 use typr_core::store::{Id, Snapshot};
 
 use crate::ui::{
-    button::{Variant, button},
+    button::{Variant, action},
     surface, tokens,
 };
 
@@ -100,13 +100,7 @@ pub fn trash(
                                         .text_color(tokens::muted_foreground),
                                 ),
                         )
-                        .child(
-                            button()
-                                .variant(Variant::Ghost)
-                                .label("Restore")
-                                .disabled(|| false)
-                                .on_press(move || restore(id)),
-                        ),
+                        .child(action(Variant::Ghost, "Restore", move || restore(id))),
                 ),
             );
         }
@@ -129,31 +123,16 @@ pub fn trash(
                         .text_sm()
                         .text_color(tokens::destructive),
                     )
-                    .child(
-                        button()
-                            .variant(Variant::Ghost)
-                            .label("Cancel")
-                            .disabled(|| false)
-                            .on_press(move || confirming.set(false)),
-                    )
-                    .child(
-                        button()
-                            .variant(Variant::Destructive)
-                            .label("Destroy")
-                            .disabled(|| false)
-                            .on_press(move || {
-                                confirming.set(false);
-                                on_empty();
-                            }),
-                    )
+                    .child(action(Variant::Ghost, "Cancel", move || {
+                        confirming.set(false)
+                    }))
+                    .child(action(Variant::Destructive, "Destroy", move || {
+                        confirming.set(false);
+                        on_empty();
+                    }))
                     .into_element()
             } else {
-                button()
-                    .variant(Variant::Ghost)
-                    .label("Empty trash")
-                    .disabled(|| false)
-                    .on_press(move || confirming.set(true))
-                    .into_element()
+                action(Variant::Ghost, "Empty trash", move || confirming.set(true)).into_element()
             }
         };
         view().gap_4().child(footer).child(list).into_element()

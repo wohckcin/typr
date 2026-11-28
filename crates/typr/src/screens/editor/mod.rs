@@ -16,7 +16,7 @@ use typr_core::sides;
 use crate::screens::keymap::keystroke_of;
 
 use crate::ui::{
-    button::{Variant, button},
+    button::{Variant, action, button},
     prose::prose,
     source::{self, source_with},
     status::badge,
@@ -202,13 +202,11 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
             .p_4()
             .gap_2()
             .child(diagram_pane(diagram, cx))
-            .child(
-                button()
-                    .variant(Variant::Default)
-                    .label("Clear the diagram…")
-                    .disabled(|| false)
-                    .on_press(move || asking_clear.set(true)),
-            )
+            .child(action(
+                Variant::Default,
+                "Clear the diagram…",
+                move || asking_clear.set(true),
+            ))
             .child(clear_question(asking_clear, move || {
                 cx.emit(EditorEvent::ClearDiagram);
             }))
@@ -292,18 +290,14 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
                 .child({
                     // The way back, reachable without a key: it asks what the key asks.
                     let asking_again = asking;
-                    button()
-                        .variant(Variant::Ghost)
-                        .label("Back")
-                        .disabled(|| false)
-                        .on_press(move || {
-                            if dirty() {
-                                asking_again.set(true);
-                                return;
-                            }
-                            cx.emit(EditorEvent::Leave);
-                        })
-                        .into_element()
+                    action(Variant::Ghost, "Back", move || {
+                        if dirty() {
+                            asking_again.set(true);
+                            return;
+                        }
+                        cx.emit(EditorEvent::Leave);
+                    })
+                    .into_element()
                 })
                 // A narrow window wraps the state and Save under Back rather than clipping them.
                 .child(
@@ -363,50 +357,11 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
                                     return view().into_element();
                                 }
                                 let pressed_root = drawn_root.clone();
-                                button()
-                                    .variant(Variant::Default)
-                                    .label("Make it a diagram…")
-                                    .disabled(|| false)
-                                    .on_press(move || {
-                                        let root = pressed_root.clone();
-                                        spawn(async move {
-                                            let answer =
-                                                pick_paths(OpenDialog::files().multiple(false))
-                                                    .await;
-                                            let path = match first_picked(answer) {
-                                                Ok(Some(path)) => path,
-                                                Ok(None) => return,
-                                                Err(why) => {
-                                                    attach_error.set(Some(why.into()));
-                                                    return;
-                                                }
-                                            };
-                                            match attach_image(&path, root.as_path()) {
-                                                Ok(name) => {
-                                                    attach_error.set(None);
-                                                    cx.emit(EditorEvent::StartDiagram(
-                                                        DiagramStart { name },
-                                                    ));
-                                                }
-                                                Err(error) => attach_error.set(Some(
-                                                    crate::logging::describe(&error).into(),
-                                                )),
-                                            }
-                                        });
-                                    })
-                                    .into_element()
-                            }
-                        }))
-                        .child(
-                            button()
-                                .variant(Variant::Default)
-                                .label("Attach image…")
-                                .disabled(|| false)
-                                .on_press(move || {
-                                    let root = attach_root.clone();
+                                action(Variant::Default, "Make it a diagram…", move || {
+                                    let root = pressed_root.clone();
                                     spawn(async move {
                                         let answer =
-                                            pick_paths(OpenDialog::files().multiple(true)).await;
+                                            pick_paths(OpenDialog::files().multiple(false)).await;
                                         let path = match first_picked(answer) {
                                             Ok(Some(path)) => path,
                                             Ok(None) => return,
@@ -417,30 +372,53 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
                                         };
                                         match attach_image(&path, root.as_path()) {
                                             Ok(name) => {
-                                                let reference = image_reference(
-                                                    path.file_stem()
-                                                        .and_then(|stem| stem.to_str())
-                                                        .unwrap_or("image"),
-                                                    &name,
-                                                );
-                                                if !source::insert_at_caret(
-                                                    &source_handle,
-                                                    &reference,
-                                                ) {
-                                                    draft.update(|text| {
-                                                        *text = format!("{text}\n{reference}")
-                                                    });
-                                                    let text = draft.get_untracked();
-                                                    cx.emit(EditorEvent::Draft(CardText { text }));
-                                                }
                                                 attach_error.set(None);
+                                                cx.emit(EditorEvent::StartDiagram(DiagramStart {
+                                                    name,
+                                                }));
                                             }
                                             Err(error) => attach_error
                                                 .set(Some(crate::logging::describe(&error).into())),
                                         }
                                     });
-                                }),
-                        )
+                                })
+                                .into_element()
+                            }
+                        }))
+                        .child(action(Variant::Default, "Attach image…", move || {
+                            let root = attach_root.clone();
+                            spawn(async move {
+                                let answer = pick_paths(OpenDialog::files().multiple(true)).await;
+                                let path = match first_picked(answer) {
+                                    Ok(Some(path)) => path,
+                                    Ok(None) => return,
+                                    Err(why) => {
+                                        attach_error.set(Some(why.into()));
+                                        return;
+                                    }
+                                };
+                                match attach_image(&path, root.as_path()) {
+                                    Ok(name) => {
+                                        let reference = image_reference(
+                                            path.file_stem()
+                                                .and_then(|stem| stem.to_str())
+                                                .unwrap_or("image"),
+                                            &name,
+                                        );
+                                        if !source::insert_at_caret(&source_handle, &reference) {
+                                            draft.update(|text| {
+                                                *text = format!("{text}\n{reference}")
+                                            });
+                                            let text = draft.get_untracked();
+                                            cx.emit(EditorEvent::Draft(CardText { text }));
+                                        }
+                                        attach_error.set(None);
+                                    }
+                                    Err(error) => attach_error
+                                        .set(Some(crate::logging::describe(&error).into())),
+                                }
+                            });
+                        }))
                         .child(dynamic(move || match attach_error.get() {
                             Some(reason) => text(reason)
                                 .text_xs()

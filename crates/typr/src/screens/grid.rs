@@ -9,7 +9,12 @@ use nsh_core::prelude::*;
 pub use typr_core::schedule::{Schedule, schedule_of};
 use typr_core::store::Id;
 
-use crate::ui::{prose::prose, status::badge, surface, tokens};
+use crate::ui::{
+    button::{Variant, action},
+    prose::prose,
+    status::badge,
+    surface, tokens,
+};
 
 /// The width a tile is given: the window less the page's padding, shared across its columns.
 /// The width the grid has to work with: the window less the sidebar and the page's padding. The
@@ -125,10 +130,7 @@ pub fn grid(
 }
 
 fn button_new(on_new: impl Fn() + 'static) -> impl IntoElement {
-    crate::ui::button::button()
-        .label("New card")
-        .disabled(|| false)
-        .on_press(on_new)
+    action(Variant::Default, "New card", on_new)
 }
 
 /// A cell of the list. It keeps no state: every binding reads the tile at its current index.

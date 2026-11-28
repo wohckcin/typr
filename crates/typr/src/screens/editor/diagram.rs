@@ -7,7 +7,7 @@ use typr_core::store::MaskRect;
 
 use super::events::{Cover, Diagram, EditorEvent, GroupMerge, MaskAdded, MaskGroup};
 use crate::ui::{
-    button::{Variant, button},
+    button::{Variant, action},
     prose::prose,
     tokens,
 };
@@ -40,13 +40,11 @@ pub fn diagram_pane(diagram: Diagram, cx: Scope<EditorEvent>) -> impl IntoElemen
     let remove_rows = rows;
     let mut strip = view().flex_row().gap_2();
     for (index, row) in layer_rows.clone().into_iter().enumerate() {
-        strip = strip.child(
-            button()
-                .variant(Variant::Default)
-                .label(format!("group {}", row.group))
-                .disabled(|| false)
-                .on_press(move || picked.set(Some(index))),
-        );
+        strip = strip.child(action(
+            Variant::Default,
+            format!("group {}", row.group),
+            move || picked.set(Some(index)),
+        ));
     }
     view()
         .flex_1()
@@ -149,38 +147,26 @@ pub fn diagram_pane(diagram: Diagram, cx: Scope<EditorEvent>) -> impl IntoElemen
             view()
                 .flex_row()
                 .gap_2()
-                .child(
-                    button()
-                        .variant(Variant::Default)
-                        .label("Merge group")
-                        .disabled(|| false)
-                        .on_press(move || {
-                            let Some(index) = picked.get_untracked() else {
-                                return;
-                            };
-                            let group = merge_rows[index].group;
-                            let rects: Vec<Cover> = merge_rows
-                                .iter()
-                                .filter(|row| row.group == group)
-                                .copied()
-                                .collect();
-                            cx.emit(EditorEvent::MergeMasks(GroupMerge { group, rects }));
-                        }),
-                )
-                .child(
-                    button()
-                        .variant(Variant::Default)
-                        .label("Remove group")
-                        .disabled(|| false)
-                        .on_press(move || {
-                            let Some(index) = picked.get_untracked() else {
-                                return;
-                            };
-                            cx.emit(EditorEvent::RemoveMaskGroup(MaskGroup {
-                                group: remove_rows[index].group,
-                            }));
-                        }),
-                ),
+                .child(action(Variant::Default, "Merge group", move || {
+                    let Some(index) = picked.get_untracked() else {
+                        return;
+                    };
+                    let group = merge_rows[index].group;
+                    let rects: Vec<Cover> = merge_rows
+                        .iter()
+                        .filter(|row| row.group == group)
+                        .copied()
+                        .collect();
+                    cx.emit(EditorEvent::MergeMasks(GroupMerge { group, rects }));
+                }))
+                .child(action(Variant::Default, "Remove group", move || {
+                    let Some(index) = picked.get_untracked() else {
+                        return;
+                    };
+                    cx.emit(EditorEvent::RemoveMaskGroup(MaskGroup {
+                        group: remove_rows[index].group,
+                    }));
+                })),
         )
 }
 

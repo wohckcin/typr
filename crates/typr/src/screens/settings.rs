@@ -14,7 +14,7 @@ pub use typr_core::store::check_new_card_cap;
 use typr_core::store::{Db, Theme};
 
 use crate::ui::{
-    button::{Variant, button},
+    button::{Variant, action, button},
     input::field,
     rows::{rows, setting_row},
     segmented::segmented,
@@ -262,36 +262,21 @@ pub fn settings(
         "Import a library",
         Rc::new(move || {
             let import = import.clone();
-            button()
-                .variant(Variant::Default)
-                .label("Import")
-                .disabled(|| false)
-                .on_press(move || import())
-                .into_element()
+            action(Variant::Default, "Import", move || import()).into_element()
         }),
     ));
     list.push((
         "Export the library",
         Rc::new(move || {
             let export = export.clone();
-            button()
-                .variant(Variant::Default)
-                .label("Export")
-                .disabled(|| false)
-                .on_press(move || export())
-                .into_element()
+            action(Variant::Default, "Export", move || export()).into_element()
         }),
     ));
     list.push((
         "Diagnostics",
         Rc::new(move || {
             let diagnostics = diagnostics.clone();
-            button()
-                .variant(Variant::Ghost)
-                .label("Open diagnostics")
-                .disabled(|| false)
-                .on_press(move || diagnostics())
-                .into_element()
+            action(Variant::Ghost, "Open diagnostics", move || diagnostics()).into_element()
         }),
     ));
     let mut card = rows();
