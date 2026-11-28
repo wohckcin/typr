@@ -24,24 +24,3 @@ pub fn Surface(props: SurfaceProps) -> impl IntoElement {
         .border_color(tokens::border)
         .child(props.children)
 }
-
-/// A placeholder's props.
-#[derive(Clone, PartialEq, Props)]
-#[non_exhaustive]
-pub struct PlaceholderProps {
-    /// What it stands in for.
-    pub children: Children,
-}
-
-/// A tile-shaped placeholder for a slot with nothing in it yet: a dashed border, not a filled card.
-#[component]
-pub fn Placeholder(props: PlaceholderProps) -> impl IntoElement {
-    view()
-        .p_4()
-        .gap_2()
-        .rounded(tokens::radius)
-        .border_1()
-        .border_dashed()
-        .border_color(tokens::border)
-        .child(props.children)
-}
