@@ -6,31 +6,6 @@ use typr_core::store::{MaskRect, MaskRow};
 
 use super::fields::TemplateField;
 
-/// A rectangle as fractions of the picture.
-#[derive(Clone, Copy, Debug, Default, PartialEq, JsObject)]
-#[non_exhaustive]
-pub struct Rect {
-    pub x: f32,
-    pub y: f32,
-    pub w: f32,
-    pub h: f32,
-}
-
-impl Rect {
-    pub(super) fn of(rect: MaskRect) -> Rect {
-        Rect {
-            x: rect.x,
-            y: rect.y,
-            w: rect.w,
-            h: rect.h,
-        }
-    }
-
-    pub(super) fn rect(self) -> MaskRect {
-        MaskRect::new(self.x, self.y, self.w, self.h)
-    }
-}
-
 /// One cover on a diagram's picture: the group it belongs to, and its rectangle as fractions of
 /// the picture.
 #[derive(Clone, Copy, Debug, Default, PartialEq, JsObject)]
@@ -68,13 +43,7 @@ impl Cover {
 
     /// The rectangle the store holds.
     pub(super) fn rect(&self) -> MaskRect {
-        Rect {
-            x: self.x,
-            y: self.y,
-            w: self.w,
-            h: self.h,
-        }
-        .rect()
+        MaskRect::new(self.x, self.y, self.w, self.h)
     }
 }
 
@@ -145,8 +114,8 @@ pub struct MaskAdded {
 pub struct GroupMerge {
     /// The group the rectangles belong to.
     pub group: u32,
-    /// Every rectangle of that group.
-    pub rects: Vec<Rect>,
+    /// Every cover of that group.
+    pub rects: Vec<Cover>,
 }
 
 /// One group of covers, to be let go.

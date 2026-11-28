@@ -32,7 +32,7 @@ pub use diagram::{cover_box, diagram_pane, rect_from_corners};
 pub use dialogs::{Answer, Leaving, clear_question, leave_decision, leaving_choice};
 pub use events::{
     CardText, Cover, Diagram, DiagramStart, EditorEvent, FieldValues, GroupMerge, MaskAdded,
-    MaskGroup, Rect, Template,
+    MaskGroup, Template,
 };
 pub use fields::{TemplateField, field_table, template_preview};
 

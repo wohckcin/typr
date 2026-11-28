@@ -5,7 +5,7 @@ use nsh_core::prelude::*;
 use nsh_core::{TouchEvent, TouchPhase};
 use typr_core::store::MaskRect;
 
-use super::events::{Cover, Diagram, EditorEvent, GroupMerge, MaskAdded, MaskGroup, Rect};
+use super::events::{Cover, Diagram, EditorEvent, GroupMerge, MaskAdded, MaskGroup};
 use crate::ui::{
     button::{Variant, button},
     prose::prose,
@@ -159,10 +159,10 @@ pub fn diagram_pane(diagram: Diagram, cx: Scope<EditorEvent>) -> impl IntoElemen
                                 return;
                             };
                             let group = merge_rows[index].group;
-                            let rects: Vec<Rect> = merge_rows
+                            let rects: Vec<Cover> = merge_rows
                                 .iter()
                                 .filter(|row| row.group == group)
-                                .map(|row| Rect::of(row.rect()))
+                                .copied()
                                 .collect();
                             cx.emit(EditorEvent::MergeMasks(GroupMerge { group, rects }));
                         }),
