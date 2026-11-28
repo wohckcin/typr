@@ -63,6 +63,7 @@ impl EditorController {
 
     /// Opens a card in the editor after loading any stored draft from the store worker.
     pub(super) fn open(&self, id: Id) {
+        tracing::debug!(card = id, "opening card in editor");
         self.save_error.set(None);
         self.save_in_flight.set(false);
         self.leave_after_save.set(false);
@@ -79,7 +80,7 @@ impl EditorController {
                     Err(error) => {
                         // The saved card is intact, so the editor opens without the draft and says so.
                         let why = crate::logging::describe(&error);
-                        log::warn!("the draft was refused: {why}");
+                        tracing::warn!(card = id, error = %why, "draft load refused");
                         save_error.set(Some(why.into()));
                         None
                     }
@@ -102,6 +103,7 @@ impl EditorController {
         ) else {
             return;
         };
+        tracing::info!(deck, "creating new card");
         let draft = Rc::clone(&self.draft);
         let save_error = self.save_error;
         let save_in_flight = Rc::clone(&self.save_in_flight);
@@ -217,6 +219,7 @@ impl EditorController {
                 let draft_ref = Rc::clone(&self.draft);
                 let screen = self.screen;
                 move || {
+                    tracing::debug!(card = id, "discarding card draft");
                     // Discarding drops the stored draft, so the next open is the card.
                     *draft_ref.borrow_mut() = None;
                     bridge.quiet_apply(Command::SetDraft {
@@ -232,6 +235,7 @@ impl EditorController {
                 let leave_after_save = Rc::clone(&self.leave_after_save);
                 let screen = self.screen;
                 move || {
+                    tracing::info!(card = id, "trashing card from editor");
                     *draft_ref.borrow_mut() = None;
                     save_error.set(None);
                     leave_after_save.set(false);
@@ -322,6 +326,7 @@ impl EditorController {
                     save_in_flight_done.set(false);
                     match result {
                         Ok(_) => {
+                            tracing::info!("card saved");
                             *draft_done.borrow_mut() = None;
                             if leave_after_save_done.replace(false) {
                                 screen.set(Screen::Library);

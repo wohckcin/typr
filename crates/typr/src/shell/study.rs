@@ -100,7 +100,7 @@ impl StudyController {
                     Ok(_) => Vec::new(),
                     Err(error) => {
                         let why = crate::logging::describe(&error);
-                        log::error!("the queue was refused: {why}");
+                        tracing::error!(?queue, error = %why, "study queue refused");
                         // The study screen is not open yet, so the sidebar is where the person looks.
                         sidebar.refuse(format!("The study queue could not be loaded: {why}"));
                         Vec::new()
@@ -111,6 +111,7 @@ impl StudyController {
                 if entries.is_empty() {
                     return;
                 }
+                tracing::info!(?queue, cards = entries.len(), "study session started");
                 let step = snapshot.settings.learning_step_ms();
                 refused.set(false);
                 version.update(|v| *v += 1);
@@ -134,6 +135,7 @@ impl StudyController {
             version,
             refused,
             move |card: Id, key: String, grade: Grade| {
+                tracing::debug!(card, key = %key, ?grade, "study card graded");
                 let command = Command::Grade {
                     card,
                     key,
@@ -169,6 +171,7 @@ impl StudyController {
                 sent
             },
             move || {
+                tracing::debug!("leaving study session");
                 screen.set(Screen::Library);
                 bridge_leave.reopen();
             },

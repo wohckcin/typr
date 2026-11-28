@@ -70,17 +70,17 @@ pub fn open_from_environment() -> Result<Db, OpenError> {
                 name: name.to_owned(),
             };
             db.apply(&first, SystemClock.now_ms())?;
-            log::info!("library was empty, so it starts with the deck {first:?} made");
+            tracing::info!(deck = name, "seeded starter deck");
         }
     }
     // What a report needs to tell a migrated library from a refused or unopened one.
     let facts = db.schema_facts();
-    log::info!(
-        "library {} schema {} -> {}, {} migrations",
-        db.path().display(),
-        facts.found,
-        facts.written,
-        facts.applied
+    tracing::info!(
+        path = %db.path().display(),
+        found = facts.found,
+        written = facts.written,
+        applied = facts.applied,
+        "library opened"
     );
     Ok(db)
 }

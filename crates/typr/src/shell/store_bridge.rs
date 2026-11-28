@@ -202,6 +202,7 @@ impl StoreBridge {
         let started = std::time::Instant::now();
         match handle.submit(command) {
             Ok(id) => {
+                tracing::debug!(id, command = name, "store command submitted");
                 self.pending.borrow_mut().insert(
                     id,
                     PendingCommand {
@@ -289,19 +290,13 @@ impl StoreBridge {
 
 /// Logs a refused command, and stops the library when the refusal is fatal.
 fn note_refusal(error: &StoreError, stopped: Signal<bool>) {
+    let why = crate::logging::describe(error);
     if error.is_fatal() {
         stopped.set(true);
-    }
-    let level = if error.is_fatal() {
-        log::Level::Error
+        tracing::error!(error = %why, "store refused a command");
     } else {
-        log::Level::Warn
-    };
-    log::log!(
-        level,
-        "store refused a command: {}",
-        crate::logging::describe(error)
-    );
+        tracing::warn!(error = %why, "store refused a command");
+    }
 }
 
 fn drain_events(
@@ -318,10 +313,10 @@ fn drain_events(
                 let why = crate::logging::describe(&error);
                 if error.is_fatal() {
                     stopped.set(true);
-                    log::error!("store worker reported an error: {why}");
+                    tracing::error!(error = %why, "store worker reported an error");
                 } else {
                     // A snapshot that could not be re-read: the worker keeps running.
-                    log::warn!("store worker reported an error: {why}");
+                    tracing::warn!(error = %why, "store worker reported an error");
                     results.push(format!("The library could not be re-read: {why}").into());
                 }
             }
@@ -335,12 +330,25 @@ fn drain_events(
                         let millis =
                             u32::try_from(entry.started.elapsed().as_millis()).unwrap_or(u32::MAX);
                         if millis >= SLOW_COMMAND_MS {
+                            tracing::warn!(
+                                id = event.id,
+                                command = entry.name,
+                                duration_ms = millis,
+                                "slow store command"
+                            );
                             slow.update(|list| {
                                 list.push(SlowCommand {
                                     name: entry.name.into(),
                                     millis,
                                 })
                             });
+                        } else {
+                            tracing::debug!(
+                                id = event.id,
+                                command = entry.name,
+                                duration_ms = millis,
+                                "store command completed"
+                            );
                         }
                     }
                     Err(error) => {

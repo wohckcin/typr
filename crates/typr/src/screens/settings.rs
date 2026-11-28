@@ -192,7 +192,7 @@ fn path_control(label: &'static str, path: PathBuf) -> impl IntoElement {
                     let path = reveal.clone();
                     spawn(async move {
                         if let Err(error) = reveal_path(path).await {
-                            log::warn!("the file manager did not open: {error}");
+                            tracing::warn!(%error, "the file manager did not open");
                         }
                     });
                 }),

@@ -242,6 +242,7 @@ pub fn shell_over(
                             true,
                             Some(Box::new(move |result| match result {
                                 Ok(_) => {
+                                    tracing::info!(deck = deck_id, "deck deleted");
                                     state.select(&next_key.into());
                                     screen.set(Screen::Library);
                                 }
@@ -394,6 +395,7 @@ fn bind_theme(theme: Signal<Theme>, bridge: StoreBridge) {
     effect(move || {
         let chosen = theme.get();
         if chosen != stored_theme.get() {
+            tracing::info!(?chosen, "theme changed");
             stored_theme.set(chosen);
             bridge.apply(Command::SetSetting {
                 key: SettingKey::Theme,
@@ -419,7 +421,9 @@ fn command_runner(
     palette_open: Signal<bool>,
     panel_open: Signal<bool>,
 ) -> Rc<dyn Fn(Key)> {
-    Rc::new(move |command: Key| match command {
+    Rc::new(move |command: Key| {
+        tracing::debug!(command = command.name(), "keymap command");
+        match command {
         Key::StartDueSession => study.start(typr_core::screen::Queue::Due),
         Key::StartNewSession => study.start(typr_core::screen::Queue::New),
         Key::NewCard => editor.new_card(state),
@@ -441,6 +445,7 @@ fn command_runner(
         Key::ShowPalette => palette_open.update(|open| *open = !*open),
         Key::ShowShortcuts => panel_open.update(|open| *open = !*open),
         _ => {}
+        }
     })
 }
 
@@ -464,6 +469,7 @@ fn sidebar_picker(
 ) -> impl Fn(&SharedString) + Clone + 'static {
     move |key: &SharedString| {
         if let Some(name) = key.strip_prefix(NEW_DECK_PREFIX) {
+            tracing::info!(name, "creating deck");
             bridge.submit(
                 Command::CreateDeck {
                     parent: None,
@@ -480,6 +486,7 @@ fn sidebar_picker(
                 })),
             );
         } else {
+            tracing::debug!(key = %key, "sidebar selected");
             state.select(key);
             screen.set(screen_for(key));
         }
@@ -498,10 +505,10 @@ pub fn App() -> impl IntoElement {
     if let Ok(root) = crate::paths::data_root() {
         match crate::logging::install(
             &crate::paths::logs_root(&root),
-            crate::logging::level_from_env(),
+            crate::logging::filter_from_env(),
         ) {
-            Ok(path) => log::info!("typr starts; log at {}", path.display()),
-            Err(error) => log::error!("the log could not be installed: {error}"),
+            Ok(path) => tracing::info!(path = %path.display(), "typr starts"),
+            Err(error) => tracing::error!(%error, "the log could not be installed"),
         }
     }
     // Fields are set one by one: both structs are `#[non_exhaustive]`.
@@ -534,7 +541,7 @@ fn library_shell() -> AnyElement {
                 }
                 Err(error) => {
                     let why = crate::logging::describe(&error);
-                    log::error!("store worker failed to start: {why}");
+                    tracing::error!(error = %why, "store worker failed to start");
                     shell_over(None, Snapshot::default(), false, library, Some(why.into()))
                         .into_element()
                 }
@@ -542,7 +549,7 @@ fn library_shell() -> AnyElement {
         }
         Err(error) => {
             let why = crate::logging::describe(&error);
-            log::error!("library did not open: {why}");
+            tracing::error!(error = %why, "library did not open");
             shell_over(
                 None,
                 Snapshot::default(),

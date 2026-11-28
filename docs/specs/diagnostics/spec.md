@@ -47,19 +47,19 @@ The backend SHALL report a stoppage only through the answers and events it alrea
 - **WHEN** the backend's normal dependency graph is listed
 - **THEN** it names no logging crate, and no file or directory helper from the desktop toolkit
 
-### Requirement: Failures are recorded in one log file
+### Requirement: Failures are recorded in rolling log files
 
-The application SHALL append failure records to a log file inside the application's logs folder. The file SHALL be bounded: when it exceeds a fixed size, the application SHALL keep the previous file as one rotated copy and start a new one, so at most two files exist. The log path SHALL follow the same root the rest of the application's data uses.
+The application SHALL append log records to daily rolling log files inside the application's logs folder (`typr.*.log`), bounded to at most seven daily files via `tracing-appender`, and SHALL also write filtered records to stderr via `tracing-subscriber`. The log path SHALL follow the same root the rest of the application's data uses.
 
 #### Scenario: A failure is written to the log
 
 - **WHEN** the library cannot be opened at startup
-- **THEN** the log file contains a record of that failure, under the logs folder of the configured root
+- **THEN** the daily log file contains a record of that failure, under the logs folder of the configured root
 
-#### Scenario: The log does not grow without limit
+#### Scenario: Old daily log files are pruned
 
-- **WHEN** the application starts with a log file larger than its size limit
-- **THEN** the previous file becomes the rotated copy and a new log file starts empty
+- **WHEN** more than seven daily log files accumulate in the logs folder
+- **THEN** only the seven newest files are kept
 
 ### Requirement: A failure record carries the cause chain
 
@@ -72,17 +72,17 @@ A logged failure SHALL record every cause beneath it, in order, so a reader can 
 
 ### Requirement: The log level is chosen at startup
 
-The application SHALL filter what it logs by a level taken from the `TYPR_LOG` environment variable, defaulting to `warn` when it is unset or unreadable. The level SHALL apply to records typr writes and MUST NOT change the filtering of libraries it depends on.
+The application SHALL filter what it logs via `tracing-subscriber`'s `EnvFilter`, read from `TYPR_LOG` (falling back to `RUST_LOG`, and defaulting to `typr=warn` when unset or unreadable). Bare level names (`info`, `debug`, etc.) SHALL scope to `typr` and MUST NOT raise dependency logging, while explicit `EnvFilter` directives (`typr=debug,nsh=info`) SHALL apply as written.
 
 #### Scenario: The default level hides informational records
 
-- **WHEN** the application starts with `TYPR_LOG` unset
-- **THEN** the log holds failures but no startup facts
+- **WHEN** the application starts with `TYPR_LOG` and `RUST_LOG` unset
+- **THEN** the log holds warnings and errors but no informational records
 
 #### Scenario: The level can be raised for a diagnosis
 
-- **WHEN** the application starts with `TYPR_LOG=info`
-- **THEN** the log holds the startup facts as well as the failures
+- **WHEN** the application starts with `TYPR_LOG=info` or `RUST_LOG=typr=debug`
+- **THEN** the log holds the matching startup and runtime events as well as failures
 
 ### Requirement: Startup records the facts a report needs
 
@@ -134,14 +134,14 @@ SHALL leave on its own after a reading timeout, without a press.
 
 ### Requirement: Logging never stalls the interface
 
-Recording a log entry SHALL NOT perform file work on the thread that draws the interface, and SHALL NOT block that thread when the log cannot keep up. When entries are dropped because the log is saturated, the count SHALL be reported in a later log entry rather than lost silently.
+Recording a log entry SHALL NOT perform file I/O synchronously on the thread that draws the interface: file writes SHALL go through `tracing-appender`'s non-blocking writer, and buffered records SHALL be flushed when the application shuts down its logger.
 
 #### Scenario: A burst of records does not stall drawing
 
 - **WHEN** many records are written from the interface thread at once
-- **THEN** the interface keeps drawing, and the entry count eventually reported accounts for any dropped records
+- **THEN** the interface keeps drawing without waiting on disk writes
 
 #### Scenario: Logging at quit still lands
 
 - **WHEN** the application quits immediately after recording a failure
-- **THEN** the record is present in the log file after the process exits
+- **THEN** the record is present in the log file after shutdown flushes the non-blocking guard

@@ -17,7 +17,7 @@ pub const THEME: &str = include_str!("../../theme.json");
 pub fn install() {
     match tokens_of(Some(THEME)) {
         Ok(tokens) => nsh_core::element::set_tokens(tokens),
-        Err(error) => log::error!("theme: {error}"),
+        Err(error) => tracing::error!(%error, "theme failed to install"),
     }
 }
 

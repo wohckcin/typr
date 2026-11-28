@@ -87,6 +87,7 @@ impl LibraryNav {
 
     /// Trashes `id` and, when it was the selected card, moves selection to its surviving neighbor.
     pub(super) fn trash_card(&self, id: Id) {
+        tracing::info!(card = id, "trashing card from library");
         let before = self.visible();
         let was_selected = self.selection.get_untracked() == Some(id);
         let nav = self.clone();
