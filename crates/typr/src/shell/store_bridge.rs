@@ -214,19 +214,7 @@ impl StoreBridge {
                 Some(id)
             }
             Err(error) => {
-                if error.is_fatal() {
-                    self.stopped.set(true);
-                }
-                let level = if error.is_fatal() {
-                    log::Level::Error
-                } else {
-                    log::Level::Warn
-                };
-                log::log!(
-                    level,
-                    "store refused a command: {}",
-                    crate::logging::describe(&error)
-                );
+                note_refusal(&error, self.stopped);
                 if let Some(callback) = on_done {
                     callback(Err(error));
                 }
@@ -299,6 +287,23 @@ impl StoreBridge {
     }
 }
 
+/// Logs a refused command, and stops the library when the refusal is fatal.
+fn note_refusal(error: &StoreError, stopped: Signal<bool>) {
+    if error.is_fatal() {
+        stopped.set(true);
+    }
+    let level = if error.is_fatal() {
+        log::Level::Error
+    } else {
+        log::Level::Warn
+    };
+    log::log!(
+        level,
+        "store refused a command: {}",
+        crate::logging::describe(error)
+    );
+}
+
 fn drain_events(
     handle: &Handle,
     pending: &RefCell<HashMap<u64, PendingCommand>>,
@@ -339,19 +344,7 @@ fn drain_events(
                         }
                     }
                     Err(error) => {
-                        if error.is_fatal() {
-                            stopped.set(true);
-                        }
-                        let level = if error.is_fatal() {
-                            log::Level::Error
-                        } else {
-                            log::Level::Warn
-                        };
-                        log::log!(
-                            level,
-                            "store refused a command: {}",
-                            crate::logging::describe(error)
-                        );
+                        note_refusal(error, stopped);
                     }
                 }
                 (entry.republish, entry.on_done)
