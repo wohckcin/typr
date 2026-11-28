@@ -169,7 +169,7 @@ pub fn describe(error: &dyn std::error::Error) -> String {
 
 /// Ask the writer to reach the file and wait, briefly, for it.
 ///
-/// Called from `main` after `rune::run` returns, never from a destructor: the record that matters
+/// Called from `main` after the app returns, never from a destructor: the record that matters
 /// most is written during teardown, so the flush has to come after it.
 pub fn shutdown() {
     let Some(tx) = SENDER.get() else {
@@ -211,6 +211,10 @@ fn rotate(path: &Path) -> std::io::Result<()> {
 }
 
 /// The writer: the only code that touches the file.
+#[expect(
+    clippy::let_underscore_must_use,
+    reason = "logging must not fail the app, and a shutdown requester may have stopped waiting"
+)]
 fn write_loop(rx: Receiver<Message>, path: &Path, dropped: Arc<AtomicU64>) {
     let mut file = match OpenOptions::new().create(true).append(true).open(path) {
         Ok(file) => file,
@@ -228,36 +232,16 @@ fn write_loop(rx: Receiver<Message>, path: &Path, dropped: Arc<AtomicU64>) {
             }
             #[cfg(test)]
             Message::Flush(reply) => {
-                #[expect(
-                    clippy::let_underscore_must_use,
-                    reason = "logging must not fail the app; there is nowhere to report a log failure"
-                )]
                 let _ = file.flush();
-                #[expect(
-                    clippy::let_underscore_must_use,
-                    reason = "logging must not fail the app; there is nowhere to report a log failure"
-                )]
                 let _ = reply.send(());
             }
             Message::Shutdown(reply) => {
-                #[expect(
-                    clippy::let_underscore_must_use,
-                    reason = "logging must not fail the app; there is nowhere to report a log failure"
-                )]
                 let _ = file.flush();
-                #[expect(
-                    clippy::let_underscore_must_use,
-                    reason = "the requester may have stopped waiting"
-                )]
                 let _ = reply.send(());
                 return;
             }
         }
     }
-    #[expect(
-        clippy::let_underscore_must_use,
-        reason = "logging must not fail the app; there is nowhere to report a log failure"
-    )]
     let _ = file.flush();
 }
 
