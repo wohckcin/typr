@@ -31,6 +31,7 @@ fn Probe() -> impl IntoElement {
         || true,
         || {},
         |_| {},
+        |_| {},
     ))
 }
 
@@ -45,6 +46,7 @@ fn Empty() -> impl IntoElement {
         || "This deck has no cards yet",
         || true,
         || {},
+        |_| {},
         |_| {},
     ))
 }
@@ -81,6 +83,7 @@ fn SoonDue() -> impl IntoElement {
         || "This deck has no cards yet",
         || true,
         || {},
+        |_| {},
         |_| {},
     ))
 }
@@ -174,4 +177,59 @@ fn tags_past_the_tile_width_are_counted_not_drawn() {
     let long = ["spanish-verbs", "irregular", "x"];
     let fit = tags_that_fit(200.0, &long);
     assert!((1..3).contains(&fit), "{fit}");
+}
+
+#[component]
+fn DeleteProbe() -> impl IntoElement {
+    typr::ui::tokens::install();
+    let data = signal(tiles(200));
+    let memo = computed(move || data.get());
+    let opened = signal(String::from("none"));
+    let deleted = signal(String::from("none"));
+    view()
+        .flex_1()
+        .child(text(move || {
+            format!("opened={} deleted={}", opened.get(), deleted.get())
+        }))
+        .child(grid(
+            memo,
+            signal(None),
+            || "This deck has no cards yet",
+            || true,
+            || {},
+            move |id| opened.set(id.to_string()),
+            move |id| deleted.set(id.to_string()),
+        ))
+}
+
+#[test]
+fn pressing_delete_on_a_tile_reports_only_delete_not_open() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<DeleteProbe>())).unwrap();
+    app.wait_for("card 0")?;
+    app.press("role:button[Delete card 0]")?;
+    app.wait_for("text:/opened=none deleted=0/")?;
+    app.press("role:button[card 1]")?;
+    app.wait_for("text:/opened=1 deleted=0/")?;
+    Ok(())
+}
+
+#[test]
+fn deleting_a_recycled_tile_reports_its_current_card() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<DeleteProbe>())).unwrap();
+    app.wait_for("card 0")?;
+    app.scroll("card 0", px(20000.0))?;
+    if !app.screen().shows("card 199") {
+        let anchor = app
+            .screen()
+            .texts()
+            .into_iter()
+            .find(|text| text.starts_with("card "))
+            .map(str::to_owned)
+            .ok_or_else(|| String::from("no card visible after scrolling"))?;
+        app.scroll(&anchor, px(20000.0))?;
+    }
+    app.wait_for("card 199")?;
+    app.press("role:button[Delete card 199]")?;
+    app.wait_for("text:/deleted=199/")?;
+    Ok(())
 }

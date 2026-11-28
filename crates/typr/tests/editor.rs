@@ -716,3 +716,60 @@ fn a_picture_named_with_angle_brackets_is_referenced_by_a_name_that_resolves() {
         found[0]
     );
 }
+
+#[component]
+fn DirtyDeleteProbe() -> impl IntoElement {
+    typr::ui::tokens::install();
+    let deleted = signal(String::from("no"));
+    view()
+        .flex_1()
+        .gap_2()
+        .child(text(move || format!("deleted={}", deleted.get())))
+        .child(
+            editor()
+                .saved("saved text")
+                .draft(Some(SharedString::from("unsaved edit")))
+                .on_delete(move || deleted.set("yes".to_owned())),
+        )
+}
+
+#[test]
+fn pressing_delete_in_a_dirty_editor_emits_delete_without_asking() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<DirtyDeleteProbe>())).unwrap();
+    app.wait_for("Unsaved")?;
+    app.press("role:button[Delete]")?;
+    app.wait_for("text:/deleted=yes/")?;
+    assert!(!app.screen().shows("Save this card before leaving?"));
+    Ok(())
+}
+
+#[component]
+fn DiagramHeaderProbe() -> impl IntoElement {
+    typr::ui::tokens::install();
+    let left = signal(String::from("no"));
+    let deleted = signal(String::from("no"));
+    view()
+        .flex_1()
+        .gap_2()
+        .child(text(move || {
+            format!("left={} deleted={}", left.get(), deleted.get())
+        }))
+        .child(
+            editor()
+                .saved("")
+                .diagram(Diagram::new("cat.png"))
+                .on_leave(move || left.set("yes".to_owned()))
+                .on_delete(move || deleted.set("yes".to_owned())),
+        )
+}
+
+#[test]
+fn a_diagram_card_offers_back_and_delete() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<DiagramHeaderProbe>())).unwrap();
+    app.wait_for("role:button[Back]")?;
+    app.press("role:button[Back]")?;
+    app.wait_for("text:/left=yes/")?;
+    app.press("role:button[Delete]")?;
+    app.wait_for("text:/deleted=yes/")?;
+    Ok(())
+}

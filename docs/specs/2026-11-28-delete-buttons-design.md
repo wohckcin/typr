@@ -1,0 +1,21 @@
+# UI Delete Buttons for Cards and Decks — Design
+
+- **Intent:** Make deleting cards and decks discoverable and clickable in the UI—cards move reversibly to Trash, and decks delete only when empty so nothing is wiped by accident.
+- **Goals:**
+  - Card tiles in the grid offer a one-click `Ghost` **Delete** button that moves the card to Trash and advances keyboard selection like `Backspace`.
+  - The card editor header offers a `Ghost` **Delete** button for both text and diagram cards, trashing the card, clearing any stored draft, and returning to the library.
+  - When a deck is selected in the sidebar, the library top bar offers a **Delete deck** button: enabled when empty (deletes immediately, moving selection to the parent deck or Inbox), disabled with a short muted reason when non-empty.
+  - `typr-core` enforces the empty-deck check inside SQLite via `Command::DeleteDeck`, matching the UI rule.
+- **Non-Goals:** Cascading/bulk deck delete, reversible deck Trash, inline buttons inside sidebar tree rows, or deck archiving UI.
+- **Constraints:**
+  - No schema migration; because SQLite cascades `deck` deletion onto `card` and child `deck` rows, `DeleteDeck` must verify emptiness before running `DELETE`.
+  - Card tiles keep the open-card press target and the **Delete** button as siblings inside the tile surface (never nested buttons), with per-card accessible labels.
+  - Screens use only `crate::ui` controls and tokens (passing `tests/tokens.rs` and light/dark appearance checks).
+- **Approaches considered:**
+  - **A (chosen) — Direct Delete buttons everywhere:** Visible `Ghost` Delete on tiles, editor header, and library bar. One click away and immediately visible; adds one quiet button to each tile.
+  - **B — `⋯` overflow menu on tiles + direct Delete in editor/deck bar:** Quieter tiles and ready for future actions, but hides the only tile action behind two clicks.
+- **Key decisions:**
+  - **Empty-deck rule:** A deck is non-empty if it holds any sub-decks or any cards (live, archived, or still in Trash). When blocked, the bar states why (e.g. cards, sub-decks, or cards in Trash).
+  - **No confirmation modal** for card trash (reversible in Trash) or empty-deck delete (nothing inside to lose).
+  - **Diagram editor** gets a matching header (`Back` + `Delete`) so diagram cards are deletable from the editor too.
+- **Builder notes:** `StoreError::DeckNotEmpty`, `DeckContents`/`deck_contents`/`selection_after_deck_delete` in `typr_core::edits`, `Size::Sm` tile Delete button with per-card accessible label, `DESIGN.md` motion inventory updates, and store/headless/appearance/a11y tests.

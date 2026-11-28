@@ -211,6 +211,10 @@ impl Store for Handle {
         self.submit(Command::MoveDeck { id, parent })
     }
 
+    fn delete_deck(&self, id: Id) -> Result<u64, StoreError> {
+        self.submit(Command::DeleteDeck { id })
+    }
+
     fn create_card(&self, deck: Id, markdown: &str) -> Result<u64, StoreError> {
         self.submit(Command::CreateCard {
             deck,

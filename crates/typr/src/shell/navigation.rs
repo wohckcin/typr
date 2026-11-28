@@ -85,26 +85,32 @@ impl LibraryNav {
         self.selection.set(chosen.copied());
     }
 
-    /// Trashes the selected card and moves selection to its surviving neighbor.
-    pub(super) fn delete_card(&self) {
-        let Some(id) = self.selection.get_untracked() else {
-            return;
-        };
+    /// Trashes `id` and, when it was the selected card, moves selection to its surviving neighbor.
+    pub(super) fn trash_card(&self, id: Id) {
         let before = self.visible();
-        if !before.contains(&id) {
-            return;
-        }
+        let was_selected = self.selection.get_untracked() == Some(id);
         let nav = self.clone();
         self.bridge.submit(
             Command::TrashCard { id },
             true,
             Some(Box::new(move |result| {
-                if result.is_ok() {
+                if result.is_ok() && was_selected {
                     nav.selection
                         .set(selection_after_trash(&before, id, &nav.visible()));
                 }
             })),
         );
+    }
+
+    /// Trashes the selected card and moves selection to its surviving neighbor.
+    pub(super) fn delete_card(&self) {
+        let Some(id) = self.selection.get_untracked() else {
+            return;
+        };
+        if !self.visible().contains(&id) {
+            return;
+        }
+        self.trash_card(id);
     }
 
     /// Focuses the library search input.

@@ -27,6 +27,8 @@ explains. The line is revisited if the sidebar measures its rows for another rea
 |---|---|---|---|
 | Tile press | scale to `PRESS_SCALE`, `FAST` | no scale | plays |
 | Tile hover | colour wash, `INSTANT`; the card does not move | instant | plays |
+| Tile delete button press | scale to `PRESS_SCALE`, `FAST`, through the app's button | no scale | plays |
+| Card trashed or empty deck deleted | none: the grid and sidebar rebuild in place | n/a | no motion |
 | Tiles arrive on page entry | none: a recycled virtual cell replays whatever plays in it, and the library reads in one frame | n/a | no motion |
 | Recycled cell or data tick | none: a recycled cell plays nothing | n/a | no motion |
 | Empty library | none: the empty state draws at once, because nothing was awaited | n/a | no motion |
@@ -36,6 +38,7 @@ explains. The line is revisited if the sidebar measures its rows for another rea
 | Change | Motion | Reduced motion | Kind |
 |---|---|---|---|
 | Saved / Unsaved badge | none: the word changes in place; a glyph swap would animate a two-word status | n/a | no motion |
+| Delete button press | scale to `PRESS_SCALE`, `FAST`, through the app's button | no scale | plays |
 | Picture attached | none: the picture is written into the source text as a reference | n/a | no motion |
 | Typing | none: a value that updates per keystroke is not animated | n/a | no motion |
 

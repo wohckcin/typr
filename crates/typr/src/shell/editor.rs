@@ -48,7 +48,12 @@ impl EditorController {
         // snapshot). The route follows the snapshot rather than the render that noticed.
         effect(move || {
             if let Screen::Editor(id) = screen.get()
-                && snapshot_signal.with(|snapshot| !snapshot.cards.iter().any(|card| card.id == id))
+                && snapshot_signal.with(|snapshot| {
+                    !snapshot
+                        .cards
+                        .iter()
+                        .any(|card| card.id == id && card.trashed_at.is_none())
+                })
             {
                 screen.set(Screen::Library);
             }
@@ -124,9 +129,13 @@ impl EditorController {
 
     /// Renders the editor for `id`, or runs `fallback` if the card disappeared from the snapshot.
     pub(super) fn render(&self, id: Id, fallback: impl FnOnce() -> AnyElement) -> AnyElement {
-        let found = self
-            .snapshot_signal
-            .with(|snapshot| snapshot.cards.iter().find(|card| card.id == id).cloned());
+        let found = self.snapshot_signal.with(|snapshot| {
+            snapshot
+                .cards
+                .iter()
+                .find(|card| card.id == id && card.trashed_at.is_none())
+                .cloned()
+        });
         let Some(card) = found else {
             // The card went away under the editor. The effect above moves the screen back; until
             // that runs, show the library rather than nothing.
@@ -215,6 +224,31 @@ impl EditorController {
                         text: None,
                     });
                     screen.set(Screen::Library);
+                }
+            })
+            .on_delete({
+                let bridge = self.bridge.clone();
+                let draft_ref = Rc::clone(&self.draft);
+                let leave_after_save = Rc::clone(&self.leave_after_save);
+                let screen = self.screen;
+                move || {
+                    *draft_ref.borrow_mut() = None;
+                    save_error.set(None);
+                    leave_after_save.set(false);
+                    bridge.quiet_apply(Command::SetDraft {
+                        card: id,
+                        text: None,
+                    });
+                    bridge.submit(
+                        Command::TrashCard { id },
+                        true,
+                        Some(Box::new(move |result| match result {
+                            Ok(_) => screen.set(Screen::Library),
+                            Err(error) => save_error.set(Some(
+                                format!("Not deleted: {}", crate::logging::describe(&error)).into(),
+                            )),
+                        })),
+                    );
                 }
             })
             .on_add_mask({

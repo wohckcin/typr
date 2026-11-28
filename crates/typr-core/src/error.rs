@@ -59,6 +59,9 @@ pub enum StoreError {
     /// A card that cannot change kind because it still holds what the other kind would hide.
     #[error("card {card} still holds {holds}, so it cannot change kind until that is cleared")]
     NotEmpty { card: Id, holds: &'static str },
+    /// A deck that cannot be deleted because it still holds cards or sub-decks.
+    #[error("deck {deck} is not empty: {reason}")]
+    DeckNotEmpty { deck: Id, reason: String },
     /// A mask rectangle that lies outside the normalized image bounds.
     #[error("a mask on card {card} does not sit inside its image")]
     MaskOutsideImage { card: Id },
@@ -142,6 +145,13 @@ mod tests {
             .is_fatal()
         );
         assert!(!StoreError::BlankName { what: "deck" }.is_fatal());
+        assert!(
+            !StoreError::DeckNotEmpty {
+                deck: 1,
+                reason: "1 card".into()
+            }
+            .is_fatal()
+        );
         assert!(!StoreError::Io(std::io::Error::other("disk full")).is_fatal());
     }
 }

@@ -144,6 +144,7 @@ fn GridScreen() -> impl IntoElement {
         || true,
         || {},
         |_| {},
+        |_| {},
     )
 }
 

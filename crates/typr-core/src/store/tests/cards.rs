@@ -2416,3 +2416,97 @@ fn trashing_and_restoring_a_card_moves_the_references_to_it() {
         "the restored card answers to its name again"
     );
 }
+
+#[test]
+fn deleting_an_empty_deck_removes_it() {
+    let dir = TempDir::new().expect("temp dir");
+    let mut db = open_temp(&dir);
+    let spanish = deck(&mut db, "Spanish");
+    assert_eq!(
+        db.apply(&Command::DeleteDeck { id: spanish }, NOON)
+            .expect("delete"),
+        Outcome::Changed(1)
+    );
+    assert!(db.snapshot().expect("snapshot").decks.is_empty());
+}
+
+#[test]
+fn deleting_a_missing_deck_is_refused() {
+    let dir = TempDir::new().expect("temp dir");
+    let db = open_temp(&dir);
+    let err = db
+        .apply(&Command::DeleteDeck { id: 999 }, NOON)
+        .expect_err("missing deck");
+    assert!(
+        matches!(err, StoreError::Missing { what: "deck", id: 999 }),
+        "{err:?}"
+    );
+}
+
+#[test]
+fn deleting_a_deck_with_cards_subdecks_or_trashed_cards_is_refused() {
+    let dir = TempDir::new().expect("temp dir");
+    let mut db = open_temp(&dir);
+    let parent = deck(&mut db, "Spanish");
+    let child = match db
+        .apply(
+            &Command::CreateDeck {
+                parent: Some(parent),
+                name: "Verbs".into(),
+            },
+            NOON,
+        )
+        .expect("child")
+    {
+        Outcome::Deck(id) => id,
+        other => panic!("deck: {other:?}"),
+    };
+    let c = card(&mut db, parent, "gato\n---\ncat");
+
+    // Sub-deck + live card blocks deletion.
+    let err = db
+        .apply(&Command::DeleteDeck { id: parent }, NOON)
+        .expect_err("non-empty");
+    assert!(
+        matches!(err, StoreError::DeckNotEmpty { deck, ref reason } if deck == parent && reason.contains("1 sub-deck") && reason.contains("1 card")),
+        "{err:?}"
+    );
+
+    // Deleting the empty child deck succeeds.
+    db.apply(&Command::DeleteDeck { id: child }, NOON)
+        .expect("child is empty");
+
+    // Archiving the card still counts as a card in the deck.
+    db.apply(
+        &Command::ArchiveCard {
+            id: c,
+            archived: true,
+        },
+        NOON,
+    )
+    .expect("archive");
+    let err = db
+        .apply(&Command::DeleteDeck { id: parent }, NOON)
+        .expect_err("archived card blocks");
+    assert!(
+        matches!(err, StoreError::DeckNotEmpty { ref reason, .. } if reason == "1 card"),
+        "{err:?}"
+    );
+
+    // Trashing the card still blocks until Trash is emptied.
+    db.apply(&Command::TrashCard { id: c }, NOON)
+        .expect("trash");
+    let err = db
+        .apply(&Command::DeleteDeck { id: parent }, NOON)
+        .expect_err("trashed card blocks");
+    assert!(
+        matches!(err, StoreError::DeckNotEmpty { ref reason, .. } if reason == "1 card in Trash"),
+        "{err:?}"
+    );
+
+    // Emptying Trash allows the deck to be deleted.
+    db.apply(&Command::EmptyTrash, NOON).expect("empty trash");
+    db.apply(&Command::DeleteDeck { id: parent }, NOON)
+        .expect("now empty");
+    assert!(db.snapshot().expect("snapshot").decks.is_empty());
+}

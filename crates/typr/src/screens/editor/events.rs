@@ -148,6 +148,8 @@ pub enum EditorEvent {
     Leave,
     /// Leaving without the draft: the in-progress text is thrown away.
     Discard,
+    /// Move this card to Trash.
+    Delete,
     /// A rectangle dragged on the picture.
     AddMask(MaskAdded),
     /// One group's rectangles to replace with the one that holds them all.

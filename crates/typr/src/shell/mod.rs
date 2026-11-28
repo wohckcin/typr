@@ -178,9 +178,13 @@ pub fn shell_over(
         let editor_new = editor_ctl.clone();
         let editor_open = editor_ctl.clone();
         let study_ctl = study_ctl.clone();
+        let nav_delete = nav.clone();
+        let deck_bridge = bridge.clone();
         move || {
             let editor_new = editor_new.clone();
             let editor_open = editor_open.clone();
+            let nav_delete = nav_delete.clone();
+            let deck_bridge = deck_bridge.clone();
             let review =
                 |label: &'static str, count: Memo<usize>, queue: typr_core::screen::Queue| {
                     let study = study_ctl.clone();
@@ -194,6 +198,59 @@ pub fn shell_over(
                             .into_element()
                     })
                 };
+            let deck_delete = dynamic(move || {
+                let selected = state.selected_key();
+                let snapshot = snapshot_signal.get();
+                let Some(deck_id) = selected.as_deref().and_then(typr_core::edits::deck_of_key)
+                else {
+                    return view().into_element();
+                };
+                if !snapshot.decks.iter().any(|deck| deck.id == deck_id) {
+                    return view().into_element();
+                }
+                let reason = typr_core::edits::deck_contents(&snapshot, deck_id).blocker_reason();
+                let closed = stopped.get();
+                if let Some(reason) = reason {
+                    return view()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            text(format!("Has {reason}"))
+                                .text_xs()
+                                .text_color(tokens::muted_foreground),
+                        )
+                        .child(
+                            crate::ui::button::button()
+                                .variant(crate::ui::button::Variant::Ghost)
+                                .label("Delete deck")
+                                .disabled(|| true)
+                                .on_press(|| {}),
+                        )
+                        .into_element();
+                }
+                let next_key = typr_core::edits::selection_after_deck_delete(&snapshot, deck_id);
+                let bridge = deck_bridge.clone();
+                crate::ui::button::button()
+                    .variant(crate::ui::button::Variant::Ghost)
+                    .label("Delete deck")
+                    .disabled(move || closed)
+                    .on_press(move || {
+                        let next_key = next_key.clone();
+                        bridge.submit(
+                            Command::DeleteDeck { id: deck_id },
+                            true,
+                            Some(Box::new(move |result| match result {
+                                Ok(_) => {
+                                    state.select(&next_key.into());
+                                    screen.set(Screen::Library);
+                                }
+                                Err(error) => state.refuse(crate::logging::describe(&error)),
+                            })),
+                        );
+                    })
+                    .into_element()
+            });
             let key = move || state.selected_key();
             view()
                 .flex_1()
@@ -202,9 +259,18 @@ pub fn shell_over(
                 .child(
                     view()
                         .flex_row()
+                        .flex_wrap()
+                        .items_center()
+                        .justify_between()
                         .gap_2()
-                        .child(review("Review due", due_n, typr_core::screen::Queue::Due))
-                        .child(review("Review new", new_n, typr_core::screen::Queue::New)),
+                        .child(
+                            view()
+                                .flex_row()
+                                .gap_2()
+                                .child(review("Review due", due_n, typr_core::screen::Queue::Due))
+                                .child(review("Review new", new_n, typr_core::screen::Queue::New)),
+                        )
+                        .child(deck_delete),
                 )
                 .child(field_reachable(
                     search_placeholder.clone(),
@@ -218,6 +284,7 @@ pub fn shell_over(
                     move || query.with(|q| offers_new_card(key().as_deref(), q)),
                     move || editor_new.new_card(state),
                     move |id: Id| editor_open.open(id),
+                    move |id: Id| nav_delete.trash_card(id),
                 ))
                 .into_element()
         }

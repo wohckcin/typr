@@ -1017,3 +1017,135 @@ fn a_snapshot_that_cannot_be_re_read_is_toasted_and_does_not_stop_the_library() 
     );
     Ok(())
 }
+
+#[test]
+fn a_tile_delete_button_trashes_the_card_and_blocks_deck_delete_until_trash_is_emptied()
+-> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = library_on_disk("tile-delete-and-deck");
+    unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
+    let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    app.wait_for("gato")?;
+    assert_eq!(app.screen().count("role:button[Delete deck]")?, 0);
+
+    app.press("role:treeitem[Spanish]")?;
+    app.wait_for("role:button[Delete deck]")?;
+    assert!(!app.screen().enabled("role:button[Delete deck]")?);
+    app.wait_for("Has 1 card")?;
+
+    app.press("role:button[Delete gato]")?;
+    app.wait_for_gone("gato", std::time::Duration::from_secs(5))?;
+    app.wait_for("Has 1 card in Trash")?;
+    assert!(!app.screen().enabled("role:button[Delete deck]")?);
+
+    app.press("Trash")?;
+    app.wait_for("Empty trash")?;
+    app.press("Empty trash")?;
+    app.press("role:button[Destroy]")?;
+    app.wait_for("Trash is empty")?;
+
+    app.press("role:treeitem[Spanish]")?;
+    app.wait_for("role:button[Delete deck]")?;
+    assert!(app.screen().enabled("role:button[Delete deck]")?);
+    app.press("role:button[Delete deck]")?;
+    app.wait_for_gone("role:treeitem[Spanish]", std::time::Duration::from_secs(5))?;
+    app.wait_for("No cards are due or new")?;
+
+    let reader = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();
+    assert!(reader.snapshot().unwrap().decks.is_empty());
+    Ok(())
+}
+
+#[test]
+fn deleting_an_empty_subdeck_returns_to_its_parent_deck() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = empty_library_on_disk("delete-subdeck");
+    {
+        let db = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();
+        let parent = db.snapshot().unwrap().decks[0].id;
+        db.apply(
+            &typr_core::store::Command::CreateDeck {
+                parent: Some(parent),
+                name: "Verbs".to_owned(),
+            },
+            0,
+        )
+        .unwrap();
+    }
+    unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
+    let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    app.wait_for("role:treeitem[Spanish]")?;
+    app.press("role:treeitem[Spanish]")?;
+    app.wait_for("Has 1 sub-deck")?;
+    assert!(!app.screen().enabled("role:button[Delete deck]")?);
+    // Pressing the parent folder folded its child; pressing it again opens it so Verbs shows.
+    app.press("role:treeitem[Spanish]")?;
+    app.wait_for("role:treeitem[Verbs]")?;
+
+    app.press("role:treeitem[Verbs]")?;
+    app.wait_for("role:button[Delete deck]")?;
+    assert!(app.screen().enabled("role:button[Delete deck]")?);
+    app.press("role:button[Delete deck]")?;
+    app.wait_for_gone("role:treeitem[Verbs]", std::time::Duration::from_secs(5))?;
+    app.wait_for("role:button[Delete deck]")?;
+    assert!(
+        app.screen().enabled("role:button[Delete deck]")?,
+        "parent deck is now empty and selected"
+    );
+    Ok(())
+}
+
+#[test]
+fn deleting_a_card_from_the_editor_trashes_it_and_clears_its_draft() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = library_on_disk("editor-delete");
+    unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
+    let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    app.wait_for("role:button[gato]")?;
+    app.press("role:button[gato]")?;
+    app.wait_for("Card source")?;
+    app.type_text("label:Card source", "!")?;
+    app.wait_for("Unsaved")?;
+    app.press("role:button[Delete]")?;
+    app.wait_for_gone("Card source", std::time::Duration::from_secs(5))?;
+    assert!(!app.screen().shows("Save this card before leaving?"));
+    assert!(!app.screen().shows("gato"));
+
+    app.press("Trash")?;
+    app.wait_for("gato")?;
+    app.press("role:button[Restore]")?;
+    app.wait_for("Trash is empty")?;
+    app.press_key("escape")?;
+    app.wait_for("role:button[gato]")?;
+    app.press("role:button[gato]")?;
+    app.wait_for("Saved")?;
+    assert!(!app.screen().shows("Unsaved"));
+    Ok(())
+}
+
+#[test]
+fn deleting_a_diagram_card_from_the_editor_trashes_it() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = diagram_on_disk("editor-delete-diagram");
+    unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
+    let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    app.wait_for("Biology")?;
+    app.press("Biology")?;
+    app.wait_for("the cell")?;
+    app.press("role:button[the cell]")?;
+    app.wait_for("Clear the diagram…")?;
+    app.press("role:button[Delete]")?;
+    app.wait_for_gone("Clear the diagram…", std::time::Duration::from_secs(5))?;
+    app.wait_for("Has 1 card in Trash")?;
+    let reader = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();
+    assert!(
+        reader
+            .snapshot()
+            .unwrap()
+            .cards
+            .iter()
+            .all(|card| card.trashed_at.is_some()),
+        "the diagram card is in Trash"
+    );
+    Ok(())
+}

@@ -49,6 +49,7 @@ impl Db {
                 Outcome::Changed(changed)
             }
             Command::MoveDeck { id, parent } => self.move_deck(*id, *parent, now_ms)?,
+            Command::DeleteDeck { id } => self.delete_deck(*id)?,
             Command::SetDeckTemplate { deck, template } => {
                 self.set_deck_template(*deck, template.as_deref(), now_ms)?
             }
@@ -161,6 +162,36 @@ impl Db {
                 self.rerender(card, now_ms)?;
             }
         }
+        Ok(Outcome::Changed(changed))
+    }
+
+    /// Delete an empty deck. Any sub-deck or card (live, archived, or still in Trash) refuses the
+    /// delete so SQLite's `ON DELETE CASCADE` never silently wipes data.
+    fn delete_deck(&self, id: Id) -> Result<Outcome, StoreError> {
+        let found = self
+            .conn
+            .query_row("SELECT 1 FROM deck WHERE id = ?1", params![id], |_| Ok(()))
+            .optional()?;
+        if found.is_none() {
+            return Err(StoreError::Missing { what: "deck", id });
+        }
+        let count = |sql: &str| -> Result<usize, StoreError> {
+            let n: i64 = self.conn.query_row(sql, params![id], |row| row.get(0))?;
+            Ok(usize::try_from(n.max(0)).unwrap_or(usize::MAX))
+        };
+        let contents = edits::DeckContents {
+            cards: count("SELECT COUNT(*) FROM card WHERE deck_id = ?1 AND trashed_at IS NULL")?,
+            trashed_cards: count(
+                "SELECT COUNT(*) FROM card WHERE deck_id = ?1 AND trashed_at IS NOT NULL",
+            )?,
+            subdecks: count("SELECT COUNT(*) FROM deck WHERE parent_id = ?1")?,
+        };
+        if let Some(reason) = contents.blocker_reason() {
+            return Err(StoreError::DeckNotEmpty { deck: id, reason });
+        }
+        let changed = self
+            .conn
+            .execute("DELETE FROM deck WHERE id = ?1", params![id])?;
         Ok(Outcome::Changed(changed))
     }
 }

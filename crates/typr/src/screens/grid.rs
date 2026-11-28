@@ -10,8 +10,9 @@ pub use typr_core::schedule::{Schedule, schedule_of};
 use typr_core::store::Id;
 
 use crate::ui::{
-    button::{Variant, action},
+    button::{Variant, action, button},
     prose::prose,
+    size::Size,
     status::badge,
     surface, tokens,
 };
@@ -101,9 +102,11 @@ pub fn grid(
     offer_new: impl Fn() -> bool + 'static,
     on_new: impl Fn() + Clone + 'static,
     on_open: impl Fn(i64) + Clone + 'static,
+    on_delete: impl Fn(i64) + Clone + 'static,
 ) -> impl IntoElement {
     let empty_new = on_new.clone();
     let open = on_open.clone();
+    let delete = on_delete.clone();
     view().flex_1().child(dynamic(move || {
         if tiles.with(Vec::is_empty) {
             let mut page = view()
@@ -115,9 +118,10 @@ pub fn grid(
             return page.into_element();
         }
         let open = open.clone();
+        let delete = delete.clone();
         virtual_list(
             move || tiles.with(Vec::len),
-            move |at| tile_cell(tiles, at, chosen, open.clone()),
+            move |at| tile_cell(tiles, at, chosen, open.clone(), delete.clone()),
         )
         .columns(move || tokens::grid_columns(content_width()))
         .row_gap(tokens::grid_gap())
@@ -139,6 +143,7 @@ fn tile_cell(
     at: Position,
     chosen: Signal<Option<Id>>,
     on_open: impl Fn(i64) + Clone + 'static,
+    on_delete: impl Fn(i64) + Clone + 'static,
 ) -> impl IntoElement {
     let tile = computed(move || tiles.with(|t| t.get(at.index()).cloned()));
     let preview = move || tile.with(|t| t.as_ref().map(|t| t.preview.clone()).unwrap_or_default());
@@ -172,7 +177,23 @@ fn tile_cell(
         let on_open = on_open.clone();
         move || on_open(opened())
     };
+    let delete_press = {
+        let on_delete = on_delete.clone();
+        move || {
+            if let Some(id) = tile.with(|t| t.as_ref().map(|t| t.id)) {
+                on_delete(id);
+            }
+        }
+    };
     let named = move || -> SharedString { typr_core::markdown_ext::plain(&preview()).into() };
+    let delete_accessible = move || -> Option<SharedString> {
+        let name = typr_core::markdown_ext::plain(&preview());
+        if name.is_empty() {
+            Some("Delete card".into())
+        } else {
+            Some(format!("Delete {name}").into())
+        }
+    };
     // The keyboard's card wears a ring, by identity so a filter or a reorder cannot move it to a
     // different card at the same position.
     let ring = move || {
@@ -184,47 +205,67 @@ fn tile_cell(
             tokens::background()
         }
     };
-    crate::ui::button::tile()
-        .label(named)
-        .on_press(press)
+    view()
+        .rounded(tokens::radius)
+        .border_1()
+        .border_color(ring)
         .child(
-            view()
-                .rounded(tokens::radius)
-                .border_1()
-                .border_color(ring)
-                .child(
-                    surface::surface().p_3().child(
+            surface::surface().p_3().child(
+                view()
+                    .gap_2()
+                    .child(
+                        crate::ui::button::tile()
+                            .label(named)
+                            .on_press(press)
+                            .child(
+                                view()
+                                    .gap_2()
+                                    .child(prose().source(preview))
+                                    .child(dynamic(move || {
+                                        if !tile.with(|t| t.as_ref().is_some_and(|t| t.pinned)) {
+                                            return view().into_element();
+                                        }
+                                        badge().label("Pinned").into_element()
+                                    }))
+                                    .child(dynamic(move || {
+                                        let n = hidden();
+                                        if n == 0 {
+                                            return view().into_element();
+                                        }
+                                        let label = if n == 1 {
+                                            "1 hidden side".to_owned()
+                                        } else {
+                                            format!("{n} hidden sides")
+                                        };
+                                        text(label)
+                                            .text_xs()
+                                            .text_color(tokens::muted_foreground)
+                                            .into_element()
+                                    }))
+                                    .child(dynamic(move || tag_row().into_element())),
+                            ),
+                    )
+                    .child(
                         view()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
                             .gap_2()
-                            .child(prose().source(preview))
-                            .child(dynamic(move || {
-                                if !tile.with(|t| t.as_ref().is_some_and(|t| t.pinned)) {
-                                    return view().into_element();
-                                }
-                                badge().label("Pinned").into_element()
-                            }))
-                            .child(dynamic(move || {
-                                let n = hidden();
-                                if n == 0 {
-                                    return view().into_element();
-                                }
-                                let label = if n == 1 {
-                                    "1 hidden side".to_owned()
-                                } else {
-                                    format!("{n} hidden sides")
-                                };
-                                text(label)
-                                    .text_xs()
-                                    .text_color(tokens::muted_foreground)
-                                    .into_element()
-                            }))
                             .child(
                                 text(schedule)
                                     .text_xs()
                                     .text_color(tokens::muted_foreground),
                             )
-                            .child(dynamic(move || tag_row().into_element())),
+                            .child(
+                                button()
+                                    .variant(Variant::Ghost)
+                                    .size(Size::Sm)
+                                    .label("Delete")
+                                    .accessible(delete_accessible)
+                                    .disabled(|| false)
+                                    .on_press(delete_press),
+                            ),
                     ),
-                ),
+            ),
         )
 }

@@ -201,6 +201,20 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
             .flex_1()
             .p_4()
             .gap_2()
+            .child(
+                view()
+                    .flex_row()
+                    .flex_wrap()
+                    .justify_between()
+                    .items_center()
+                    .gap_2()
+                    .child(action(Variant::Ghost, "Back", move || {
+                        cx.emit(EditorEvent::Leave)
+                    }))
+                    .child(action(Variant::Ghost, "Delete", move || {
+                        cx.emit(EditorEvent::Delete)
+                    })),
+            )
             .child(diagram_pane(diagram, cx))
             .child(action(
                 Variant::Default,
@@ -284,7 +298,6 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
             view()
                 .flex_row()
                 .flex_wrap()
-                .justify_between()
                 .items_center()
                 .gap_2()
                 .child({
@@ -299,29 +312,26 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
                     })
                     .into_element()
                 })
-                // A narrow window wraps the state and Save under Back rather than clipping them.
+                .child(view().flex_1())
+                .child(dynamic(move || {
+                    let count = prompt_count(&draft.get());
+                    let label = match count {
+                        0 => "note".to_owned(),
+                        1 => "1 prompt".to_owned(),
+                        n => format!("{n} prompts"),
+                    };
+                    badge().label(label).into_element()
+                }))
+                .child(state_badge)
+                .child(action(Variant::Ghost, "Delete", move || {
+                    cx.emit(EditorEvent::Delete)
+                }))
                 .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap_2()
-                        .child(dynamic(move || {
-                            let count = prompt_count(&draft.get());
-                            let label = match count {
-                                0 => "note".to_owned(),
-                                1 => "1 prompt".to_owned(),
-                                n => format!("{n} prompts"),
-                            };
-                            badge().label(label).into_element()
-                        }))
-                        .child(state_badge)
-                        .child(
-                            button()
-                                .variant(Variant::Primary)
-                                .label("Save")
-                                .disabled(move || !dirty() || draft.with(|d| !has_content(d)))
-                                .on_press(emit_save),
-                        ),
+                    button()
+                        .variant(Variant::Primary)
+                        .label("Save")
+                        .disabled(move || !dirty() || draft.with(|d| !has_content(d)))
+                        .on_press(emit_save),
                 ),
         )
         // A refused save is told beside the button that made it.

@@ -30,6 +30,9 @@ pub enum Command {
         id: Id,
         parent: Option<Id>,
     },
+    DeleteDeck {
+        id: Id,
+    },
     CreateCard {
         deck: Id,
         markdown: String,
@@ -262,6 +265,7 @@ impl Command {
             | Command::RenameDeck { .. }
             | Command::ArchiveDeck { .. }
             | Command::MoveDeck { .. }
+            | Command::DeleteDeck { .. }
             | Command::SetDeckTemplate { .. }
             | Command::SetDeckReverse { .. }
             | Command::SetDeckView { .. } => Domain::Deck,
@@ -335,6 +339,7 @@ impl Command {
             Command::RenameDeck { .. } => "RenameDeck",
             Command::ArchiveDeck { .. } => "ArchiveDeck",
             Command::MoveDeck { .. } => "MoveDeck",
+            Command::DeleteDeck { .. } => "DeleteDeck",
             Command::SetDeckTemplate { .. } => "SetDeckTemplate",
             Command::SetDeckReverse { .. } => "SetDeckReverse",
             Command::SetDeckView { .. } => "SetDeckView",
@@ -501,6 +506,7 @@ pub trait Store: Send + Sync {
     fn rename_deck(&self, id: Id, name: &str) -> Result<u64, StoreError>;
     fn archive_deck(&self, id: Id, archived: bool) -> Result<u64, StoreError>;
     fn move_deck(&self, id: Id, parent: Option<Id>) -> Result<u64, StoreError>;
+    fn delete_deck(&self, id: Id) -> Result<u64, StoreError>;
     fn create_card(&self, deck: Id, markdown: &str) -> Result<u64, StoreError>;
     fn save_card(&self, id: Id, markdown: &str) -> Result<u64, StoreError>;
     fn move_card(&self, id: Id, deck: Id) -> Result<u64, StoreError>;
