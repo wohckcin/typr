@@ -66,7 +66,7 @@ fn map_key(key: Key) -> (NshKey, bool) {
 }
 
 /// One table chord as NSH's keystroke, with Shift added for a character that needs it.
-pub fn keystroke(chord: Chord) -> Option<Keystroke> {
+pub fn keystroke(chord: Chord) -> Keystroke {
     let (key, mods) = match chord {
         Chord::Key(key) => (key, Mods::NONE),
         Chord::Modified { key, mods } => (key, mods),
@@ -79,25 +79,17 @@ pub fn keystroke(chord: Chord) -> Option<Keystroke> {
         cmd: mods.cmd,
         ..Modifiers::default()
     };
-    Some(Keystroke { modifiers, key })
+    Keystroke { modifiers, key }
 }
 
 /// The keystroke string NSH's `on_key` takes for a command on `surface`, from the table.
 pub fn keystroke_of(surface: Surface, command: Command) -> Option<String> {
-    keystroke_of_chord(chord_of(surface, command)?)
-}
-
-/// Every keystroke `command` is bound to on `surface`.
-pub fn keystrokes_of(surface: Surface, command: Command) -> Vec<String> {
-    typr_core::keymap::chords_of(surface, command)
-        .into_iter()
-        .filter_map(keystroke_of_chord)
-        .collect()
+    chord_of(surface, command).map(keystroke_of_chord)
 }
 
 /// One chord as the keystroke string `on_key` takes.
-pub fn keystroke_of_chord(chord: Chord) -> Option<String> {
-    keystroke(chord).map(|k| k.to_string())
+pub fn keystroke_of_chord(chord: Chord) -> String {
+    keystroke(chord).to_string()
 }
 
 /// The items a command list shows for `surface`: one per binding, named by the command, labelled
@@ -117,20 +109,13 @@ pub fn items(surface: Surface) -> Vec<CommandItem> {
             *item = item.clone().keywords(words);
             continue;
         }
-        let mut item = CommandItem::new(binding.command.name(), binding.command.label())
+        let item = CommandItem::new(binding.command.name(), binding.command.label())
             .keywords([binding.chord.to_string()])
-            .disabled(!binding.command.runnable());
-        if let Some(keys) = keystroke_of_chord(binding.chord) {
-            item = item.shortcut(keys);
-        }
+            .disabled(!binding.command.runnable())
+            .shortcut(keystroke_of_chord(binding.chord));
         listed.push(item);
     }
     listed
-}
-
-/// The command a palette item names, if the table holds it.
-pub fn command_of(id: &str) -> Option<Command> {
-    Command::from_name(id)
 }
 
 /// The command list for `surface`: the palette runs the chosen command, the shortcut panel lists

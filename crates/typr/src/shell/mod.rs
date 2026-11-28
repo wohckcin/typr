@@ -298,7 +298,7 @@ pub fn shell_over(
                     Surface::Library,
                     crate::ui::command::Mode::Palette,
                     move |id: &SharedString| {
-                        if let Some(command) = crate::screens::keymap::command_of(id) {
+                        if let Some(command) = Key::from_name(id) {
                             run(command);
                         }
                         dismiss();
@@ -379,9 +379,7 @@ fn command_runner(
 
 fn bind_library_keys(screen: Signal<Screen>, run: Rc<dyn Fn(Key)>) {
     for binding in bindings_of(Surface::Library) {
-        let Some(stroke) = crate::screens::keymap::keystroke_of_chord(binding.chord) else {
-            continue;
-        };
+        let stroke = crate::screens::keymap::keystroke_of_chord(binding.chord);
         let run = run.clone();
         let command = binding.command;
         on_key(&stroke, move |_| {

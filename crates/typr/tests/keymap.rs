@@ -4,15 +4,14 @@
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
-use typr::screens::keymap::{command_of, items, keystroke_of, keystroke_of_chord, panel};
+use typr::screens::keymap::{items, keystroke_of, keystroke_of_chord, panel};
 use typr::ui::command::Mode;
 use typr_core::keymap::{Command, Surface, bindings_of};
 
 #[test]
 fn every_binding_is_a_keystroke_nsh_parses() {
     for binding in typr_core::keymap::bindings() {
-        let stroke = keystroke_of_chord(binding.chord)
-            .unwrap_or_else(|| panic!("{} has no keystroke", binding.chord));
+        let stroke = keystroke_of_chord(binding.chord);
         nsh_core::keymap::Keystroke::parse_with(&stroke, true)
             .unwrap_or_else(|e| panic!("{} -> {stroke:?}: {e}", binding.chord));
     }
@@ -37,7 +36,7 @@ fn every_command_is_one_item_and_nothing_else() {
         let row = rows[0];
         assert_eq!(row.label, binding.command.label());
         assert_eq!(row.disabled, !binding.command.runnable());
-        assert_eq!(command_of(&row.id), Some(binding.command));
+        assert_eq!(Command::from_name(&row.id), Some(binding.command));
         let chord: SharedString = binding.chord.to_string().into();
         assert!(row.keywords.contains(&chord), "{} holds {chord}", row.label);
     }
