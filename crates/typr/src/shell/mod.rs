@@ -35,7 +35,7 @@ use crate::ui::{
 };
 
 pub use store_bridge::{WakeSignal, export_to, import_from};
-pub use study::{overdue_days, wake_session};
+pub use study::wake_session;
 
 use self::editor::EditorController;
 use self::navigation::LibraryNav;

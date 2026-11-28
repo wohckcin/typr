@@ -25,10 +25,16 @@ pub fn study_day_bounds(day: i64, offset_ms: i64) -> (i64, i64) {
     (from, from + DAY_MS)
 }
 
+/// How many study days before `now_ms` a prompt fell due, which is what a session's `Entry` orders
+/// and reshuffles by.
+pub fn overdue_days(now_ms: i64, due_at: i64, offset_ms: i64) -> i64 {
+    (study_day(now_ms, offset_ms) - study_day(due_at, offset_ms)).max(0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::DAY_MS;
-    use super::{ROLLOVER_MS, study_day, study_day_bounds};
+    use super::{ROLLOVER_MS, overdue_days, study_day, study_day_bounds};
 
     /// 2026-01-11T00:00:00Z as milliseconds, in a fixed UTC offset so the test never depends on the
     /// machine's zone.
@@ -71,5 +77,19 @@ mod tests {
             study_day(two_am, 0),
             study_day(two_am, 2 * 60 * 60 * 1000) - 1
         );
+    }
+
+    #[test]
+    fn a_prompts_overdue_is_counted_in_study_days() {
+        const HOUR: i64 = 3_600_000;
+        let noon = 1_768_132_800_000;
+        // Due at 09:00 and at 11:00 the same day: one study day, whatever the hours between.
+        assert_eq!(overdue_days(noon, noon - 3 * HOUR, 0), 0);
+        assert_eq!(overdue_days(noon, noon - HOUR, 0), 0);
+        // Due the previous afternoon, and three days back.
+        assert_eq!(overdue_days(noon, noon - 20 * HOUR, 0), 1);
+        assert_eq!(overdue_days(noon, noon - 72 * HOUR, 0), 3);
+        // Not due yet is not overdue.
+        assert_eq!(overdue_days(noon, noon + HOUR, 0), 0);
     }
 }

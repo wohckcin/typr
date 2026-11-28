@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use nsh_core::prelude::*;
 use typr_core::clock::{Clock, SystemClock};
-use typr_core::day::study_day;
+use typr_core::day::overdue_days;
 use typr_core::screen::Queue;
 use typr_core::session::{Entry, Session};
 use typr_core::store::{Command, Grade, Id, Outcome, Snapshot};
@@ -15,12 +15,6 @@ use crate::screens::study::{entries_for, study_async};
 
 use super::screen::Screen;
 use super::store_bridge::StoreBridge;
-
-/// How many study days before `now` a prompt fell due, which is what a session's `Entry` orders and
-/// reshuffles by.
-pub fn overdue_days(now_ms: i64, due_at: i64, offset_ms: i64) -> i64 {
-    (study_day(now_ms, offset_ms) - study_day(due_at, offset_ms)).max(0)
-}
 
 /// Brings the relearning cards of `session` whose wait is over back into its queue. True when any
 /// came back, so the screen shows them.
