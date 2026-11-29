@@ -111,7 +111,12 @@ pub fn selection_after_deck_delete(snapshot: &Snapshot, deck: Id) -> String {
         .iter()
         .find(|d| d.id == deck)
         .and_then(|d| d.parent)
-        .filter(|parent| snapshot.decks.iter().any(|d| d.id == *parent && !d.archived))
+        .filter(|parent| {
+            snapshot
+                .decks
+                .iter()
+                .any(|d| d.id == *parent && !d.archived)
+        })
         .map(|parent| format!("deck:{parent}"))
         .unwrap_or_else(|| "inbox".to_owned())
 }

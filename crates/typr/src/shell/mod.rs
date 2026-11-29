@@ -424,27 +424,27 @@ fn command_runner(
     Rc::new(move |command: Key| {
         tracing::debug!(command = command.name(), "keymap command");
         match command {
-        Key::StartDueSession => study.start(typr_core::screen::Queue::Due),
-        Key::StartNewSession => study.start(typr_core::screen::Queue::New),
-        Key::NewCard => editor.new_card(state),
-        Key::DeleteCard => nav.delete_card(),
-        Key::EditCard => {
-            if let Some(id) = selection.get_untracked() {
-                editor.open(id);
+            Key::StartDueSession => study.start(typr_core::screen::Queue::Due),
+            Key::StartNewSession => study.start(typr_core::screen::Queue::New),
+            Key::NewCard => editor.new_card(state),
+            Key::DeleteCard => nav.delete_card(),
+            Key::EditCard => {
+                if let Some(id) = selection.get_untracked() {
+                    editor.open(id);
+                }
             }
-        }
-        Key::FocusSearch => nav.focus_search(),
-        Key::SelectionNext => nav.step(1),
-        Key::SelectionPrevious => nav.step(-1),
-        Key::SelectionFirst => nav.select_end(true),
-        Key::SelectionLast => nav.select_end(false),
-        Key::Settings => {
-            state.select(&"settings".into());
-            screen.set(Screen::Settings);
-        }
-        Key::ShowPalette => palette_open.update(|open| *open = !*open),
-        Key::ShowShortcuts => panel_open.update(|open| *open = !*open),
-        _ => {}
+            Key::FocusSearch => nav.focus_search(),
+            Key::SelectionNext => nav.step(1),
+            Key::SelectionPrevious => nav.step(-1),
+            Key::SelectionFirst => nav.select_end(true),
+            Key::SelectionLast => nav.select_end(false),
+            Key::Settings => {
+                state.select(&"settings".into());
+                screen.set(Screen::Settings);
+            }
+            Key::ShowPalette => palette_open.update(|open| *open = !*open),
+            Key::ShowShortcuts => panel_open.update(|open| *open = !*open),
+            _ => {}
         }
     })
 }

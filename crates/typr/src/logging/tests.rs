@@ -66,13 +66,11 @@ fn filter_hides_info_below_warn_and_other_targets_for_bare_level() {
     assert!(!output.contains("noisy dependency info"), "{output}");
 
     let warn_buf = Arc::new(Mutex::new(Vec::new()));
-    let warn_subscriber = tracing_subscriber::registry()
-        .with(filter_from(None))
-        .with(
-            tracing_subscriber::fmt::layer()
-                .with_ansi(false)
-                .with_writer(SharedWriter(Arc::clone(&warn_buf))),
-        );
+    let warn_subscriber = tracing_subscriber::registry().with(filter_from(None)).with(
+        tracing_subscriber::fmt::layer()
+            .with_ansi(false)
+            .with_writer(SharedWriter(Arc::clone(&warn_buf))),
+    );
     tracing::subscriber::with_default(warn_subscriber, || {
         tracing::info!(target: "typr::test", "filtered out info");
         tracing::warn!(target: "typr::test", "kept warning");
@@ -113,7 +111,10 @@ fn a_description_walks_the_whole_chain() {
 fn installing_writes_events_to_the_daily_log_and_shutdown_flushes() {
     let dir = tempfile::tempdir().expect("temp dir");
     let path = install(dir.path(), filter_from(Some("info"))).expect("installed");
-    assert_eq!(install(dir.path(), filter_from(Some("info"))).unwrap(), path);
+    assert_eq!(
+        install(dir.path(), filter_from(Some("info"))).unwrap(),
+        path
+    );
 
     tracing::warn!(target: "typr", "the library stopped");
     tracing::info!(target: "typr", command = "CreateDeck", "store command completed");

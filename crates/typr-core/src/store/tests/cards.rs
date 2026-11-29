@@ -2438,7 +2438,13 @@ fn deleting_a_missing_deck_is_refused() {
         .apply(&Command::DeleteDeck { id: 999 }, NOON)
         .expect_err("missing deck");
     assert!(
-        matches!(err, StoreError::Missing { what: "deck", id: 999 }),
+        matches!(
+            err,
+            StoreError::Missing {
+                what: "deck",
+                id: 999
+            }
+        ),
         "{err:?}"
     );
 }
