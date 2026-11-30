@@ -6,8 +6,9 @@
 //! edit outside the app.
 //!
 //! Nothing here opens the store's own connection. `export_library` opens a second read-only one
-//! because `VACUUM INTO` cannot run inside a transaction; imports run through [`Db::apply`] on the
-//! worker's connection, inside the transaction a command already holds.
+//! because `VACUUM INTO` cannot run inside a transaction; imports run through
+//! [`crate::store::Db::apply`] on the worker's connection, inside the transaction a command already
+//! holds.
 
 use std::path::Path;
 
@@ -24,9 +25,10 @@ mod markdown;
 pub mod mochi;
 mod target;
 
-pub use csv::{export as export_csv, import as import_csv};
-pub use markdown::{export as export_markdown, import as import_markdown};
-pub use target::{TransferTarget, attach, attach_bytes};
+pub(crate) use csv::{export as export_csv, import as import_csv};
+pub(crate) use markdown::{export as export_markdown, import as import_markdown};
+pub(crate) use target::TransferTarget;
+pub use target::attach;
 
 /// Copy the library at `db_path` into `target` without opening it for writing.
 ///

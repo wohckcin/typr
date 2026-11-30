@@ -4,14 +4,12 @@ use std::collections::HashMap;
 
 use rusqlite::params;
 
+use super::core::{Db, count_of, decode_tags, flag, mode_parse};
 use crate::error::StoreError;
-use crate::library_view::ViewMode;
 use crate::model::{
     CardKind, CardRef, CardSummary, Deck, Id, MaskRect, MaskRow, SavedView, SettingKey, Settings,
-    Snapshot, Sort, SortDir, ViewSpec,
+    Snapshot, Sort, SortDir, ViewMode, ViewSpec,
 };
-
-use super::core::{Db, count_of, decode_tags, flag, mode_parse};
 
 impl Db {
     /// Everything a view may read without a round trip.
@@ -65,10 +63,15 @@ impl Db {
              ORDER BY c.updated_at DESC, c.id",
         )?;
         let rows = stmt.query_and_then([], |row| {
+            let kind = row.get::<_, String>(12)?;
+            let kind = CardKind::parse(&kind).ok_or(StoreError::Text {
+                column: "kind",
+                value: kind,
+            })?;
             Ok::<_, StoreError>(CardSummary {
                 id: row.get(0)?,
                 deck: row.get(1)?,
-                kind: CardKind::parse(&row.get::<_, String>(12)?)?,
+                kind,
                 image: row.get(13)?,
                 caption: row.get(14)?,
                 masks: Vec::new(),

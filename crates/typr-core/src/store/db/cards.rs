@@ -2,143 +2,107 @@
 
 use rusqlite::{OptionalExtension, params};
 
-use crate::command::{Command, Outcome};
-use crate::edits;
-use crate::error::StoreError;
-use crate::hidden::{self, Shape};
-use crate::model::{Id, MaskRect, folded};
-use crate::template;
-
 use super::core::{Db, check_mask};
+use crate::content::hidden::{self, Shape};
+use crate::content::{name, reference, sides, template};
+use crate::error::StoreError;
+use crate::library;
+use crate::model::{Id, MaskRect, folded};
+use crate::store::command::Outcome;
 
 impl Db {
-    pub(super) fn dispatch_diagram(
+    pub(super) fn add_mask(
         &self,
-        command: &Command,
-        now_ms: i64,
-    ) -> Result<Option<Outcome>, StoreError> {
-        let outcome = match command {
-            Command::CreateDiagram {
-                deck,
-                image,
-                caption,
-            } => self.create_diagram(*deck, image, caption, now_ms)?,
-            Command::SetDiagram {
-                card,
-                image,
-                caption,
-            } => self.set_diagram(*card, image, caption, now_ms)?,
-            Command::AddMask { card, group, rect } => {
-                check_mask(*card, *rect)?;
-                self.place_mask(*card, *rect, *group)?;
-                self.sync_prompts(*card, &self.shape_of(*card)?)?;
-                Outcome::Changed(1)
-            }
-            Command::SetMaskGroup { card, rect, group } => {
-                self.set_mask_group(*card, *rect, *group)?
-            }
-            Command::RemoveMask { card, rect } => self.remove_mask(*card, *rect)?,
-            Command::RemoveMaskGroup { card, group } => self.remove_mask_group(*card, *group)?,
-            Command::ClearDiagram { card } => self.clear_diagram(*card, now_ms)?,
-            Command::MergeMasks { card, rects, group } => self.merge_masks(*card, rects, *group)?,
-            Command::MaskGroups { card } => Outcome::MaskGroups(self.mask_groups(*card)?),
-            Command::Masks { card } => Outcome::Masks(self.masks(*card)?),
-            _ => return Ok(None),
-        };
-        Ok(Some(outcome))
+        card: Id,
+        group: u32,
+        rect: MaskRect,
+    ) -> Result<Outcome, StoreError> {
+        check_mask(card, rect)?;
+        self.place_mask(card, rect, group)?;
+        self.sync_prompts(card, &self.shape_of(card)?)?;
+        Ok(Outcome::Changed(1))
     }
 
-    pub(super) fn dispatch_card(
-        &self,
-        command: &Command,
-        now_ms: i64,
-    ) -> Result<Option<Outcome>, StoreError> {
-        let outcome = match command {
-            Command::CreateCard { deck, markdown } => self.create_card(*deck, markdown, now_ms)?,
-            Command::SaveCard { id, markdown } => self.save_card(*id, markdown, now_ms)?,
-            Command::MoveCard { id, deck } => {
-                let changed = self.conn.execute(
-                    "UPDATE card SET deck_id = ?2, updated_at = ?3 WHERE id = ?1",
-                    params![id, deck, now_ms],
-                )?;
-                // The card may have landed under a deck that sets a template, or left one behind.
-                self.rerender(*id, now_ms)?;
-                Outcome::Changed(changed)
-            }
-            Command::MoveCardTo { card, position } => self.move_card_to(*card, *position)?,
-            Command::SetFields { card, fields } => self.set_fields(*card, fields, now_ms)?,
-            Command::SetCardTemplate {
-                card,
-                template,
-                name,
-            } => self.set_card_template(*card, template.as_deref(), name.as_deref(), now_ms)?,
-            Command::SetTags { card, tags } => self.set_tags(*card, tags)?,
-            Command::SetCardReverse { card, reverse } => {
-                // NULL is "inherit", so the nearest deck's value applies again.
-                let changed = self.conn.execute(
-                    "UPDATE card SET reverse = ?2 WHERE id = ?1",
-                    params![card, reverse.map(i64::from)],
-                )?;
-                if changed == 0 {
-                    return Err(StoreError::Missing {
-                        what: "card",
-                        id: *card,
-                    });
-                }
-                Outcome::Changed(changed)
-            }
-            _ => return Ok(None),
-        };
-        Ok(Some(outcome))
+    pub(super) fn move_card(&self, id: Id, deck: Id, now_ms: i64) -> Result<Outcome, StoreError> {
+        let changed = self.conn.execute(
+            "UPDATE card SET deck_id = ?2, updated_at = ?3 WHERE id = ?1",
+            params![id, deck, now_ms],
+        )?;
+        // The card may have landed under a deck that sets a template, or left one behind.
+        self.rerender(id, now_ms)?;
+        Ok(Outcome::Changed(changed))
     }
 
-    pub(super) fn dispatch_card_state(
+    pub(super) fn set_card_reverse(
         &self,
-        command: &Command,
-        now_ms: i64,
-    ) -> Result<Option<Outcome>, StoreError> {
-        let outcome = match command {
-            Command::ArchiveCard { id, archived } => {
-                let changed = self.conn.execute(
-                    "UPDATE card SET archived = ?2, updated_at = ?3 WHERE id = ?1",
-                    params![id, i64::from(*archived), now_ms],
-                )?;
-                Outcome::Changed(changed)
-            }
-            Command::EmptyTrash => {
-                let removed = self
-                    .conn
-                    .execute("DELETE FROM card WHERE trashed_at IS NOT NULL", [])?;
-                Outcome::Changed(removed)
-            }
-            Command::TrashCard { id } => {
-                let changed = self.conn.execute(
-                    "UPDATE card SET trashed_at = ?2 WHERE id = ?1",
-                    params![id, now_ms],
-                )?;
-                self.rebuild_card_name(*id)?;
-                Outcome::Changed(changed)
-            }
-            Command::RestoreCard { id } => {
-                let changed = self.conn.execute(
-                    "UPDATE card SET trashed_at = NULL WHERE id = ?1",
-                    params![id],
-                )?;
-                self.rebuild_card_name(*id)?;
-                Outcome::Changed(changed)
-            }
-            Command::SetPinned { card, pinned } => Outcome::Changed(self.conn.execute(
-                "UPDATE card SET pinned = ?2 WHERE id = ?1",
-                params![card, i64::from(*pinned)],
-            )?),
-            Command::SetDraft { card, text } => self.set_draft(*card, text.as_deref(), now_ms)?,
-            Command::Draft { card } => Outcome::Draft(self.draft(*card)?),
-            _ => return Ok(None),
-        };
-        Ok(Some(outcome))
+        card: Id,
+        reverse: Option<bool>,
+    ) -> Result<Outcome, StoreError> {
+        // NULL is "inherit", so the nearest deck's value applies again.
+        let changed = self.conn.execute(
+            "UPDATE card SET reverse = ?2 WHERE id = ?1",
+            params![card, reverse.map(i64::from)],
+        )?;
+        if changed == 0 {
+            return Err(StoreError::Missing {
+                what: "card",
+                id: card,
+            });
+        }
+        Ok(Outcome::Changed(changed))
     }
 
-    fn create_card(&self, deck: Id, markdown: &str, now_ms: i64) -> Result<Outcome, StoreError> {
+    pub(super) fn archive_card(
+        &self,
+        id: Id,
+        archived: bool,
+        now_ms: i64,
+    ) -> Result<Outcome, StoreError> {
+        let changed = self.conn.execute(
+            "UPDATE card SET archived = ?2, updated_at = ?3 WHERE id = ?1",
+            params![id, i64::from(archived), now_ms],
+        )?;
+        Ok(Outcome::Changed(changed))
+    }
+
+    pub(super) fn empty_trash(&self) -> Result<Outcome, StoreError> {
+        let removed = self
+            .conn
+            .execute("DELETE FROM card WHERE trashed_at IS NOT NULL", [])?;
+        Ok(Outcome::Changed(removed))
+    }
+
+    pub(super) fn trash_card(&self, id: Id, now_ms: i64) -> Result<Outcome, StoreError> {
+        let changed = self.conn.execute(
+            "UPDATE card SET trashed_at = ?2 WHERE id = ?1",
+            params![id, now_ms],
+        )?;
+        self.rebuild_card_name(id)?;
+        Ok(Outcome::Changed(changed))
+    }
+
+    pub(super) fn restore_card(&self, id: Id) -> Result<Outcome, StoreError> {
+        let changed = self.conn.execute(
+            "UPDATE card SET trashed_at = NULL WHERE id = ?1",
+            params![id],
+        )?;
+        self.rebuild_card_name(id)?;
+        Ok(Outcome::Changed(changed))
+    }
+
+    pub(super) fn set_pinned(&self, card: Id, pinned: bool) -> Result<Outcome, StoreError> {
+        Ok(Outcome::Changed(self.conn.execute(
+            "UPDATE card SET pinned = ?2 WHERE id = ?1",
+            params![card, i64::from(pinned)],
+        )?))
+    }
+
+    pub(super) fn create_card(
+        &self,
+        deck: Id,
+        markdown: &str,
+        now_ms: i64,
+    ) -> Result<Outcome, StoreError> {
         let shape = hidden::shape(markdown);
         self.conn.execute(
             "INSERT INTO card (deck_id, markdown, sides, search_text, created_at, updated_at)
@@ -163,7 +127,12 @@ impl Db {
         Ok(Outcome::Card(id))
     }
 
-    fn save_card(&self, id: Id, markdown: &str, now_ms: i64) -> Result<Outcome, StoreError> {
+    pub(super) fn save_card(
+        &self,
+        id: Id,
+        markdown: &str,
+        now_ms: i64,
+    ) -> Result<Outcome, StoreError> {
         // A diagram's prompt comes from its rectangles, so text written over one would be
         // stored and never asked.
         if self.kind_of(id)? == "diagram" {
@@ -180,7 +149,7 @@ impl Db {
                 holds: "a template",
             });
         }
-        if !edits::has_content(markdown) {
+        if !library::has_content(markdown) {
             return Err(StoreError::EmptyCard { card: id });
         }
         let shape = hidden::shape(markdown);
@@ -195,7 +164,7 @@ impl Db {
         Ok(Outcome::Changed(changed))
     }
 
-    fn create_diagram(
+    pub(super) fn create_diagram(
         &self,
         deck: Id,
         image: &str,
@@ -218,7 +187,7 @@ impl Db {
         Ok(Outcome::Card(id))
     }
 
-    fn set_diagram(
+    pub(super) fn set_diagram(
         &self,
         card: Id,
         image: &str,
@@ -253,7 +222,12 @@ impl Db {
         Ok(Outcome::Changed(changed))
     }
 
-    fn set_mask_group(&self, card: Id, rect: MaskRect, group: u32) -> Result<Outcome, StoreError> {
+    pub(super) fn set_mask_group(
+        &self,
+        card: Id,
+        rect: MaskRect,
+        group: u32,
+    ) -> Result<Outcome, StoreError> {
         check_mask(card, rect)?;
         let changed = self.conn.execute(
             "UPDATE mask SET group_no = ?2 WHERE card_id = ?1 AND x = ?3 AND y = ?4 AND w = ?5 AND h = ?6",
@@ -269,7 +243,7 @@ impl Db {
         Ok(Outcome::Changed(changed))
     }
 
-    fn remove_mask(&self, card: Id, rect: MaskRect) -> Result<Outcome, StoreError> {
+    pub(super) fn remove_mask(&self, card: Id, rect: MaskRect) -> Result<Outcome, StoreError> {
         let changed = self.conn.execute(
             "DELETE FROM mask WHERE card_id = ?1 AND x = ?2 AND y = ?3 AND w = ?4 AND h = ?5",
             params![card, rect.x, rect.y, rect.w, rect.h],
@@ -284,7 +258,7 @@ impl Db {
         Ok(Outcome::Changed(changed))
     }
 
-    fn remove_mask_group(&self, card: Id, group: u32) -> Result<Outcome, StoreError> {
+    pub(super) fn remove_mask_group(&self, card: Id, group: u32) -> Result<Outcome, StoreError> {
         let changed = self.conn.execute(
             "DELETE FROM mask WHERE card_id = ?1 AND group_no = ?2",
             params![card, group],
@@ -299,7 +273,7 @@ impl Db {
         Ok(Outcome::Changed(changed))
     }
 
-    fn clear_diagram(&self, card: Id, now_ms: i64) -> Result<Outcome, StoreError> {
+    pub(super) fn clear_diagram(&self, card: Id, now_ms: i64) -> Result<Outcome, StoreError> {
         if self.kind_of(card)? != "diagram" {
             return Err(StoreError::Missing {
                 what: "diagram",
@@ -320,7 +294,12 @@ impl Db {
         Ok(Outcome::Changed(1))
     }
 
-    fn merge_masks(&self, card: Id, rects: &[MaskRect], group: u32) -> Result<Outcome, StoreError> {
+    pub(super) fn merge_masks(
+        &self,
+        card: Id,
+        rects: &[MaskRect],
+        group: u32,
+    ) -> Result<Outcome, StoreError> {
         let mut changed = 0;
         for rect in rects {
             check_mask(card, *rect)?;
@@ -336,7 +315,12 @@ impl Db {
         Ok(Outcome::Changed(changed))
     }
 
-    fn set_draft(&self, card: Id, text: Option<&str>, now_ms: i64) -> Result<Outcome, StoreError> {
+    pub(super) fn set_draft(
+        &self,
+        card: Id,
+        text: Option<&str>,
+        now_ms: i64,
+    ) -> Result<Outcome, StoreError> {
         match text {
             Some(text) => {
                 self.conn.execute(
@@ -463,13 +447,9 @@ impl Db {
             params![card],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )?;
-        let first = crate::sides::split(&markdown)
-            .first()
-            .copied()
-            .unwrap_or("");
+        let first = sides::split(&markdown).first().copied().unwrap_or("");
         let pairs = self.fields_of(card)?;
-        let wanted =
-            crate::name::for_card(first, template.as_deref(), &template::Fields::new(&pairs));
+        let wanted = name::for_card(first, template.as_deref(), &template::Fields::new(&pairs));
         let name = self.unique_name(card, &wanted)?;
         if name != current {
             self.conn.execute(
@@ -491,7 +471,7 @@ impl Db {
     ///
     /// The rows are a second record of what the text says, so deleting and re-inserting them in the
     /// same transaction as the text is what keeps a backlink from outliving the words that made it.
-    pub fn rebuild_references(&self, card: Id) -> Result<(), StoreError> {
+    pub(super) fn rebuild_references(&self, card: Id) -> Result<(), StoreError> {
         self.conn
             .execute("DELETE FROM reference WHERE from_card = ?1", params![card])?;
         let markdown: String = self.conn.query_row(
@@ -499,7 +479,7 @@ impl Db {
             params![card],
             |row| row.get(0),
         )?;
-        for name in crate::reference::links(&markdown) {
+        for name in reference::links(&markdown) {
             let Some(target) = self.resolve(card, name)? else {
                 continue;
             };
@@ -595,7 +575,7 @@ impl Db {
             let mut found = Vec::new();
             for row in rows {
                 let (id, markdown) = row?;
-                if crate::reference::links(&markdown)
+                if reference::links(&markdown)
                     .iter()
                     .any(|link| folded(link) == wanted)
                 {
@@ -630,11 +610,11 @@ impl Db {
         let rows = stmt.query_map(params![deck, card], |row| row.get::<_, String>(0))?;
         let taken = rows.collect::<Result<Vec<_>, _>>()?;
         let taken = taken.iter().map(String::as_str).collect::<Vec<_>>();
-        Ok(crate::name::unique(name, &taken))
+        Ok(name::unique(name, &taken))
     }
 
     /// Replace a card's fields and its rendered text with them.
-    fn set_fields(
+    pub(super) fn set_fields(
         &self,
         card: Id,
         fields: &[(String, String)],
@@ -660,7 +640,7 @@ impl Db {
     }
 
     /// Give a card its own text template and name template, or `None` to fall back for either.
-    fn set_card_template(
+    pub(super) fn set_card_template(
         &self,
         card: Id,
         template: Option<&str>,
@@ -692,7 +672,7 @@ impl Db {
     /// reordering says where a card is read, not when it was last edited.
     ///
     /// The caller's transaction is `Db::apply`'s, so a failure halfway leaves the deck as it was.
-    fn move_card_to(&self, card: Id, position: u32) -> Result<Outcome, StoreError> {
+    pub(super) fn move_card_to(&self, card: Id, position: u32) -> Result<Outcome, StoreError> {
         let deck: Id = self
             .conn
             .query_row(
@@ -848,7 +828,7 @@ impl Db {
 
     /// Replace a card's tags. Matching is case-insensitive and the first casing ever written wins,
     /// so `Grammar` stays `Grammar` even when a later card types `grammar`.
-    pub fn set_tags(&self, card: Id, tags: &[String]) -> Result<Outcome, StoreError> {
+    pub(super) fn set_tags(&self, card: Id, tags: &[String]) -> Result<Outcome, StoreError> {
         self.conn
             .execute("DELETE FROM card_tag WHERE card_id = ?1", params![card])?;
         for tag in tags {

@@ -8,8 +8,9 @@
 
 use std::path::{Path, PathBuf};
 
-use typr_core::day::study_day;
-use typr_core::store::{CURRENT_VERSION, Command, Db, Grade, Outcome, Phase};
+use typr_core::model::{Grade, Phase};
+use typr_core::store::{CURRENT_VERSION, Command, Db, Outcome};
+use typr_core::time::study_day;
 
 const NOON: i64 = 1_768_089_600_000 + 13 * 60 * 60 * 1000;
 const HOUR: i64 = 60 * 60 * 1000;

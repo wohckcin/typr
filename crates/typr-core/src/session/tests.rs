@@ -1,16 +1,11 @@
-use super::{Entry, Mode, Session};
-use crate::clock::LEARNING_STEP_MS;
-use crate::screen::Queue;
-use crate::store::{Grade, MaskRect};
+use super::{Entry, Mode, Queue, Session, entries_for, entry_for};
+use crate::model::{CardSummary, Grade, Id, MaskRect, MaskRow};
+use crate::time::LEARNING_STEP_MS;
 
 const NOON: i64 = 1_760_000_000_000;
 
 fn entry(card: i64, sides: &[&str]) -> Entry {
-    Entry::sides(
-        card as crate::store::Id,
-        sides.iter().map(|s| s.to_string()),
-        0,
-    )
+    Entry::sides(card as Id, sides.iter().map(|s| s.to_string()), 0)
 }
 
 /// Answers the card on screen: reveal everything, grade, and acknowledge.
@@ -47,7 +42,7 @@ fn a_new_card_is_scheduled_only_after_its_last_side() {
         2,
         "the next new card follows"
     );
-    assert_eq!(session.grades, vec![Grade::Remembered]);
+    assert_eq!(session.grades(), vec![Grade::Remembered]);
 }
 
 #[test]
@@ -65,7 +60,7 @@ fn a_three_sided_card_is_one_review() {
 
     session.sent(1);
     session.acknowledge(1, NOON);
-    assert_eq!(session.grades.len(), 1, "one review, three sides");
+    assert_eq!(session.grades().len(), 1, "one review, three sides");
     assert!(session.finished());
 }
 
@@ -105,13 +100,13 @@ fn going_back_shows_a_graded_card_read_only_and_forward_returns() {
     assert_eq!(session.current().unwrap().card, 2);
 
     assert!(session.backward());
-    assert!(session.read_only);
+    assert!(session.read_only());
     assert_eq!(session.current().unwrap().card, 1);
     assert_eq!(session.revealed(), 2, "its answer is shown");
     assert!(!session.gradeable(), "and it cannot be graded twice");
 
     assert!(session.forward(), "forward leaves the read-only view");
-    assert!(!session.read_only);
+    assert!(!session.read_only());
     assert_eq!(session.current().unwrap().card, 2);
 }
 
@@ -141,7 +136,7 @@ fn quitting_five_of_twelve_leaves_seven_to_answer() {
     for _ in 0..5 {
         answer(&mut session, Grade::Remembered, NOON);
     }
-    assert_eq!(session.grades.len(), 5);
+    assert_eq!(session.grades().len(), 5);
     assert_eq!(session.remaining(), 7, "the rest are still due");
 
     // The next session is built from what is still unscheduled, which is exactly these seven.
@@ -199,7 +194,7 @@ fn a_grade_is_ignored_until_the_store_answers() {
         "a different id is not this grade"
     );
     assert!(session.acknowledge(3, NOON));
-    assert_eq!(session.grades, vec![Grade::Remembered]);
+    assert_eq!(session.grades(), vec![Grade::Remembered]);
 }
 
 #[test]
@@ -226,7 +221,7 @@ fn a_grade_that_was_never_sent_can_be_taken_again() {
 }
 
 fn overdue_entry(card: i64, overdue: i64) -> Entry {
-    Entry::sides(card as crate::store::Id, ["front", "back"], overdue)
+    Entry::sides(card as Id, ["front", "back"], overdue)
 }
 
 #[test]
@@ -536,7 +531,7 @@ fn a_cram_session_starts_with_every_entry_queued() {
     assert_eq!(session.remaining(), 3);
     assert_eq!(session.current().map(|entry| entry.card), Some(1));
     assert!(!session.finished(), "nothing has been answered yet");
-    assert!(session.grades.is_empty());
+    assert!(session.grades().is_empty());
 }
 
 #[test]
@@ -569,7 +564,7 @@ fn one_card_three_passes() {
     }
 
     assert_eq!(
-        session.grades,
+        session.grades(),
         vec![Grade::Forgot, Grade::Forgot, Grade::Remembered]
     );
 }
@@ -594,7 +589,7 @@ fn a_cram_session_writes_no_schedule() {
     assert!(!session.gradeable(), "nothing waits for a store answer");
     assert_eq!(session.remaining(), 0);
     assert!(session.finished());
-    assert_eq!(session.grades, vec![Grade::Remembered]);
+    assert_eq!(session.grades(), vec![Grade::Remembered]);
     assert_eq!(session.mode(), Mode::Cram);
 }
 
@@ -634,7 +629,7 @@ fn a_cram_session_repeats_what_was_forgotten() {
         "the run ends only after every card was remembered"
     );
     assert_eq!(
-        session.grades,
+        session.grades(),
         vec![Grade::Forgot, Grade::Remembered, Grade::Remembered]
     );
 }
@@ -675,4 +670,49 @@ fn a_forgotten_due_card_waits_the_step_the_session_was_given() {
     assert_eq!(session.next_wake(NOON), Some(30 * 60_000));
     assert_eq!(session.advance_clock(NOON + LEARNING_STEP_MS), 0);
     assert_eq!(session.advance_clock(NOON + 30 * 60_000), 1);
+}
+
+#[test]
+fn builds_entries_for_sides_reverse_cloze_and_masks() {
+    let sided = CardSummary {
+        id: 1,
+        markdown: "front\n---\nback".into(),
+        ..CardSummary::default()
+    };
+    let fwd = entry_for(&sided, "fwd", 2).expect("fwd");
+    assert_eq!(fwd.prompt, "fwd");
+    assert_eq!(fwd.faces[0].text(), Some(("front\n", "front\n")));
+    let rev = entry_for(&sided, "rev", 2).expect("rev");
+    assert_eq!(rev.prompt, "rev");
+    assert_eq!(rev.faces[0].text(), Some(("back", "back")));
+
+    let cloze = CardSummary {
+        id: 2,
+        markdown: "The {{answer}} hides.".into(),
+        ..CardSummary::default()
+    };
+    assert!(entry_for(&cloze, "cloze:0", 0).is_some());
+    assert!(entry_for(&cloze, "cloze:9", 0).is_none());
+
+    let diagram = CardSummary {
+        id: 3,
+        image: Some("cell.png".into()),
+        masks: vec![MaskRow {
+            group: 1,
+            rect: MaskRect::new(0.1, 0.1, 0.2, 0.2),
+        }],
+        ..CardSummary::default()
+    };
+    assert!(entry_for(&diagram, "mask:1", 1).is_some());
+    assert!(entry_for(&diagram, "mask:2", 1).is_none());
+
+    let entries = entries_for(
+        &[sided, cloze, diagram],
+        &[
+            (1, "fwd".into(), 0),
+            (99, "fwd".into(), 0),
+            (3, "mask:1".into(), 1),
+        ],
+    );
+    assert_eq!(entries.len(), 2);
 }

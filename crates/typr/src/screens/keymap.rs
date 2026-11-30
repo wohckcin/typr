@@ -5,9 +5,9 @@
 //! The panel opens and closes on the shortcut chord the table declares, filters as
 //! the user types, and the palette runs the first command a typed query narrows to.
 
+use crate::keymap::{Chord, Command, Key, Mods, Surface, bindings_of, chord_of};
 use nsh_core::keymap::{Key as NshKey, Keystroke, Modifiers};
 use nsh_core::prelude::*;
-use typr_core::keymap::{Chord, Command, Key, Mods, Surface, bindings_of, chord_of};
 
 pub use crate::ui::command::{CommandItem, Mode};
 

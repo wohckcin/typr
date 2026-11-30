@@ -8,7 +8,7 @@
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
-use typr_core::store::{CardSummary, Deck, Snapshot};
+use typr_core::model::{CardSummary, Deck, Snapshot};
 
 fn card(id: i64, preview: &str, position: i64) -> CardSummary {
     let mut card = CardSummary::default();

@@ -8,8 +8,9 @@
 use std::path::{Path, PathBuf};
 
 use nsh_core::prelude::data_dir;
-use typr_core::clock::{Clock, SystemClock};
-use typr_core::store::{Command, Db, StoreError};
+use typr_core::error::StoreError;
+use typr_core::store::{Command, Db};
+use typr_core::time::{Clock, SystemClock};
 
 /// Why the desktop app could not open its library at startup.
 #[derive(Debug, thiserror::Error)]

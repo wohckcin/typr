@@ -3,7 +3,9 @@
 use std::io::Write;
 use std::path::Path;
 
-use typr_core::store::{CardKind, Command, Db, Grade, Id, Outcome, StoreError};
+use typr_core::error::StoreError;
+use typr_core::model::{CardKind, Grade, Id};
+use typr_core::store::{Command, Db, Outcome};
 use typr_core::transfer;
 use zip::write::{SimpleFileOptions, ZipWriter};
 
@@ -707,8 +709,8 @@ fn imported_masks_keep_their_group_and_position() {
 
     let card = &db.snapshot().expect("the library").cards[0];
     let expected = [
-        typr_core::store::MaskRow::new(0, typr_core::store::MaskRect::new(0.0, 0.0, 0.125, 0.125)),
-        typr_core::store::MaskRow::new(1, typr_core::store::MaskRect::new(0.25, 0.125, 0.5, 0.25)),
+        typr_core::model::MaskRow::new(0, typr_core::model::MaskRect::new(0.0, 0.0, 0.125, 0.125)),
+        typr_core::model::MaskRow::new(1, typr_core::model::MaskRect::new(0.25, 0.125, 0.5, 0.25)),
     ];
     assert_eq!(card.masks, expected, "fractions and groups survive exactly");
     assert_eq!(db.mask_groups(card.id).expect("groups"), [0, 1]);

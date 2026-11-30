@@ -15,9 +15,8 @@ use typr::screens::history::{Record, history};
 use typr::screens::settings::{LibraryInfo, Values, settings};
 use typr::screens::study::study;
 use typr::ui::overlay::Toasts;
-use typr_core::screen::Queue;
-use typr_core::session::{Entry, Session};
-use typr_core::store::{CardSummary, Deck, Snapshot};
+use typr_core::model::{CardSummary, Deck, Snapshot};
+use typr_core::session::{Entry, Queue, Session};
 
 fn library_info() -> LibraryInfo {
     let mut info = LibraryInfo::default();

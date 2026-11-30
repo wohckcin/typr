@@ -4,8 +4,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use nsh_core::prelude::SharedString;
+use typr_core::model::Id;
 use typr_core::session::Session;
-use typr_core::store::Id;
 
 /// What the work area shows. One value owns it, so a key can only act where its screen is showing
 /// and a screen can only be entered by setting it.

@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 
-use crate::hidden;
+use super::scan::bracket_spans;
 use crate::model::Id;
 
 /// The scheme a resolved reference becomes, and the one the renderer intercepts to open a card.
@@ -16,19 +16,15 @@ pub const SCHEME: &str = "typr-card:";
 const OPEN: &str = "[[";
 const CLOSE: &str = "]]";
 
-/// One reference as it sits in the text.
-struct Span<'a> {
-    start: usize,
-    end: usize,
-    name: &'a str,
-}
-
 /// The names `text` refers to, outside fenced blocks and inline code.
 ///
 /// Order is the order they appear in, and a name repeated twice appears twice: the caller decides
 /// whether that is one row or two.
 pub fn links(text: &str) -> Vec<&str> {
-    spans(text).into_iter().map(|span| span.name).collect()
+    bracket_spans(text, OPEN, CLOSE)
+        .into_iter()
+        .map(|span| span.name)
+        .collect()
 }
 
 /// `text` with every reference the map resolves turned into a markdown link.
@@ -38,7 +34,7 @@ pub fn links(text: &str) -> Vec<&str> {
 pub fn rewrite(text: &str, resolved: &HashMap<String, Id>) -> String {
     let mut out = String::with_capacity(text.len());
     let mut at = 0;
-    for span in spans(text) {
+    for span in bracket_spans(text, OPEN, CLOSE) {
         let Some(id) = resolved.get(span.name) else {
             continue;
         };
@@ -53,43 +49,6 @@ pub fn rewrite(text: &str, resolved: &HashMap<String, Id>) -> String {
     }
     out.push_str(&text[at..]);
     out
-}
-
-/// The reference spans in `text`.
-///
-/// A reference is one line and holds no brackets: `[` and `]` inside it would end the link the
-/// render pass builds, so `[[a [b] c]]` is prose about brackets rather than a reference.
-fn spans(text: &str) -> Vec<Span<'_>> {
-    let code = hidden::code_ranges(text);
-    let mut found = Vec::new();
-    let mut at = 0;
-    while let Some(open) = text[at..].find(OPEN).map(|offset| at + offset) {
-        let after = open + OPEN.len();
-        if hidden::inside(&code, open) {
-            at = after;
-            continue;
-        }
-        let Some(close) = text[after..].find(CLOSE).map(|offset| after + offset) else {
-            break;
-        };
-        let inner = &text[after..close];
-        let usable = !inner.trim().is_empty()
-            && !inner.contains('\n')
-            && !inner.contains(['[', ']'])
-            && !hidden::inside(&code, close);
-        if !usable {
-            at = after;
-            continue;
-        }
-        let end = close + CLOSE.len();
-        found.push(Span {
-            start: open,
-            end,
-            name: inner.trim(),
-        });
-        at = end;
-    }
-    found
 }
 
 #[cfg(test)]

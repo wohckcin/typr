@@ -1,16 +1,20 @@
 //! Foundational domain types shared across scheduling, sessions, views, transfer, and storage.
 //!
-//! Keeping these pure value types in a leaf module with no persistence imports allows `fsrs`,
-//! `schedule`, `edits`, `inbox`, `name`, `reference`, `session`, and `transfer` to depend downward
-//! without cycling back through `store`.
+//! Keeping these pure value types in a leaf layer with no `error` or `store` imports allows
+//! `error`, `schedule`, `session`, `library`, `transfer`, and `store` to depend downward without
+//! cycling.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+mod settings;
+mod view;
+
+pub use settings::*;
+pub use view::*;
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use unicode_normalization::UnicodeNormalization;
 
-use crate::day::{DAY_MS, MINUTE_MS};
-use crate::hidden;
-use crate::library_view::ViewMode;
+use crate::content::hidden;
 
 /// A deck, card, prompt or log row.
 pub type Id = i64;
@@ -30,6 +34,21 @@ pub const DEFAULT_RETENTION: f64 = 0.9;
 /// The narrowest and widest target FSRS accepts.
 pub const MIN_RETENTION: u32 = 70;
 pub const MAX_RETENTION: u32 = 97;
+
+/// Whether a list could have come from an optimiser: the right count, every number finite and
+/// positive.
+pub(crate) fn are_weights(weights: &[f64]) -> bool {
+    weights.len() == WEIGHT_COUNT && weights.iter().all(|w| w.is_finite() && *w > 0.0)
+}
+
+/// Format a weight list as comma-separated floats.
+pub(crate) fn weight_text(weights: &[f64]) -> String {
+    weights
+        .iter()
+        .map(|w| w.to_string())
+        .collect::<Vec<_>>()
+        .join(",")
+}
 
 /// The form search and tag matching compare in: no case, no accents.
 pub fn folded(text: &str) -> String {
@@ -180,14 +199,12 @@ pub enum CardKind {
 }
 
 impl CardKind {
-    pub fn parse(value: &str) -> Result<CardKind, crate::error::StoreError> {
+    /// `None` when the text is not one of the two the schema's `CHECK` allows.
+    pub fn parse(value: &str) -> Option<CardKind> {
         match value {
-            "text" => Ok(CardKind::Text),
-            "diagram" => Ok(CardKind::Diagram),
-            _ => Err(crate::error::StoreError::Text {
-                column: "kind",
-                value: value.to_owned(),
-            }),
+            "text" => Some(CardKind::Text),
+            "diagram" => Some(CardKind::Diagram),
+            _ => None,
         }
     }
 
@@ -338,26 +355,6 @@ impl Theme {
     }
 }
 
-/// The three groups the settings screen is read in.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Group {
-    Review,
-    Appearance,
-    Library,
-}
-
-impl Group {
-    pub const ALL: [Group; 3] = [Group::Review, Group::Appearance, Group::Library];
-
-    pub fn title(self) -> &'static str {
-        match self {
-            Group::Review => "Review",
-            Group::Appearance => "Appearance",
-            Group::Library => "Library",
-        }
-    }
-}
-
 /// The two schedulers a library can choose between.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SchedulerKind {
@@ -381,129 +378,6 @@ impl SchedulerKind {
             _ => None,
         }
     }
-}
-
-/// One setting, named.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum SettingKey {
-    NewPerDay,
-    LearningStepMinutes,
-    MaxIntervalDays,
-    Scheduler,
-    Retention,
-    Weights,
-    ReverseDefault,
-    Theme,
-    PreviewFontSize,
-}
-
-/// A setting's value, typed so a caller cannot hand a flag to a number.
-#[derive(Clone, Debug, PartialEq)]
-pub enum SettingValue {
-    Number(u32),
-    Flag(bool),
-    Scheduler(SchedulerKind),
-    Weights(Vec<f64>),
-    Theme(Theme),
-}
-
-/// Settings the user can change.
-#[derive(Clone, Debug, PartialEq)]
-#[non_exhaustive]
-pub struct Settings {
-    pub new_per_day: u32,
-    pub learning_step_minutes: u32,
-    pub max_interval_days: u32,
-    pub reverse_default: bool,
-    pub scheduler: SchedulerKind,
-    pub retention: u32,
-    pub weights: Vec<f64>,
-    pub theme: Theme,
-    pub preview_font_size: u32,
-}
-
-impl Settings {
-    pub const DEFAULT_NEW_PER_DAY: u32 = 20;
-    pub const DEFAULT_LEARNING_STEP_MINUTES: u32 = 10;
-    pub const DEFAULT_MAX_INTERVAL_DAYS: u32 = 365;
-    pub const DEFAULT_RETENTION: u32 = 90;
-    pub const DEFAULT_PREVIEW_FONT_SIZE: u32 = 14;
-
-    /// How long a learning step waits, in milliseconds.
-    pub fn learning_step_ms(&self) -> i64 {
-        i64::from(self.learning_step_minutes) * MINUTE_MS
-    }
-
-    /// The furthest a remembered card can be scheduled, in milliseconds.
-    pub fn max_interval_ms(&self) -> i64 {
-        i64::from(self.max_interval_days) * DAY_MS
-    }
-}
-
-impl Default for Settings {
-    fn default() -> Self {
-        Self {
-            new_per_day: Self::DEFAULT_NEW_PER_DAY,
-            learning_step_minutes: Self::DEFAULT_LEARNING_STEP_MINUTES,
-            max_interval_days: Self::DEFAULT_MAX_INTERVAL_DAYS,
-            reverse_default: false,
-            scheduler: SchedulerKind::default(),
-            retention: Self::DEFAULT_RETENTION,
-            weights: DEFAULT_WEIGHTS.to_vec(),
-            theme: Theme::default(),
-            preview_font_size: Self::DEFAULT_PREVIEW_FONT_SIZE,
-        }
-    }
-}
-
-/// Which slice of the library a list shows.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum CardMode {
-    #[default]
-    Active,
-    Archived,
-    Trash,
-}
-
-/// How a list is ordered.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Sort {
-    #[default]
-    LastEdited,
-    Created,
-    FirstSide,
-    DueDate,
-    Reviews,
-}
-
-/// Which way an order runs.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum SortDir {
-    #[default]
-    Ascending,
-    Descending,
-}
-
-/// Everything a list is filtered and ordered by.
-#[derive(Clone, Debug, Default, PartialEq)]
-#[non_exhaustive]
-pub struct ViewSpec {
-    pub deck: Option<Id>,
-    pub query: String,
-    pub tags: Vec<String>,
-    pub mode: CardMode,
-    pub pinned_only: bool,
-    pub sort: Sort,
-    pub dir: SortDir,
-}
-
-/// A view as the store holds it.
-#[derive(Clone, Debug, Default, PartialEq)]
-#[non_exhaustive]
-pub struct SavedView {
-    pub id: Id,
-    pub name: String,
-    pub spec: ViewSpec,
 }
 
 /// Everything a view may read without a round trip.
@@ -578,44 +452,65 @@ impl Snapshot {
     }
 
     /// The deck and everything under it, or every deck when `deck` is `None`.
+    ///
+    /// Tracks visited decks so a corrupted or hand-built cyclic parent graph cannot loop forever.
     pub fn subtree(&self, deck: Option<Id>) -> Vec<Id> {
         let Some(deck) = deck else {
             return self.decks.iter().map(|deck| deck.id).collect();
         };
         let mut ids = vec![deck];
+        let mut seen = HashSet::from([deck]);
         let mut index = 0;
         while index < ids.len() {
             let parent = ids[index];
-            ids.extend(
-                self.decks
-                    .iter()
-                    .filter(|d| d.parent == Some(parent))
-                    .map(|d| d.id),
-            );
+            for child in self.decks.iter().filter(|d| d.parent == Some(parent)) {
+                if seen.insert(child.id) {
+                    ids.push(child.id);
+                }
+            }
             index += 1;
         }
         ids
     }
 
-    /// Decks whose cards the study queues may touch: no archived deck in the chain.
-    pub(crate) fn studyable_decks(&self) -> Vec<Id> {
-        let archived = |id: Id| self.decks.iter().any(|deck| deck.id == id && deck.archived);
+    /// Deck ids that are archived themselves or sit beneath an archived ancestor.
+    ///
+    /// Tracks visited decks on each parent walk so a cyclic parent chain terminates.
+    pub(crate) fn archived_deck_ids(&self) -> HashSet<Id> {
+        let parents: HashMap<Id, Option<Id>> =
+            self.decks.iter().map(|d| (d.id, d.parent)).collect();
+        let archived: HashSet<Id> = self
+            .decks
+            .iter()
+            .filter(|d| d.archived)
+            .map(|d| d.id)
+            .collect();
         self.decks
             .iter()
             .filter(|deck| {
-                let mut chain = Some(deck.id);
-                while let Some(id) = chain {
-                    if archived(id) {
+                let mut current = Some(deck.id);
+                let mut seen = HashSet::new();
+                while let Some(id) = current {
+                    if archived.contains(&id) {
+                        return true;
+                    }
+                    if !seen.insert(id) {
                         return false;
                     }
-                    chain = self
-                        .decks
-                        .iter()
-                        .find(|d| d.id == id)
-                        .and_then(|d| d.parent);
+                    current = parents.get(&id).copied().flatten();
                 }
-                true
+                false
             })
+            .map(|d| d.id)
+            .collect()
+    }
+
+    /// Decks whose cards the study queues may touch: no archived deck in the chain.
+    pub(crate) fn studyable_decks(&self) -> Vec<Id> {
+        let shut = self.archived_deck_ids();
+        self.decks
+            .iter()
+            .filter(|deck| !shut.contains(&deck.id))
             .map(|deck| deck.id)
             .collect()
     }
@@ -745,5 +640,37 @@ impl MaskRow {
     /// A mask row placing `rect` in `group`.
     pub fn new(group: u32, rect: MaskRect) -> Self {
         Self { group, rect }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn card_kind_parses_known_values_and_refuses_others() {
+        assert_eq!(CardKind::parse("text"), Some(CardKind::Text));
+        assert_eq!(CardKind::parse("diagram"), Some(CardKind::Diagram));
+        assert_eq!(CardKind::parse("video"), None);
+    }
+
+    #[test]
+    fn cyclic_deck_parents_do_not_hang_subtree_or_studyable_decks() {
+        let mut a = Deck::new(1, "A");
+        a.parent = Some(2);
+        let mut b = Deck::new(2, "B");
+        b.parent = Some(1);
+        let mut archived_child = Deck::new(3, "C");
+        archived_child.parent = Some(4);
+        let mut archived = Deck::new(4, "D");
+        archived.archived = true;
+
+        let snapshot = Snapshot {
+            decks: vec![a, b, archived_child, archived],
+            ..Snapshot::default()
+        };
+
+        assert_eq!(snapshot.subtree(Some(1)), vec![1, 2]);
+        assert_eq!(snapshot.studyable_decks(), vec![1, 2]);
     }
 }

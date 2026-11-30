@@ -1,9 +1,11 @@
-//! The study day: a local calendar day that rolls over at 04:00.
+//! Time, clocks, and the study day.
 //!
-//! A queue named "due today" has to agree with the cap on new cards and with the statistics
-//! window about which day a moment belongs to. Rolling over at four in the morning keeps a session
-//! that runs past midnight inside the same day, which is what a user expects and what Mochi does
-//! with its tomorrow/next-due split.
+//! Scheduling decisions take a `&dyn Clock` (or explicit `now_ms` + UTC `offset_ms`) rather than
+//! reading the wall clock or machine timezone, so tests and alternative front ends stay deterministic.
+//! A study day rolls over at 04:00 local time so late-night sessions stay on the same day.
+
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// One minute in milliseconds.
 pub const MINUTE_MS: i64 = 60_000;
@@ -13,6 +15,54 @@ pub const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
 /// When one study day becomes the next, counted from local midnight.
 pub const ROLLOVER_MS: i64 = 4 * 60 * 60 * 1000;
+
+/// The length of a learning step: a new card's first success, and a failure's relearning step.
+pub const LEARNING_STEP_MS: i64 = 10 * MINUTE_MS;
+
+/// A source of the current time.
+pub trait Clock {
+    /// Milliseconds since the Unix epoch.
+    fn now_ms(&self) -> i64;
+}
+
+/// The real clock.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SystemClock;
+
+impl Clock for SystemClock {
+    fn now_ms(&self) -> i64 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+            .unwrap_or(0)
+    }
+}
+
+/// A clock a test moves by hand.
+#[derive(Debug)]
+pub struct TestClock(AtomicI64);
+
+impl TestClock {
+    pub fn new(now_ms: i64) -> Self {
+        Self(AtomicI64::new(now_ms))
+    }
+
+    /// Move time forward by `ms` milliseconds.
+    pub fn advance(&self, ms: i64) {
+        self.0.fetch_add(ms, Ordering::Relaxed);
+    }
+}
+
+impl Clock for TestClock {
+    fn now_ms(&self) -> i64 {
+        self.0.load(Ordering::Relaxed)
+    }
+}
+
+/// Whether something due at `due_at_ms` is due to `clock`.
+pub fn is_due(clock: &dyn Clock, due_at_ms: i64) -> bool {
+    due_at_ms <= clock.now_ms()
+}
 
 /// Which study day `at_ms` falls on, counting from the epoch.
 pub fn study_day(at_ms: i64, offset_ms: i64) -> i64 {
@@ -33,12 +83,40 @@ pub fn overdue_days(now_ms: i64, due_at: i64, offset_ms: i64) -> i64 {
 
 #[cfg(test)]
 mod tests {
-    use super::DAY_MS;
-    use super::{ROLLOVER_MS, overdue_days, study_day, study_day_bounds};
+    use super::{
+        Clock, DAY_MS, LEARNING_STEP_MS, ROLLOVER_MS, SystemClock, TestClock, is_due, overdue_days,
+        study_day, study_day_bounds,
+    };
 
     /// 2026-01-11T00:00:00Z as milliseconds, in a fixed UTC offset so the test never depends on the
     /// machine's zone.
     const MIDNIGHT: i64 = 1_768_089_600_000;
+
+    #[test]
+    fn a_prompt_ten_minutes_out_is_not_due_until_the_clock_reaches_it() {
+        let clock = TestClock::new(1_700_000_000_000);
+        let due_at = clock.now_ms() + LEARNING_STEP_MS;
+
+        assert!(!is_due(&clock, due_at));
+        clock.advance(LEARNING_STEP_MS);
+        assert!(is_due(&clock, due_at));
+    }
+
+    #[test]
+    fn a_prompt_due_exactly_now_is_due() {
+        let clock = TestClock::new(1_700_000_000_000);
+        assert!(is_due(&clock, clock.now_ms()));
+    }
+
+    #[test]
+    fn the_system_clock_reports_a_plausible_time() {
+        // Later than 2020-01-01 and earlier than 2100-01-01, in milliseconds.
+        let now = SystemClock.now_ms();
+        assert!(
+            now > 1_577_836_800_000 && now < 4_102_444_800_000,
+            "now_ms = {now}"
+        );
+    }
 
     #[test]
     fn a_moment_just_after_midnight_belongs_to_the_previous_study_day() {

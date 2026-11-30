@@ -3,10 +3,10 @@
 //! algorithm names, not merely ones that produce plausible output.
 
 use super::{
-    DEFAULT_RETENTION, DEFAULT_WEIGHTS, Memory, WEIGHT_COUNT, initial, interval_days, update,
-    weight_text, weights,
+    DEFAULT_RETENTION, DEFAULT_WEIGHTS, FsrsError, Memory, WEIGHT_COUNT, Weights, initial,
+    interval_days, update, weight_text, weights,
 };
-use crate::store::{Grade, StoreError};
+use crate::model::Grade;
 
 /// Both values of a grade, spelled out so a test reads as the case it is about.
 const HIT: Grade = Grade::Remembered;
@@ -24,14 +24,14 @@ fn near(what: &str, got: f64, want: f64) {
 
 #[test]
 fn a_first_hit_starts_stable_and_a_first_miss_starts_unstable() {
-    let hit = initial(HIT, &DEFAULT_WEIGHTS);
+    let hit = initial(HIT, &Weights::DEFAULT);
     near("a first hit's stability is w2", hit.stability, 3.173);
     near(
         "a first hit's difficulty is D0(3)",
         hit.difficulty,
         5.282_434_422_319_005,
     );
-    let miss = initial(MISS, &DEFAULT_WEIGHTS);
+    let miss = initial(MISS, &Weights::DEFAULT);
     near("a first miss's stability is w0", miss.stability, 0.40255);
     near("a first miss's difficulty is w4", miss.difficulty, 7.1949);
 }
@@ -42,7 +42,7 @@ fn a_hit_on_the_due_date_grows_stability_and_lowers_difficulty() {
         stability: 3.173,
         difficulty: 5.282_434_422_319_005,
     };
-    let after = update(start, HIT, start.stability, &DEFAULT_WEIGHTS);
+    let after = update(start, HIT, start.stability, &Weights::DEFAULT);
     near(
         "the stability grows",
         after.stability,
@@ -61,7 +61,7 @@ fn a_miss_drops_stability_and_raises_difficulty() {
         stability: 3.173,
         difficulty: 5.282_434_422_319_005,
     };
-    let after = update(start, MISS, start.stability, &DEFAULT_WEIGHTS);
+    let after = update(start, MISS, start.stability, &Weights::DEFAULT);
     near(
         "the stability collapses",
         after.stability,
@@ -80,9 +80,9 @@ fn a_longer_wait_pushes_stability_further_but_not_without_limit() {
         stability: 3.173,
         difficulty: 5.282_434_422_319_005,
     };
-    let one = update(start, HIT, 1.0, &DEFAULT_WEIGHTS).stability;
-    let ten = update(start, HIT, 10.0, &DEFAULT_WEIGHTS).stability;
-    let thirty = update(start, HIT, 30.0, &DEFAULT_WEIGHTS).stability;
+    let one = update(start, HIT, 1.0, &Weights::DEFAULT).stability;
+    let ten = update(start, HIT, 10.0, &Weights::DEFAULT).stability;
+    let thirty = update(start, HIT, 30.0, &Weights::DEFAULT).stability;
     near("one day late", one, 5.869_141_822_641_378);
     near("ten days late", ten, 23.895_875_500_557_327);
     near("thirty days late", thirty, 45.445_656_390_273_39);
@@ -137,7 +137,7 @@ fn stability_never_falls_to_nothing() {
         stability: 0.1,
         difficulty: 10.0,
     };
-    let after = update(tiny, MISS, 0.0, &DEFAULT_WEIGHTS);
+    let after = update(tiny, MISS, 0.0, &Weights::DEFAULT);
     assert!(after.stability >= 0.1, "got {}", after.stability);
     assert!(
         interval_days(0.0, DEFAULT_RETENTION) >= 0.1,
@@ -147,20 +147,20 @@ fn stability_never_falls_to_nothing() {
 
 #[test]
 fn difficulty_stays_between_one_and_ten() {
-    let mut memory = initial(HIT, &DEFAULT_WEIGHTS);
+    let mut memory = initial(HIT, &Weights::DEFAULT);
     for _ in 0..50 {
-        memory = update(memory, MISS, 30.0, &DEFAULT_WEIGHTS);
+        memory = update(memory, MISS, 30.0, &Weights::DEFAULT);
         assert!(memory.difficulty <= 10.0, "got {}", memory.difficulty);
     }
     for _ in 0..50 {
-        memory = update(memory, HIT, 1.0, &DEFAULT_WEIGHTS);
+        memory = update(memory, HIT, 1.0, &Weights::DEFAULT);
         assert!(memory.difficulty >= 1.0, "got {}", memory.difficulty);
     }
 }
 
 #[test]
 fn a_prompt_with_no_memory_borrows_the_interval_it_already_reached() {
-    let day = crate::day::DAY_MS;
+    let day = crate::time::DAY_MS;
     let bootstrapped = Memory::bootstrapped(5 * day);
     near("five days", bootstrapped.stability, 5.0);
     assert_eq!(bootstrapped.difficulty, 5.5, "middling difficulty");
@@ -175,8 +175,8 @@ fn a_prompt_with_no_memory_borrows_the_interval_it_already_reached() {
 fn a_weight_list_reads_back_as_it_was_written() {
     let text = weight_text(&DEFAULT_WEIGHTS);
     let parsed = weights(&text).expect("the defaults are a valid list");
-    assert_eq!(parsed, DEFAULT_WEIGHTS.to_vec());
-    assert_eq!(parsed.len(), WEIGHT_COUNT);
+    assert_eq!(parsed, Weights::DEFAULT);
+    assert_eq!(parsed.as_slice().len(), WEIGHT_COUNT);
 }
 
 #[test]
@@ -193,11 +193,21 @@ fn a_malformed_weight_list_is_refused() {
             "0.40255,0,3.173,15.69105,7.1949,0.5345,1.4604,0.0046,1.54575,0.1192,1.01925,1.9395,0.11,0.29605,2.2698,0.2315,2.9898,0.51655,0.6621",
         ),
     ] {
-        match weights(text) {
-            Err(StoreError::Setting { key, .. }) => assert_eq!(key, "fsrs_weights", "{what}"),
-            other => panic!("{what} should be refused, got {other:?}"),
-        }
+        assert_eq!(
+            weights(text),
+            Err(FsrsError {
+                expected: WEIGHT_COUNT
+            }),
+            "{what} should be refused"
+        );
     }
+    assert!(Weights::try_from(&DEFAULT_WEIGHTS[..3]).is_err());
+    assert!(Weights::try_from(vec![f64::NAN; WEIGHT_COUNT]).is_err());
+    assert!(Weights::try_from(vec![f64::INFINITY; WEIGHT_COUNT]).is_err());
+    assert_eq!(
+        Weights::try_from(DEFAULT_WEIGHTS.as_slice()),
+        Ok(Weights::DEFAULT)
+    );
 }
 
 #[test]
@@ -206,7 +216,7 @@ fn a_lapse_never_raises_stability() {
         stability: 1.0,
         difficulty: 5.0,
     };
-    let lapsed = update(memory, MISS, 30.0, &DEFAULT_WEIGHTS);
+    let lapsed = update(memory, MISS, 30.0, &Weights::DEFAULT);
     assert!(
         lapsed.stability <= memory.stability,
         "a miss after a long gap raised stability from {} to {}",

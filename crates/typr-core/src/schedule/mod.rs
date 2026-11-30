@@ -4,14 +4,12 @@
 //! ten-minute entry step, an adaptive interval after that — rather than its numbers. The trait is
 //! the seam FSRS slots into later: a different implementation, the same call.
 
-use crate::day::DAY_MS as ONE_DAY_MS;
-use crate::fsrs::{self, Memory};
+pub mod fsrs;
+
+use self::fsrs::{Memory, Weights};
 use crate::model::{Grade, Phase, Settings};
-
-pub use crate::day::{DAY_MS, MINUTE_MS};
-
-/// The step a new card's first success, and every failure, waits.
-pub const LEARNING_STEP_MS: i64 = 10 * MINUTE_MS;
+use crate::time::DAY_MS as ONE_DAY_MS;
+pub use crate::time::{DAY_MS, LEARNING_STEP_MS, MINUTE_MS};
 
 /// How much a success in the review phase stretches the interval.
 const MULTIPLIER_NUM: i64 = 5;
@@ -164,19 +162,30 @@ impl Scheduler for FixedMultiplier {
 /// whatever its first stability asks (about three days at the defaults), and a failure is scheduled
 /// from the stability it fell to. That difference is the point of switching, so it is visible in the
 /// first review rather than hidden behind a ten-minute step.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Fsrs {
-    pub weights: Vec<f64>,
+    pub weights: Weights,
     /// The chance of recall each review aims at, from 0.05 to 0.99.
     pub retention: f64,
 }
 
+impl Default for Fsrs {
+    fn default() -> Self {
+        Self::defaults()
+    }
+}
+
 impl Fsrs {
+    /// An FSRS scheduler with validated `weights` and target `retention`.
+    pub fn new(weights: Weights, retention: f64) -> Self {
+        Self { weights, retention }
+    }
+
     /// The scheduler the settings ask for before anyone changes them.
     pub fn defaults() -> Self {
         Self {
-            weights: fsrs::DEFAULT_WEIGHTS.to_vec(),
+            weights: Weights::DEFAULT,
             retention: fsrs::DEFAULT_RETENTION,
         }
     }
@@ -260,31 +269,12 @@ pub enum Schedule {
 
 /// The schedule state of a card at `now_ms`.
 pub fn schedule_of(reviews: u32, due_at: Option<i64>, now_ms: i64) -> Schedule {
-    match due_at {
-        _ if reviews == 0 || due_at.is_none() => Schedule::New,
-        Some(due) if due <= now_ms => Schedule::Due,
-        Some(due) => {
+    match (reviews, due_at) {
+        (0, _) | (_, None) => Schedule::New,
+        (_, Some(due)) if due <= now_ms => Schedule::Due,
+        (_, Some(due)) => {
             Schedule::Interval(u32::try_from((due - now_ms) / ONE_DAY_MS).unwrap_or(u32::MAX))
         }
-        None => Schedule::New,
-    }
-}
-
-#[cfg(test)]
-mod schedule_tests {
-    use super::*;
-
-    #[test]
-    fn schedule_of_classifies_new_due_and_future_intervals() {
-        assert_eq!(schedule_of(0, None, 1_000), Schedule::New);
-        assert_eq!(schedule_of(0, Some(500), 1_000), Schedule::New);
-        assert_eq!(schedule_of(1, None, 1_000), Schedule::New);
-        assert_eq!(schedule_of(1, Some(1_000), 1_000), Schedule::Due);
-        assert_eq!(schedule_of(1, Some(500), 1_000), Schedule::Due);
-        assert_eq!(
-            schedule_of(1, Some(1_000 + 5 * ONE_DAY_MS), 1_000),
-            Schedule::Interval(5)
-        );
     }
 }
 

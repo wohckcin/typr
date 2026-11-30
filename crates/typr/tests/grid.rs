@@ -162,9 +162,9 @@ fn a_tile_never_shows_a_hidden_answer() {
 
 #[test]
 fn the_empty_deck_shows_the_binding_that_starts_a_card() {
-    let chord = typr_core::keymap::chord_of(
-        typr_core::keymap::Surface::Library,
-        typr_core::keymap::Command::NewCard,
+    let chord = typr::keymap::chord_of(
+        typr::keymap::Surface::Library,
+        typr::keymap::Command::NewCard,
     );
     assert!(chord.is_some(), "the library binds no key to a new card");
 }

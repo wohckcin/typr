@@ -8,10 +8,11 @@ use std::path::{Path, PathBuf};
 use nsh_core::file_dialog::OpenDialog;
 use nsh_core::prelude::*;
 
+use crate::keymap::{Command, Surface};
 use nsh_core::element::Prop;
-use typr_core::edits::has_content;
-use typr_core::keymap::{Command, Surface};
-use typr_core::sides;
+use typr_core::content::{hidden, sides};
+use typr_core::error::StoreError;
+use typr_core::library::has_content;
 
 use crate::screens::keymap::keystroke_of;
 
@@ -41,7 +42,7 @@ pub use fields::{TemplateField, field_table, template_preview};
 ///
 /// A copy that cannot be made is refused rather than reported: a card keeps its previous picture
 /// and the caller shows why.
-pub fn attach_image(source: &Path, root: &Path) -> Result<String, typr_core::store::StoreError> {
+pub fn attach_image(source: &Path, root: &Path) -> Result<String, StoreError> {
     typr_core::transfer::attach(root, source)
 }
 
@@ -126,8 +127,8 @@ pub fn resolve_images(markdown: &str, root: &Path) -> String {
 /// The prompts a card's text holds: one per numbered hidden-text group, the plain group as one, or
 /// one for a card of two or more sides. A note holds none.
 pub fn prompt_count(markdown: &str) -> usize {
-    let shape = typr_core::hidden::shape(markdown);
-    if let typr_core::hidden::Shape::Sides(sides) = &shape {
+    let shape = hidden::shape(markdown);
+    if let hidden::Shape::Sides(sides) = &shape {
         return usize::from(sides.len() >= 2);
     }
     shape.prompt_keys().len()
@@ -152,10 +153,10 @@ pub fn image_references(markdown: &str) -> Vec<String> {
 
 /// A side as its preview shows it: hidden answers masked, the rest as written.
 pub fn preview_of(side: &str) -> String {
-    let shape = typr_core::hidden::shape(side);
+    let shape = hidden::shape(side);
     match &shape {
-        typr_core::hidden::Shape::Hidden { .. } => typr_core::hidden::masked_all(side, &shape),
-        typr_core::hidden::Shape::Sides(_) => side.to_owned(),
+        hidden::Shape::Hidden { .. } => hidden::masked_all(side, &shape),
+        hidden::Shape::Sides(_) => side.to_owned(),
     }
 }
 

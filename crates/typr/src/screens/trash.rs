@@ -2,7 +2,7 @@
 //! Restore, and Empty trash behind a confirmation drawn on the screen itself.
 
 use nsh_core::prelude::*;
-use typr_core::store::{Id, Snapshot};
+use typr_core::model::{Id, Snapshot};
 
 use crate::ui::{
     button::{Variant, action},

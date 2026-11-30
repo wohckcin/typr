@@ -12,10 +12,9 @@ use nsh_core::platform::ColorScheme;
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
-use typr_core::keymap::Surface;
-use typr_core::screen::Queue;
-use typr_core::session::{Entry, Session};
-use typr_core::store::Snapshot;
+use typr::keymap::Surface;
+use typr_core::model::Snapshot;
+use typr_core::session::{Entry, Queue, Session};
 
 use typr::screens::diagnostics::{SlowCommand, diagnostics};
 use typr::screens::editor::editor;
@@ -294,11 +293,11 @@ check!(
 #[component]
 fn TrashScreen() -> impl IntoElement {
     typr::ui::tokens::install();
-    let mut card = typr_core::store::CardSummary::default();
+    let mut card = typr_core::model::CardSummary::default();
     card.id = 1;
     card.preview = "Front".into();
     card.trashed_at = Some(1);
-    let mut snapshot = typr_core::store::Snapshot::default();
+    let mut snapshot = typr_core::model::Snapshot::default();
     snapshot.cards = vec![card];
     typr::screens::trash::trash(signal(snapshot), |_| {}, || {})
 }
@@ -337,7 +336,8 @@ fn every_screen_has_a_light_and_dark_check() {
 
 #[test]
 fn the_first_frame_is_the_stored_theme() -> Result<(), String> {
-    use typr_core::store::{Command, Db, SettingKey, SettingValue, Theme};
+    use typr_core::model::{SettingKey, SettingValue, Theme};
+    use typr_core::store::{Command, Db};
     let root = std::env::temp_dir().join(format!("typr-first-frame-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();

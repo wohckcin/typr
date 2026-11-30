@@ -1,9 +1,10 @@
 //! Settings: their defaults, their ranges, and what a library does with a value nobody wrote.
 
 use super::*;
-use crate::store::settings::{
+use crate::model::{
     MAX_LEARNING_STEP_MINUTES, MAX_MAX_INTERVAL_DAYS, MAX_NEW_PER_DAY, MAX_PREVIEW_FONT_SIZE,
-    MIN_LEARNING_STEP_MINUTES, MIN_MAX_INTERVAL_DAYS, MIN_NEW_PER_DAY, MIN_PREVIEW_FONT_SIZE,
+    MAX_RETENTION, MIN_LEARNING_STEP_MINUTES, MIN_MAX_INTERVAL_DAYS, MIN_NEW_PER_DAY,
+    MIN_PREVIEW_FONT_SIZE, MIN_RETENTION, SettingError, Theme,
 };
 
 #[test]
@@ -40,11 +41,7 @@ fn a_number_at_either_edge_is_accepted_and_one_past_it_is_refused() {
             MIN_MAX_INTERVAL_DAYS,
             MAX_MAX_INTERVAL_DAYS,
         ),
-        (
-            SettingKey::Retention,
-            crate::store::MIN_RETENTION,
-            crate::store::MAX_RETENTION,
-        ),
+        (SettingKey::Retention, MIN_RETENTION, MAX_RETENTION),
         (
             SettingKey::PreviewFontSize,
             MIN_PREVIEW_FONT_SIZE,
@@ -77,10 +74,7 @@ fn a_typed_value_is_refused_by_the_key_that_does_not_hold_it() {
     let pairs = [
         (SettingKey::NewPerDay, SettingValue::Flag(true)),
         (SettingKey::ReverseDefault, SettingValue::Number(1)),
-        (
-            SettingKey::Scheduler,
-            SettingValue::Theme(crate::store::Theme::Light),
-        ),
+        (SettingKey::Scheduler, SettingValue::Theme(Theme::Light)),
         (
             SettingKey::Theme,
             SettingValue::Scheduler(SchedulerKind::Fsrs),
@@ -100,7 +94,7 @@ fn a_typed_value_is_refused_by_the_key_that_does_not_hold_it() {
 fn every_setting_round_trips() {
     let dir = TempDir::new().expect("temp dir");
     let db = open_temp(&dir);
-    let mut weights = crate::fsrs::DEFAULT_WEIGHTS.to_vec();
+    let mut weights = crate::schedule::fsrs::DEFAULT_WEIGHTS.to_vec();
     weights[0] = 0.5;
     let values = [
         (SettingKey::NewPerDay, SettingValue::Number(37)),
@@ -113,15 +107,11 @@ fn every_setting_round_trips() {
         (SettingKey::Retention, SettingValue::Number(85)),
         (SettingKey::Weights, SettingValue::Weights(weights)),
         (SettingKey::ReverseDefault, SettingValue::Flag(true)),
-        (
-            SettingKey::Theme,
-            SettingValue::Theme(crate::store::Theme::Light),
-        ),
+        (SettingKey::Theme, SettingValue::Theme(Theme::Light)),
         (SettingKey::PreviewFontSize, SettingValue::Number(18)),
     ];
     // Every theme, not one: `System` is a stored value like the other two.
-    let themes =
-        crate::store::Theme::ALL.map(|theme| (SettingKey::Theme, SettingValue::Theme(theme)));
+    let themes = Theme::ALL.map(|theme| (SettingKey::Theme, SettingValue::Theme(theme)));
     for (key, value) in values.into_iter().chain(themes) {
         db.apply(
             &Command::SetSetting {
@@ -263,13 +253,13 @@ fn the_learning_step_and_the_interval_cap_are_what_the_schedule_reads() {
         ..Settings::default()
     };
     assert_eq!(settings.learning_step_ms(), 30 * 60_000);
-    assert_eq!(settings.max_interval_ms(), 90 * crate::day::DAY_MS);
+    assert_eq!(settings.max_interval_ms(), 90 * crate::time::DAY_MS);
 }
 
 #[test]
 fn a_text_value_no_build_writes_names_the_key_and_the_text() {
     match SettingKey::Scheduler.parse_value("annealing") {
-        Err(StoreError::Setting { key, value }) => {
+        Err(SettingError { key, value }) => {
             assert_eq!(key, "scheduler");
             assert_eq!(value, "annealing");
         }

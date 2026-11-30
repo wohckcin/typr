@@ -10,14 +10,13 @@ mod review;
 mod snapshot;
 mod views;
 
-use crate::command::{Command, Domain, Outcome};
-use crate::error::StoreError;
-use crate::model::{Grade, Id, Snapshot};
-use crate::transfer::{self, TransferTarget, mochi};
-
 pub use self::core::Db;
 #[cfg(test)]
 pub(crate) use self::core::Record;
+use crate::error::StoreError;
+use crate::model::{Grade, Id, Snapshot};
+use crate::store::command::{Command, Outcome};
+use crate::transfer::{self, TransferTarget, mochi};
 
 impl Db {
     /// Apply one command and report what it did. `now_ms` is the caller's clock, never this
@@ -56,17 +55,127 @@ impl Db {
 
     /// The body of one command, run inside the transaction [`Db::apply`] opens.
     fn dispatch(&self, command: &Command, now_ms: i64) -> Result<Outcome, StoreError> {
-        let domain = command.domain();
-        let handled = match domain {
-            Domain::Deck => self.dispatch_deck(command, now_ms)?,
-            Domain::Diagram => self.dispatch_diagram(command, now_ms)?,
-            Domain::Card => self.dispatch_card(command, now_ms)?,
-            Domain::CardState => self.dispatch_card_state(command, now_ms)?,
-            Domain::Review => self.dispatch_review(command, now_ms)?,
-            Domain::View => self.dispatch_view(command, now_ms)?,
-            Domain::Transfer => self.dispatch_transfer(command, now_ms)?,
-        };
-        Ok(handled.unwrap_or_else(|| unreachable!("{} is routed to {domain:?}", command.name())))
+        match command {
+            Command::CreateDeck { parent, name } => self.create_deck(*parent, name),
+            Command::RenameDeck { id, name } => self.rename_deck(*id, name, now_ms),
+            Command::ArchiveDeck { id, archived } => self.archive_deck(*id, *archived),
+            Command::MoveDeck { id, parent } => self.move_deck(*id, *parent, now_ms),
+            Command::DeleteDeck { id } => self.delete_deck(*id),
+            Command::SetDeckTemplate { deck, template } => {
+                self.set_deck_template(*deck, template.as_deref(), now_ms)
+            }
+            Command::SetDeckReverse { deck, reverse } => self.set_deck_reverse(*deck, *reverse),
+            Command::SetDeckView { deck, view } => self.set_deck_view(*deck, *view),
+
+            Command::CreateDiagram {
+                deck,
+                image,
+                caption,
+            } => self.create_diagram(*deck, image, caption, now_ms),
+            Command::SetDiagram {
+                card,
+                image,
+                caption,
+            } => self.set_diagram(*card, image, caption, now_ms),
+            Command::AddMask { card, group, rect } => self.add_mask(*card, *group, *rect),
+            Command::SetMaskGroup { card, rect, group } => {
+                self.set_mask_group(*card, *rect, *group)
+            }
+            Command::RemoveMask { card, rect } => self.remove_mask(*card, *rect),
+            Command::RemoveMaskGroup { card, group } => self.remove_mask_group(*card, *group),
+            Command::ClearDiagram { card } => self.clear_diagram(*card, now_ms),
+            Command::MergeMasks { card, rects, group } => self.merge_masks(*card, rects, *group),
+            Command::MaskGroups { card } => Ok(Outcome::MaskGroups(self.mask_groups(*card)?)),
+            Command::Masks { card } => Ok(Outcome::Masks(self.masks(*card)?)),
+
+            Command::CreateCard { deck, markdown } => self.create_card(*deck, markdown, now_ms),
+            Command::SaveCard { id, markdown } => self.save_card(*id, markdown, now_ms),
+            Command::MoveCard { id, deck } => self.move_card(*id, *deck, now_ms),
+            Command::MoveCardTo { card, position } => self.move_card_to(*card, *position),
+            Command::SetFields { card, fields } => self.set_fields(*card, fields, now_ms),
+            Command::SetCardTemplate {
+                card,
+                template,
+                name,
+            } => self.set_card_template(*card, template.as_deref(), name.as_deref(), now_ms),
+            Command::SetTags { card, tags } => self.set_tags(*card, tags),
+            Command::SetCardReverse { card, reverse } => self.set_card_reverse(*card, *reverse),
+
+            Command::ArchiveCard { id, archived } => self.archive_card(*id, *archived, now_ms),
+            Command::EmptyTrash => self.empty_trash(),
+            Command::TrashCard { id } => self.trash_card(*id, now_ms),
+            Command::RestoreCard { id } => self.restore_card(*id),
+            Command::SetPinned { card, pinned } => self.set_pinned(*card, *pinned),
+            Command::SetDraft { card, text } => self.set_draft(*card, text.as_deref(), now_ms),
+            Command::Draft { card } => Ok(Outcome::Draft(self.draft(*card)?)),
+
+            Command::SetSetting { key, value } => self.write_setting(*key, value),
+            Command::Grade {
+                card,
+                key,
+                grade,
+                duration_ms,
+            } => self.grade(*card, key, *grade, *duration_ms, now_ms),
+            Command::ResetHistory { card, key } => self.reset_history(*card, key),
+            Command::DuePrompts {
+                now_ms,
+                offset_ms,
+                seed,
+                deck,
+            } => Ok(Outcome::Due(
+                self.due_prompts(*now_ms, *offset_ms, *seed, *deck)?,
+            )),
+            Command::NewPrompts {
+                now_ms,
+                offset_ms,
+                seed,
+                deck,
+            } => Ok(Outcome::New(
+                self.new_prompts(*now_ms, *offset_ms, *seed, *deck)?,
+            )),
+            Command::History { card } => Ok(Outcome::History {
+                rows: self.history(*card)?,
+                reviews: self.review_count(*card)?,
+            }),
+            Command::Stats { from_ms, to_ms } => Ok(Outcome::Stats(self.stats(*from_ms, *to_ms)?)),
+
+            Command::CardsForView { spec } => Ok(Outcome::Cards(self.cards_for_view(spec)?)),
+            Command::CreateView { spec, name } => self.create_view(spec, name),
+            Command::RenameView { id, name } => self.rename_view(*id, name),
+            Command::DeleteView { id } => self.delete_view(*id),
+            Command::UpdateView { id, spec } => self.update_view(*id, spec),
+
+            Command::ImportArchive {
+                archive,
+                attachments,
+            } => Ok(Outcome::Imported(mochi::import(
+                self,
+                archive,
+                attachments,
+                now_ms,
+                || Ok(()),
+            )?)),
+            // Export normally never reaches here: `apply` runs it before opening a transaction.
+            // The arm keeps the match total and gives a clear failure if it is ever staged.
+            Command::ExportLibrary { target } => {
+                transfer::export_library(&self.path, target)?;
+                Ok(Outcome::Exported)
+            }
+            Command::ImportCsv { deck, source } => Ok(Outcome::Imported(transfer::import_csv(
+                self, *deck, source, now_ms,
+            )?)),
+            Command::ExportCsv { deck, target } => {
+                transfer::export_csv(self, *deck, target)?;
+                Ok(Outcome::Exported)
+            }
+            Command::ImportMarkdown { deck, source } => Ok(Outcome::Imported(
+                transfer::import_markdown(self, *deck, source, now_ms)?,
+            )),
+            Command::ExportMarkdown { deck, target } => {
+                transfer::export_markdown(self, *deck, target)?;
+                Ok(Outcome::Exported)
+            }
+        }
     }
 }
 

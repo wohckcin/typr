@@ -2,14 +2,28 @@
 //! library that never lies about what was written.
 
 use super::*;
-use crate::store::task::UNPROMPTED;
+use crate::store::UNPROMPTED;
+
+fn create_deck(store: &dyn Store, name: &str) -> Result<u64, StoreError> {
+    store.submit(Command::CreateDeck {
+        parent: None,
+        name: name.to_string(),
+    })
+}
+
+fn create_card(store: &dyn Store, deck: Id, markdown: &str) -> Result<u64, StoreError> {
+    store.submit(Command::CreateCard {
+        deck,
+        markdown: markdown.to_string(),
+    })
+}
 
 #[test]
 fn each_command_produces_exactly_one_event() {
     let dir = TempDir::new().expect("temp dir");
     let store = spawn_temp(&dir);
 
-    let id = store.create_deck(None, "Japanese").expect("sent");
+    let id = create_deck(&store, "Japanese").expect("sent");
     let events = wait_for(&store, 1);
     assert_eq!(events.len(), 1, "one command, one event");
     assert_eq!(events[0].id, id);
@@ -33,8 +47,8 @@ fn a_failing_command_answers_with_an_error_and_leaves_the_snapshot_alone() {
     let dir = TempDir::new().expect("temp dir");
     let store = spawn_temp(&dir);
 
-    store.create_deck(None, "Twice").expect("sent");
-    let duplicate = store.create_deck(None, "Twice").expect("sent");
+    create_deck(&store, "Twice").expect("sent");
+    let duplicate = create_deck(&store, "Twice").expect("sent");
     let events = wait_for(&store, 2);
 
     let failed = events
@@ -59,17 +73,35 @@ fn every_store_method_is_reachable_through_the_trait() {
     let door: &dyn Store = &store;
 
     let ids = vec![
-        door.create_deck(None, "Decks"),
-        door.rename_deck(1, "Decks renamed"),
-        door.archive_deck(1, false),
-        door.create_card(1, "front\n---\nback"),
-        door.save_card(1, "front\n---\nback, edited"),
-        door.set_draft(1, Some("unsaved")),
-        door.trash_card(1),
-        door.restore_card(1),
-        door.set_setting(SettingKey::NewPerDay, SettingValue::Number(10)),
-        door.history(1),
-        door.stats(0, i64::MAX),
+        create_deck(door, "Decks"),
+        door.submit(Command::RenameDeck {
+            id: 1,
+            name: "Decks renamed".to_string(),
+        }),
+        door.submit(Command::ArchiveDeck {
+            id: 1,
+            archived: false,
+        }),
+        create_card(door, 1, "front\n---\nback"),
+        door.submit(Command::SaveCard {
+            id: 1,
+            markdown: "front\n---\nback, edited".to_string(),
+        }),
+        door.submit(Command::SetDraft {
+            card: 1,
+            text: Some("unsaved".to_string()),
+        }),
+        door.submit(Command::TrashCard { id: 1 }),
+        door.submit(Command::RestoreCard { id: 1 }),
+        door.submit(Command::SetSetting {
+            key: SettingKey::NewPerDay,
+            value: SettingValue::Number(10),
+        }),
+        door.submit(Command::History { card: 1 }),
+        door.submit(Command::Stats {
+            from_ms: 0,
+            to_ms: i64::MAX,
+        }),
     ];
 
     let ids: Vec<u64> = ids.into_iter().map(|id| id.expect("sent")).collect();
@@ -105,13 +137,16 @@ fn a_command_sent_and_then_quit_is_on_disk() {
             noop_waker(),
         )
         .expect("spawn");
-        store.create_deck(None, "Biology").expect("sent");
+        create_deck(&store, "Biology").expect("sent");
         // Sent, not acknowledged: quitting must still write all of it.
+        create_card(&store, 1, "mitochondria\n---\nthe powerhouse").expect("sent");
         store
-            .create_card(1, "mitochondria\n---\nthe powerhouse")
-            .expect("sent");
-        store
-            .grade(1, "fwd", Grade::Remembered, Some(4_000))
+            .submit(Command::Grade {
+                card: 1,
+                key: "fwd".to_string(),
+                grade: Grade::Remembered,
+                duration_ms: Some(4_000),
+            })
             .expect("sent");
         store.close();
     }
@@ -142,10 +177,8 @@ fn dropping_the_handle_writes_what_was_sent() {
             noop_waker(),
         )
         .expect("spawn");
-        store.create_deck(None, "Biology").expect("sent");
-        store
-            .create_card(1, "mitochondria\n---\nthe powerhouse")
-            .expect("sent");
+        create_deck(&store, "Biology").expect("sent");
+        create_card(&store, 1, "mitochondria\n---\nthe powerhouse").expect("sent");
         // No close(): the drop is the quit, and the app has no quit hook to call one.
     }
 
@@ -161,11 +194,16 @@ fn dropping_the_handle_writes_what_was_sent() {
 fn a_read_only_command_leaves_the_revision_alone() {
     let dir = TempDir::new().expect("temp dir");
     let store = spawn_temp(&dir);
-    store.create_deck(None, "Biology").expect("sent");
+    create_deck(&store, "Biology").expect("sent");
     wait_for(&store, 1);
 
     let before = store.snapshot().revision;
-    store.stats(0, 1).expect("sent");
+    store
+        .submit(Command::Stats {
+            from_ms: 0,
+            to_ms: 1,
+        })
+        .expect("sent");
     wait_for(&store, 1);
     assert_eq!(
         before,
@@ -173,7 +211,7 @@ fn a_read_only_command_leaves_the_revision_alone() {
         "a query answers with rows of its own, so the library was not republished"
     );
 
-    store.create_deck(None, "Chemistry").expect("sent");
+    create_deck(&store, "Chemistry").expect("sent");
     wait_for(&store, 1);
     assert!(
         store.snapshot().revision > before,
@@ -185,12 +223,16 @@ fn a_read_only_command_leaves_the_revision_alone() {
 fn an_export_leaves_the_revision_alone() {
     let dir = TempDir::new().expect("temp dir");
     let store = spawn_temp(&dir);
-    store.create_deck(None, "Biology").expect("sent");
+    create_deck(&store, "Biology").expect("sent");
     wait_for(&store, 1);
 
     let before = store.snapshot().revision;
     let target = dir.path().join("exported.typr");
-    store.export_library(&target).expect("the export lands");
+    store
+        .submit(Command::ExportLibrary {
+            target: target.clone(),
+        })
+        .expect("the export lands");
     wait_for(&store, 1);
     assert!(target.is_file(), "the export names one file");
     assert_eq!(
@@ -211,7 +253,7 @@ fn reading_the_snapshot_twice_shares_one_allocation() {
         "a read hands out the published library instead of copying it"
     );
 
-    store.create_deck(None, "Chemistry").expect("sent");
+    create_deck(&store, "Chemistry").expect("sent");
     wait_for(&store, 1);
     assert!(
         !std::sync::Arc::ptr_eq(&first, &store.snapshot()),
@@ -247,7 +289,7 @@ fn a_command_sent_after_quitting_is_refused() {
     let store = spawn_temp(&dir);
     store.close();
 
-    let error = store.create_deck(None, "Late").expect_err("closed");
+    let error = create_deck(&store, "Late").expect_err("closed");
 
     assert!(matches!(error, StoreError::Closed), "{error}");
     assert_eq!(store.snapshot().decks.len(), 0, "nothing was written");
@@ -293,7 +335,7 @@ impl ExplodesOn {
     }
 }
 
-impl crate::clock::Clock for ExplodesOn {
+impl crate::time::Clock for ExplodesOn {
     fn now_ms(&self) -> i64 {
         let seen = self.seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
         if seen >= self.trigger {
@@ -312,7 +354,7 @@ struct Held {
     released: std::sync::Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>,
 }
 
-impl crate::clock::Clock for Held {
+impl crate::time::Clock for Held {
     fn now_ms(&self) -> i64 {
         let (flag, cvar) = &*self.released;
         let mut released = flag.lock().expect("gate");
@@ -338,7 +380,7 @@ fn a_worker_panic_answers_the_request_it_was_applying() {
     let store =
         Handle::spawn(open_temp(&dir), Box::new(ExplodesOn::new(1)), noop_waker()).expect("spawn");
 
-    let id = store.create_deck(None, "Japanese").expect("sent");
+    let id = create_deck(&store, "Japanese").expect("sent");
     let events = wait_for(&store, 2);
     assert_eq!(events.len(), 2, "one answer and one report: {events:?}");
     assert_eq!(events[0].id, id);
@@ -368,9 +410,9 @@ fn a_panic_answers_every_command_that_was_already_queued() {
     .expect("spawn");
 
     let ids = [
-        store.create_deck(None, "One").expect("sent"),
-        store.create_deck(None, "Two").expect("sent"),
-        store.create_deck(None, "Three").expect("sent"),
+        create_deck(&store, "One").expect("sent"),
+        create_deck(&store, "Two").expect("sent"),
+        create_deck(&store, "Three").expect("sent"),
     ];
     {
         let (flag, cvar) = &*gate;
@@ -420,7 +462,7 @@ fn a_panic_payload_without_text_is_still_reported() {
     )
     .expect("spawn");
 
-    let _ = store.create_deck(None, "Japanese").expect("sent");
+    let _ = create_deck(&store, "Japanese").expect("sent");
     let events = wait_for(&store, 2);
     let report = events
         .iter()
@@ -440,9 +482,9 @@ fn a_send_after_a_panic_is_refused() {
     let store =
         Handle::spawn(open_temp(&dir), Box::new(ExplodesOn::new(1)), noop_waker()).expect("spawn");
 
-    let _ = store.create_deck(None, "Japanese").expect("sent");
+    let _ = create_deck(&store, "Japanese").expect("sent");
     let _ = wait_for(&store, 2);
-    let refused = store.create_deck(None, "Later");
+    let refused = create_deck(&store, "Later");
     assert!(matches!(refused, Err(StoreError::Closed)), "{refused:?}");
 }
 
@@ -453,7 +495,7 @@ fn the_worker_status_outlives_the_handle() {
         Handle::spawn(open_temp(&dir), Box::new(ExplodesOn::new(1)), noop_waker()).expect("spawn");
     let status = store.status();
 
-    let _ = store.create_deck(None, "Japanese").expect("sent");
+    let _ = create_deck(&store, "Japanese").expect("sent");
     let _ = wait_for(&store, 2);
     drop(store);
 
@@ -470,7 +512,7 @@ fn a_worker_that_shut_down_cleanly_leaves_no_status() {
     let store = spawn_temp(&dir);
     let status = store.status();
 
-    let id = store.create_deck(None, "Japanese").expect("sent");
+    let id = create_deck(&store, "Japanese").expect("sent");
     let _ = wait_for(&store, 1);
     assert!(status.ended().is_none(), "still running after {id}");
     drop(store);
@@ -483,7 +525,7 @@ struct HoldsThenDrops {
     released: std::sync::Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>,
 }
 
-impl crate::clock::Clock for HoldsThenDrops {
+impl crate::time::Clock for HoldsThenDrops {
     fn now_ms(&self) -> i64 {
         let reading = self
             .readings
@@ -515,9 +557,9 @@ fn a_panic_on_a_later_message_is_answered_against_that_message() {
     .expect("spawn");
 
     let ids = [
-        store.create_deck(None, "One").expect("sent"),
-        store.create_deck(None, "Two").expect("sent"),
-        store.create_deck(None, "Three").expect("sent"),
+        create_deck(&store, "One").expect("sent"),
+        create_deck(&store, "Two").expect("sent"),
+        create_deck(&store, "Three").expect("sent"),
     ];
     {
         let (flag, cvar) = &*gate;

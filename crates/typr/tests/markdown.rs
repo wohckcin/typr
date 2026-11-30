@@ -4,7 +4,7 @@
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
-use typr_core::markdown_ext::supported::SUPPORTED;
+use typr::ui::markdown_support::SUPPORTED;
 
 /// Draws `source` through the app's prose, then checks the screen for `shown` and never for `hidden`.
 macro_rules! draws {

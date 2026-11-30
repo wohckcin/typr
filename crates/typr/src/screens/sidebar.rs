@@ -6,12 +6,12 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::keymap::{Command, Surface, chord_of};
 use nsh_core::prelude::*;
-use typr_core::keymap::{Command, Surface, chord_of};
-use typr_core::store::{Id, Snapshot};
+use typr_core::library::{Inbox, Selection, deck_name, inbox_cards};
+use typr_core::model::{Id, Snapshot};
 
 use crate::ui::{choice::list_row, icon::Icon, input::name_field, size, status::badge, tokens};
-use typr_core::inbox::{Inbox, inbox_cards};
 
 /// The prefix of the key reported when a new deck's name is entered: `new-deck:<name>`.
 pub const NEW_DECK_PREFIX: &str = "new-deck:";
@@ -388,7 +388,7 @@ fn new_deck_row(state: Sidebar, pick: impl Fn(&SharedString) + Clone + 'static) 
     if state.is_naming() {
         name_field("Deck name", move |name: String| {
             state.stop_naming();
-            if typr_core::edits::deck_name(&name).is_some() {
+            if deck_name(&name).is_some() {
                 pick(&SharedString::from(format!("{NEW_DECK_PREFIX}{name}")));
             }
         })
@@ -521,4 +521,30 @@ pub fn search_chord() -> String {
         .unwrap_or_default()
 }
 
-pub use typr_core::inbox::due_counts;
+/// The deck a sidebar key `deck:<id>` names, if it names one.
+pub fn deck_of_key(key: &str) -> Option<Id> {
+    key.strip_prefix("deck:")?.parse().ok()
+}
+
+/// Map a sidebar row key onto the backend's typed [`Selection`].
+pub fn selection_of_key(key: Option<&str>) -> Selection {
+    match key {
+        Some("inbox") => Selection::Inbox(Inbox::All),
+        Some("inbox:due") => Selection::Inbox(Inbox::Due),
+        Some("inbox:new") => Selection::Inbox(Inbox::New),
+        Some(other) => deck_of_key(other).map_or(Selection::All, Selection::Deck),
+        None => Selection::All,
+    }
+}
+
+/// Format a backend [`Selection`] back into a sidebar row key.
+pub fn key_of_selection(selection: Selection) -> String {
+    match selection {
+        Selection::Inbox(Inbox::All) | Selection::All => "inbox".to_owned(),
+        Selection::Inbox(Inbox::Due) => "inbox:due".to_owned(),
+        Selection::Inbox(Inbox::New) => "inbox:new".to_owned(),
+        Selection::Deck(id) => format!("deck:{id}"),
+    }
+}
+
+pub use typr_core::library::due_counts;

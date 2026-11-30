@@ -14,12 +14,13 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use crate::keymap::{Command as Key, Surface, bindings_of};
 use nsh_core::prelude::*;
-use typr_core::clock::{Clock, SystemClock};
-use typr_core::keymap::{Command as Key, Surface, bindings_of};
-use typr_core::store::{
-    Command, Handle, Id, Outcome, SettingKey, SettingValue, Snapshot, Store, Theme,
-};
+use typr_core::library::{deck_contents, selection_after_deck_delete};
+use typr_core::model::{Id, SettingKey, SettingValue, Snapshot, Theme};
+use typr_core::session::Queue;
+use typr_core::store::{Command, Handle, Outcome, Store};
+use typr_core::time::{Clock, SystemClock};
 
 use crate::screens::diagnostics::{SlowCommand, diagnostics};
 use crate::screens::grid::grid;
@@ -185,30 +186,31 @@ pub fn shell_over(
             let editor_open = editor_open.clone();
             let nav_delete = nav_delete.clone();
             let deck_bridge = deck_bridge.clone();
-            let review =
-                |label: &'static str, count: Memo<usize>, queue: typr_core::screen::Queue| {
-                    let study = study_ctl.clone();
-                    dynamic(move || {
-                        let study = study.clone();
-                        let n = count.get();
-                        crate::ui::button::button()
-                            .label(format!("{label} {n}"))
-                            .disabled(n == 0)
-                            .on_press(move || study.start(queue))
-                            .into_element()
-                    })
-                };
+            let review = |label: &'static str, count: Memo<usize>, queue: Queue| {
+                let study = study_ctl.clone();
+                dynamic(move || {
+                    let study = study.clone();
+                    let n = count.get();
+                    crate::ui::button::button()
+                        .label(format!("{label} {n}"))
+                        .disabled(n == 0)
+                        .on_press(move || study.start(queue))
+                        .into_element()
+                })
+            };
             let deck_delete = dynamic(move || {
                 let selected = state.selected_key();
                 let snapshot = snapshot_signal.get();
-                let Some(deck_id) = selected.as_deref().and_then(typr_core::edits::deck_of_key)
+                let Some(deck_id) = selected
+                    .as_deref()
+                    .and_then(crate::screens::sidebar::deck_of_key)
                 else {
                     return view().into_element();
                 };
                 if !snapshot.decks.iter().any(|deck| deck.id == deck_id) {
                     return view().into_element();
                 }
-                let reason = typr_core::edits::deck_contents(&snapshot, deck_id).blocker_reason();
+                let reason = deck_contents(&snapshot, deck_id).blocker_reason();
                 let closed = stopped.get();
                 if let Some(reason) = reason {
                     return view()
@@ -229,7 +231,9 @@ pub fn shell_over(
                         )
                         .into_element();
                 }
-                let next_key = typr_core::edits::selection_after_deck_delete(&snapshot, deck_id);
+                let next_key = crate::screens::sidebar::key_of_selection(
+                    selection_after_deck_delete(&snapshot, deck_id),
+                );
                 let bridge = deck_bridge.clone();
                 crate::ui::button::button()
                     .variant(crate::ui::button::Variant::Ghost)
@@ -268,8 +272,8 @@ pub fn shell_over(
                             view()
                                 .flex_row()
                                 .gap_2()
-                                .child(review("Review due", due_n, typr_core::screen::Queue::Due))
-                                .child(review("Review new", new_n, typr_core::screen::Queue::New)),
+                                .child(review("Review due", due_n, Queue::Due))
+                                .child(review("Review new", new_n, Queue::New)),
                         )
                         .child(deck_delete),
                 )
@@ -424,8 +428,8 @@ fn command_runner(
     Rc::new(move |command: Key| {
         tracing::debug!(command = command.name(), "keymap command");
         match command {
-            Key::StartDueSession => study.start(typr_core::screen::Queue::Due),
-            Key::StartNewSession => study.start(typr_core::screen::Queue::New),
+            Key::StartDueSession => study.start(Queue::Due),
+            Key::StartNewSession => study.start(Queue::New),
             Key::NewCard => editor.new_card(state),
             Key::DeleteCard => nav.delete_card(),
             Key::EditCard => {

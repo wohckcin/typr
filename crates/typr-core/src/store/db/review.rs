@@ -2,70 +2,25 @@
 
 use rusqlite::{OptionalExtension, params};
 
-use crate::command::{Command, Outcome};
+#[cfg(test)]
+use super::core::Record;
+use super::core::{Db, count_of};
 use crate::error::StoreError;
-use crate::fsrs::Memory;
 use crate::model::{
     DuePrompt, Folded, Grade, Id, NewPrompt, Phase, ReviewRow, SchedulerKind, SettingKey,
     SettingValue, Stats,
 };
+use crate::schedule::fsrs::{self, Memory, Weights};
 use crate::schedule::{FixedMultiplier, Fsrs, Policy, PromptState, Scheduler};
-
-#[cfg(test)]
-use super::core::Record;
-use super::core::{Db, count_of};
+use crate::store::command::Outcome;
+use crate::time;
 
 impl Db {
-    pub(super) fn dispatch_review(
-        &self,
-        command: &Command,
-        now_ms: i64,
-    ) -> Result<Option<Outcome>, StoreError> {
-        let outcome = match command {
-            Command::SetSetting { key, value } => self.write_setting(*key, value)?,
-            Command::SetScheduler { kind } => {
-                self.write_setting(SettingKey::Scheduler, &SettingValue::Scheduler(*kind))?
-            }
-            Command::SetRetention { percent } => {
-                self.write_setting(SettingKey::Retention, &SettingValue::Number(*percent))?
-            }
-            Command::SetWeights { weights } => {
-                self.write_setting(SettingKey::Weights, &SettingValue::Weights(weights.clone()))?
-            }
-            Command::Grade {
-                card,
-                key,
-                grade,
-                duration_ms,
-            } => self.grade(*card, key, *grade, *duration_ms, now_ms)?,
-            Command::ResetHistory { card, key } => self.reset_history(*card, key)?,
-            Command::DuePrompts {
-                now_ms,
-                offset_ms,
-                seed,
-                deck,
-            } => Outcome::Due(self.due_prompts(*now_ms, *offset_ms, *seed, *deck)?),
-            Command::NewPrompts {
-                now_ms,
-                offset_ms,
-                seed,
-                deck,
-            } => Outcome::New(self.new_prompts(*now_ms, *offset_ms, *seed, *deck)?),
-            Command::History { card } => Outcome::History {
-                rows: self.history(*card)?,
-                reviews: self.review_count(*card)?,
-            },
-            Command::Stats { from_ms, to_ms } => Outcome::Stats(self.stats(*from_ms, *to_ms)?),
-            _ => return Ok(None),
-        };
-        Ok(Some(outcome))
-    }
-
     /// Append one grade and leave the prompt agreeing with it.
     ///
     /// The recorded phase is where the grade *put* the prompt: a first success graduates the card
     /// and is recorded as `review`, a failure in the review phase is recorded as `relearn`.
-    pub fn grade(
+    pub(super) fn grade(
         &self,
         card: Id,
         key: &str,
@@ -121,7 +76,7 @@ impl Db {
 
     /// Drop a prompt's whole history and put it back to new, which is the only place records are
     /// ever removed: individually they are append-only.
-    pub fn reset_history(&self, card: Id, key: &str) -> Result<Outcome, StoreError> {
+    pub(super) fn reset_history(&self, card: Id, key: &str) -> Result<Outcome, StoreError> {
         let removed = self.conn.execute(
             "DELETE FROM review_log WHERE card_id = ?1 AND key = ?2",
             params![card, key],
@@ -156,18 +111,6 @@ impl Db {
             .query_row("SELECT COUNT(*) FROM review_log", [], |row| row.get(0))?)
     }
 
-    /// For tests of the slow-command record: makes every later review take far longer than the
-    /// app's slow-command threshold, by a trigger that does busywork on each `review_log` insert.
-    pub fn slow_down_reviews(&self) -> Result<(), StoreError> {
-        self.conn.execute_batch(
-            "CREATE TRIGGER IF NOT EXISTS slow_review AFTER INSERT ON review_log BEGIN
-                 SELECT count(*) FROM (WITH RECURSIVE c(x) AS
-                     (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 1000000) SELECT x FROM c);
-             END;",
-        )?;
-        Ok(())
-    }
-
     /// How many real reviews a card has had: learning cycles are not reviews.
     pub fn review_count(&self, card: Id) -> Result<u32, StoreError> {
         let count: i64 = self.conn.query_row(
@@ -183,7 +126,11 @@ impl Db {
     /// The refusal happens before the write, so a library never holds a value that would make the
     /// next snapshot fail. Every command that changes a setting comes through here, and the key
     /// and value it accepts are the same pair [`SettingKey::parse_value`] reads back.
-    fn write_setting(&self, key: SettingKey, value: &SettingValue) -> Result<Outcome, StoreError> {
+    pub(super) fn write_setting(
+        &self,
+        key: SettingKey,
+        value: &SettingValue,
+    ) -> Result<Outcome, StoreError> {
         key.validate(value)?;
         self.conn.execute(
             "INSERT INTO settings (key, value) VALUES (?1, ?2)
@@ -200,10 +147,19 @@ impl Db {
         let policy = Policy::from_settings(&settings);
         let scheduler: Box<dyn Scheduler> = match settings.scheduler {
             SchedulerKind::Fixed => Box::new(FixedMultiplier),
-            SchedulerKind::Fsrs => Box::new(Fsrs {
-                weights: settings.weights.clone(),
-                retention: f64::from(settings.retention) / 100.0,
-            }),
+            SchedulerKind::Fsrs => {
+                #[expect(
+                    clippy::map_err_ignore,
+                    reason = "the setting key and text already carry the full diagnostic"
+                )]
+                let weights = Weights::try_from(settings.weights.as_slice()).map_err(|_| {
+                    StoreError::Setting {
+                        key: SettingKey::Weights.as_str().to_owned(),
+                        value: SettingValue::Weights(settings.weights.clone()).text(),
+                    }
+                })?;
+                Box::new(Fsrs::new(weights, f64::from(settings.retention) / 100.0))
+            }
         };
         Ok((scheduler, policy))
     }
@@ -324,20 +280,18 @@ impl Db {
             })?
             .collect::<Result<Vec<_>, _>>()?;
 
-        let today = crate::day::study_day(now_ms, offset_ms);
+        let today = time::study_day(now_ms, offset_ms);
         // Stable sort by overdue study days, so equal days keep the query's order until shuffled.
-        due.sort_by_key(|prompt| -(today - crate::day::study_day(prompt.due_at, offset_ms)));
+        due.sort_by_key(|prompt| -(today - time::study_day(prompt.due_at, offset_ms)));
 
         let mut shuffle = crate::shuffle::Shuffle::new(seed);
         let mut ordered = Vec::with_capacity(due.len());
         let mut rest = due.as_slice();
         while let Some(first) = rest.first() {
-            let overdue = today - crate::day::study_day(first.due_at, offset_ms);
+            let overdue = today - time::study_day(first.due_at, offset_ms);
             let same = rest
                 .iter()
-                .position(|prompt| {
-                    today - crate::day::study_day(prompt.due_at, offset_ms) != overdue
-                })
+                .position(|prompt| today - time::study_day(prompt.due_at, offset_ms) != overdue)
                 .unwrap_or(rest.len());
             let mut group: Vec<DuePrompt> = rest[..same].to_vec();
             shuffle.reorder(&mut group);
@@ -361,7 +315,7 @@ impl Db {
             .collect::<Result<Vec<_>, _>>()?;
         let count = firsts
             .into_iter()
-            .filter(|(_, at)| crate::day::study_day(*at, offset_ms) == day)
+            .filter(|(_, at)| time::study_day(*at, offset_ms) == day)
             .map(|(card, _)| card)
             .collect::<std::collections::HashSet<_>>()
             .len();
@@ -401,7 +355,7 @@ impl Db {
             .collect::<Result<Vec<_>, _>>()?;
 
         let allowance = self.settings()?.new_per_day as usize;
-        let today = crate::day::study_day(now_ms, offset_ms);
+        let today = time::study_day(now_ms, offset_ms);
         let learned = self.learned_on(today, offset_ms)? as usize;
         let room = allowance.saturating_sub(learned);
 
@@ -426,7 +380,7 @@ impl Db {
 
     /// Grades inside one study day, so a summary and a cap agree about which day it is.
     pub fn stats_for_day(&self, day: i64, offset_ms: i64) -> Result<Stats, StoreError> {
-        let (from, to) = crate::day::study_day_bounds(day, offset_ms);
+        let (from, to) = time::study_day_bounds(day, offset_ms);
         self.stats(from, to)
     }
 
@@ -462,7 +416,8 @@ impl Db {
 
     /// Rewrite every prompt from its records, which is what makes the prompt a cache rather than a
     /// second source of truth. Returns how many prompts were rewritten.
-    pub fn rebuild_prompts(&self) -> Result<usize, StoreError> {
+    #[cfg(test)]
+    pub(crate) fn rebuild_prompts(&self) -> Result<usize, StoreError> {
         let pairs = {
             let mut stmt = self
                 .conn
@@ -551,13 +506,12 @@ impl Db {
             let grade: String = row.get(2)?;
             let before: Option<String> = row.get(3)?;
             let duration: Option<i64> = row.get(4)?;
-            let rating =
-                Grade::parse(&grade)
-                    .map(crate::fsrs::rating_of)
-                    .ok_or(StoreError::Text {
-                        column: "review_log.grade",
-                        value: grade,
-                    })?;
+            let rating = Grade::parse(&grade)
+                .map(fsrs::rating_of)
+                .ok_or(StoreError::Text {
+                    column: "review_log.grade",
+                    value: grade,
+                })?;
             let state = state_number(before.as_deref());
             let duration = duration.map(|ms| ms.to_string()).unwrap_or_default();
             writeln!(out, "{card},{at},{rating},{state},{duration}").map_err(|_| {

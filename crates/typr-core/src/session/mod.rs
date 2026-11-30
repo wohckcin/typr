@@ -2,11 +2,16 @@
 
 use std::collections::HashSet;
 
-use crate::clock::LEARNING_STEP_MS;
-use crate::hidden;
+use crate::content::{hidden, sides};
 use crate::model::{CardSummary, Grade, Id, MaskRect};
-use crate::screen::Queue;
-use crate::sides;
+use crate::time::LEARNING_STEP_MS;
+
+/// A queue a session walks: cards never reviewed, or prompts that have fallen due.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Queue {
+    New,
+    Due,
+}
 
 /// One face of a card: what is on screen before it is unmasked, and what it reads as afterwards.
 ///
@@ -220,57 +225,6 @@ pub fn entries_for(cards: &[CardSummary], prompts: &[(Id, String, i64)]) -> Vec<
         .collect()
 }
 
-#[cfg(test)]
-mod entry_tests {
-    use super::*;
-    use crate::model::MaskRow;
-
-    #[test]
-    fn builds_entries_for_sides_reverse_cloze_and_masks() {
-        let sided = CardSummary {
-            id: 1,
-            markdown: "front\n---\nback".into(),
-            ..CardSummary::default()
-        };
-        let fwd = entry_for(&sided, "fwd", 2).expect("fwd");
-        assert_eq!(fwd.prompt, "fwd");
-        assert_eq!(fwd.faces[0].text(), Some(("front\n", "front\n")));
-        let rev = entry_for(&sided, "rev", 2).expect("rev");
-        assert_eq!(rev.prompt, "rev");
-        assert_eq!(rev.faces[0].text(), Some(("back", "back")));
-
-        let cloze = CardSummary {
-            id: 2,
-            markdown: "The {{answer}} hides.".into(),
-            ..CardSummary::default()
-        };
-        assert!(entry_for(&cloze, "cloze:0", 0).is_some());
-        assert!(entry_for(&cloze, "cloze:9", 0).is_none());
-
-        let diagram = CardSummary {
-            id: 3,
-            image: Some("cell.png".into()),
-            masks: vec![MaskRow {
-                group: 1,
-                rect: MaskRect::new(0.1, 0.1, 0.2, 0.2),
-            }],
-            ..CardSummary::default()
-        };
-        assert!(entry_for(&diagram, "mask:1", 1).is_some());
-        assert!(entry_for(&diagram, "mask:2", 1).is_none());
-
-        let entries = entries_for(
-            &[sided, cloze, diagram],
-            &[
-                (1, "fwd".into(), 0),
-                (99, "fwd".into(), 0),
-                (3, "mask:1".into(), 1),
-            ],
-        );
-        assert_eq!(entries.len(), 2);
-    }
-}
-
 /// What a session walks: the two queues the scheduler serves, or a cram run over a filter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -295,13 +249,13 @@ impl Entry {
 #[derive(Debug)]
 #[non_exhaustive]
 pub struct Session {
-    pub queue: Queue,
+    queue: Queue,
     mode: Mode,
     entries: Vec<Entry>,
     at: usize,
     revealed: usize,
     /// Grades recorded in this session, in the order they were answered.
-    pub grades: Vec<Grade>,
+    grades: Vec<Grade>,
     /// The grade sent to the store and not yet acknowledged, with the prompt it was given for: the
     /// answer names a prompt, never a position, because the user may move on before it lands.
     awaiting: Option<(u64, Prompt, Grade)>,
@@ -310,7 +264,7 @@ pub struct Session {
     /// Cards whose relearning step is still in the future, and when it lands.
     waiting: Vec<(i64, Entry)>,
     /// Whether the current card is being revisited read-only.
-    pub read_only: bool,
+    read_only: bool,
     /// Prompts answered in this session. They stay in the queue so `backward` can show them again,
     /// and are skipped everywhere the queue is read forward.
     answered: HashSet<Prompt>,
@@ -370,9 +324,24 @@ impl Session {
         self
     }
 
+    /// Which queue this session was opened on.
+    pub fn queue(&self) -> Queue {
+        self.queue
+    }
+
     /// Which queue this session walks, or that it walks a filter instead.
     pub fn mode(&self) -> Mode {
         self.mode
+    }
+
+    /// Grades recorded in this session, in the order they were answered.
+    pub fn grades(&self) -> &[Grade] {
+        &self.grades
+    }
+
+    /// Whether the current card is being revisited read-only.
+    pub fn read_only(&self) -> bool {
+        self.read_only
     }
 
     /// A card opens on its first side: the reader is never staring at an empty frame wondering

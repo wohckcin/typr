@@ -9,9 +9,7 @@
 //! Stored text keeps `![[Name]]`. The pre-pass runs where a card is drawn, next to the reference
 //! pass, and answers a name with the card behind it, if any.
 
-pub mod supported;
-
-use crate::hidden;
+use super::scan::bracket_spans;
 
 /// The info string of the fenced block a resolved embed is written as.
 pub const INFO: &str = "typr-embed";
@@ -28,7 +26,7 @@ const CLOSE: &str = "]]";
 
 /// The names this text embeds, in the order they were written.
 pub fn embeds(text: &str) -> Vec<String> {
-    spans(text)
+    bracket_spans(text, OPEN, CLOSE)
         .into_iter()
         .map(|span| span.name.to_string())
         .collect()
@@ -40,7 +38,7 @@ pub fn embeds(text: &str) -> Vec<String> {
 /// answer only chooses the info string, because the block carries the name and not the text. The
 /// renderer asks again for the text, so a card that changed since the pass is drawn as it is now.
 pub fn expand(text: &str, resolve: impl Fn(&str) -> Option<String>) -> String {
-    let spans = spans(text);
+    let spans = bracket_spans(text, OPEN, CLOSE);
     if spans.is_empty() {
         return text.to_string();
     }
@@ -68,55 +66,40 @@ pub fn expand(text: &str, resolve: impl Fn(&str) -> Option<String>) -> String {
     out
 }
 
-/// One embed, as written.
-struct Span<'a> {
-    /// The byte offset of the `!`.
-    start: usize,
-    /// The byte offset just past the closing `]]`.
-    end: usize,
-    /// The name between the brackets, trimmed.
-    name: &'a str,
-}
-
-fn spans(text: &str) -> Vec<Span<'_>> {
-    let code = hidden::code_ranges(text);
-    let mut found = Vec::new();
-    let mut at = 0;
-    while let Some(open) = text[at..].find(OPEN).map(|offset| at + offset) {
-        let after = open + OPEN.len();
-        if hidden::inside(&code, open) {
-            at = after;
+/// A card's text as a name read aloud: image references become their alt text, emphasis and code
+/// marks come out, and the lines join into one sentence. A tile says "ser means to be", not the
+/// asterisks around it.
+pub fn plain(markdown: &str) -> String {
+    let mut out = String::with_capacity(markdown.len());
+    let mut rest = markdown;
+    while let Some(at) = rest.find("![") {
+        out.push_str(&rest[..at]);
+        let after = &rest[at + 2..];
+        let Some(close) = after.find("](") else {
+            out.push_str(&rest[at..at + 2]);
+            rest = after;
             continue;
-        }
-        let Some(close) = text[after..].find(CLOSE).map(|offset| after + offset) else {
-            break;
         };
-        let inner = &text[after..close];
-        // A name is one line, cannot hold the brackets that would end it early, and cannot be
-        // empty: `![[ ]]` names nothing, so it stays the text it is.
-        let usable = !inner.trim().is_empty()
-            && !inner.contains('\n')
-            && !inner.contains(['[', ']'])
-            && !hidden::inside(&code, close);
-        if !usable {
-            at = after;
+        let Some(end) = after[close + 2..].find(')') else {
+            out.push_str(&rest[at..at + 2]);
+            rest = after;
             continue;
-        }
-        let end = close + CLOSE.len();
-        found.push(Span {
-            start: open,
-            end,
-            name: inner.trim(),
-        });
-        at = end;
+        };
+        out.push_str(&after[..close]);
+        rest = &after[close + 2 + end + 1..];
     }
-    found
+    out.push_str(rest);
+    out.replace("**", "")
+        .replace(['`', '*'], "")
+        .replace('\n', " ")
+        .trim()
+        .to_owned()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hidden::{self, Shape};
+    use crate::content::hidden::{self, Shape};
 
     /// The embeds' names, for the tests that only care which names are read.
     fn names(text: &str) -> Vec<String> {
@@ -197,39 +180,6 @@ mod tests {
         let once = expand("a ![[A]] b", resolve);
         assert_eq!(expand(&once, resolve), once);
     }
-}
-
-/// A card's text as a name read aloud: image references become their alt text, emphasis and code
-/// marks come out, and the lines join into one sentence. A tile says "ser means to be", not the
-/// asterisks around it.
-pub fn plain(markdown: &str) -> String {
-    let mut out = String::with_capacity(markdown.len());
-    let mut rest = markdown;
-    while let Some(at) = rest.find("![") {
-        out.push_str(&rest[..at]);
-        let after = &rest[at + 2..];
-        let Some(close) = after.find("](") else {
-            out.push_str(rest);
-            return out;
-        };
-        out.push_str(&after[..close]);
-        let Some(end) = after[close + 2..].find(')') else {
-            out.push_str(rest);
-            return out;
-        };
-        rest = &after[close + 2 + end + 1..];
-    }
-    out.push_str(rest);
-    out.replace("**", "")
-        .replace(['`', '*'], "")
-        .replace("\n", " ")
-        .trim()
-        .to_owned()
-}
-
-#[cfg(test)]
-mod plain_tests {
-    use super::plain;
 
     #[test]
     fn an_image_reads_as_its_alt_text() {
@@ -244,5 +194,12 @@ mod plain_tests {
     #[test]
     fn lines_join_into_one_sentence() {
         assert_eq!(plain("first line\nsecond line"), "first line second line");
+    }
+
+    #[test]
+    fn unclosed_image_syntax_or_embeds_do_not_duplicate_prefixes() {
+        assert_eq!(plain("foo ![bar"), "foo ![bar");
+        assert_eq!(plain("**hi** ![alt](oops"), "hi ![alt](oops");
+        assert_eq!(plain("see ![[Card]] here"), "see ![[Card]] here");
     }
 }

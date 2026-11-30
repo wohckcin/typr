@@ -4,7 +4,7 @@ use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
 use typr::screens::library::{cards_in, empty_message, offers_new_card, tiles_for};
-use typr_core::store::{CardSummary, Deck, Snapshot};
+use typr_core::model::{CardSummary, Deck, Snapshot};
 
 fn card(id: i64, deck: i64, preview: &str, pinned: bool, position: i64) -> CardSummary {
     let mut card = CardSummary::default();

@@ -5,8 +5,9 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use nsh_core::prelude::*;
-use typr_core::edits::deck_for_new_card;
-use typr_core::store::{CardKind, Command, Id, MaskRect, Outcome, Snapshot};
+use typr_core::library::deck_for_new_card;
+use typr_core::model::{CardKind, Id, MaskRect, Snapshot};
+use typr_core::store::{Command, Outcome};
 
 use crate::screens::editor::{self, Cover, Diagram, Template, TemplateField};
 use crate::screens::sidebar::Sidebar;
@@ -99,7 +100,10 @@ impl EditorController {
     pub(super) fn new_card(&self, sidebar: Sidebar) {
         let Some(deck) = deck_for_new_card(
             &self.snapshot_signal.get_untracked(),
-            sidebar.selected_key().as_deref(),
+            sidebar
+                .selected_key()
+                .as_deref()
+                .and_then(crate::screens::sidebar::deck_of_key),
         ) else {
             return;
         };

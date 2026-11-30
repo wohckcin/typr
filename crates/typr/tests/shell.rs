@@ -8,7 +8,7 @@
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::{DragOptions, Headless};
-use typr_core::store::{CardSummary, Deck, Snapshot};
+use typr_core::model::{CardSummary, Deck, Snapshot};
 
 fn deck(id: i64, parent: Option<i64>, name: &str) -> Deck {
     let mut deck = Deck::new(id, name);
@@ -23,6 +23,7 @@ fn fixture() -> Snapshot {
     let mut due_card = CardSummary::default();
     due_card.id = 10;
     due_card.deck = 2;
+    due_card.prompts = 1;
     due_card.due_at = Some(100);
     let mut snapshot = Snapshot::default();
     snapshot.decks = vec![spanish, verbs, biology];
@@ -61,6 +62,7 @@ fn a_parent_deck_counts_the_cards_due_under_it() -> Result<(), String> {
         let mut second = CardSummary::default();
         second.id = 11;
         second.deck = 2;
+        second.prompts = 1;
         second.due_at = Some(100);
         snapshot.cards.push(second);
         typr::shell::shell(snapshot, true)
@@ -253,7 +255,7 @@ fn clearing_a_diagram_turns_the_card_into_text_in_the_library() -> Result<(), St
         .expect("the card");
     assert_eq!(
         card.kind,
-        typr_core::store::CardKind::Text,
+        typr_core::model::CardKind::Text,
         "the library holds a text card now"
     );
     assert!(
@@ -422,7 +424,7 @@ fn a_due_session_opens_from_the_library_and_grades_back_to_the_store() -> Result
             &typr_core::store::Command::Grade {
                 card,
                 key: "fwd".to_owned(),
-                grade: typr_core::store::Grade::Remembered,
+                grade: typr_core::model::Grade::Remembered,
                 duration_ms: None,
             },
             86_400_000,
@@ -467,7 +469,7 @@ fn a_slow_grade_is_recorded_on_the_diagnostics_screen() -> Result<(), String> {
             &typr_core::store::Command::Grade {
                 card,
                 key: "fwd".to_owned(),
-                grade: typr_core::store::Grade::Remembered,
+                grade: typr_core::model::Grade::Remembered,
                 duration_ms: None,
             },
             86_400_000,
@@ -475,9 +477,14 @@ fn a_slow_grade_is_recorded_on_the_diagnostics_screen() -> Result<(), String> {
         .expect("a review that schedules the card");
     }
     // Every review now takes well over the slow-command threshold, so the grade is slow.
-    typr_core::store::Db::open(&path)
+    rusqlite::Connection::open(&path)
         .unwrap()
-        .slow_down_reviews()
+        .execute_batch(
+            "CREATE TRIGGER IF NOT EXISTS slow_review AFTER INSERT ON review_log BEGIN
+                 SELECT count(*) FROM (WITH RECURSIVE c(x) AS
+                     (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 1000000) SELECT x FROM c);
+             END;",
+        )
         .unwrap();
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
@@ -842,10 +849,9 @@ fn a_new_card_from_the_inbox_skips_an_archived_first_deck() -> Result<(), String
 #[test]
 fn a_forgotten_cards_relearning_step_comes_back_when_the_shell_wakes_the_session() {
     use typr::shell::wake_session;
-    use typr_core::clock::LEARNING_STEP_MS;
-    use typr_core::screen::Queue;
-    use typr_core::session::{Entry, Session};
-    use typr_core::store::Grade;
+    use typr_core::model::Grade;
+    use typr_core::session::{Entry, Queue, Session};
+    use typr_core::time::LEARNING_STEP_MS;
     let noon = 1_768_132_800_000;
     let mut session = Session::new(Queue::Due, vec![Entry::sides(1, ["front", "back"], 0)]);
     while session.hidden() > 0 {
@@ -872,7 +878,7 @@ fn due_library_on_disk(name: &str) -> std::path::PathBuf {
         &typr_core::store::Command::Grade {
             card,
             key: "fwd".to_owned(),
-            grade: typr_core::store::Grade::Remembered,
+            grade: typr_core::model::Grade::Remembered,
             duration_ms: None,
         },
         86_400_000,
@@ -913,7 +919,8 @@ fn review_buttons_are_disabled_when_their_queue_is_empty() -> Result<(), String>
 
 #[test]
 fn a_spent_new_card_cap_counts_no_new_reviews() -> Result<(), String> {
-    use typr_core::store::{Command, SettingKey, SettingValue};
+    use typr_core::model::{SettingKey, SettingValue};
+    use typr_core::store::Command;
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
     // One new card, and a cap that admits none of it today.
     let root = library_on_disk("spent-cap");

@@ -96,8 +96,8 @@ fn an_accepted_cap_persists_across_a_restart() {
     let db = typr_core::store::Db::open(&path).expect("open");
     db.apply(
         &typr_core::store::Command::SetSetting {
-            key: typr_core::store::SettingKey::NewPerDay,
-            value: typr_core::store::SettingValue::Number(35),
+            key: typr_core::model::SettingKey::NewPerDay,
+            value: typr_core::model::SettingValue::Number(35),
         },
         0,
     )
@@ -109,7 +109,7 @@ fn an_accepted_cap_persists_across_a_restart() {
 }
 
 /// An empty library on disk, with `theme` stored when given.
-fn library_with_theme(name: &str, theme: Option<typr_core::store::Theme>) -> std::path::PathBuf {
+fn library_with_theme(name: &str, theme: Option<typr_core::model::Theme>) -> std::path::PathBuf {
     let root = std::env::temp_dir().join(format!("typr-settings-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
@@ -117,8 +117,8 @@ fn library_with_theme(name: &str, theme: Option<typr_core::store::Theme>) -> std
     if let Some(theme) = theme {
         db.apply(
             &typr_core::store::Command::SetSetting {
-                key: typr_core::store::SettingKey::Theme,
-                value: typr_core::store::SettingValue::Theme(theme),
+                key: typr_core::model::SettingKey::Theme,
+                value: typr_core::model::SettingValue::Theme(theme),
             },
             0,
         )
@@ -144,13 +144,13 @@ fn the_theme_control_writes_the_stored_theme() -> Result<(), String> {
         .settings()
         .unwrap()
         .theme;
-    assert_eq!(stored, typr_core::store::Theme::Light);
+    assert_eq!(stored, typr_core::model::Theme::Light);
     Ok(())
 }
 
 #[test]
 fn the_screen_accepts_exactly_the_caps_the_store_keeps() {
-    use typr_core::store::{SettingKey, SettingValue};
+    use typr_core::model::{SettingKey, SettingValue};
     for cap in [0_u32, 1, 999, 1_000, 1_001, 10_000] {
         assert_eq!(
             check_new_card_cap(&cap.to_string()).is_ok(),

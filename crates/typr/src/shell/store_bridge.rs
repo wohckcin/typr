@@ -12,10 +12,10 @@ use std::task::{Context, Poll, Waker as TaskWaker};
 
 use nsh_core::file_dialog::{OpenDialog, SaveDialog};
 use nsh_core::prelude::*;
-use typr_core::clock::{Clock, SystemClock};
-use typr_core::store::{
-    Command, Db, Handle, Outcome, Snapshot, Store, StoreError, UNPROMPTED, Waker,
-};
+use typr_core::error::StoreError;
+use typr_core::model::Snapshot;
+use typr_core::store::{Command, Db, Handle, Outcome, Store, UNPROMPTED, Waker};
+use typr_core::time::{Clock, SystemClock};
 
 use crate::screens::diagnostics::SlowCommand;
 use crate::ui::overlay::Toasts;

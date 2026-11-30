@@ -342,7 +342,7 @@ fn the_cap_counts_graduated_cards_across_decks_and_ignores_learning_cycles() {
         at += 60_000;
     }
     assert_eq!(
-        db.learned_on(crate::day::study_day(NOON, 0), 0)
+        db.learned_on(crate::time::study_day(NOON, 0), 0)
             .expect("learned"),
         0
     );
@@ -369,7 +369,7 @@ fn the_cap_counts_graduated_cards_across_decks_and_ignores_learning_cycles() {
     .expect("grade");
 
     assert_eq!(
-        db.learned_on(crate::day::study_day(NOON, 0), 0)
+        db.learned_on(crate::time::study_day(NOON, 0), 0)
             .expect("learned"),
         2
     );
@@ -435,7 +435,7 @@ fn statistics_are_counted_per_study_day() {
     let deck = deck(&mut db, "Stats");
     let card = card(&mut db, deck, "a\n---\nb");
 
-    let today = crate::day::study_day(NOON, 0);
+    let today = crate::time::study_day(NOON, 0);
     let tomorrow_at = NOON + 24 * HOUR;
     db.apply(
         &Command::Grade {
@@ -1107,7 +1107,7 @@ fn a_card_counts_once_against_the_cap_however_many_directions_it_holds() {
     grade(&mut db, both, "fwd", Grade::Remembered, NOON);
     grade(&mut db, both, "rev", Grade::Remembered, NOON);
     assert_eq!(
-        db.learned_on(crate::day::study_day(NOON, 0), 0)
+        db.learned_on(crate::time::study_day(NOON, 0), 0)
             .expect("learned"),
         1,
         "two directions of one card are one card learned"
@@ -1118,11 +1118,11 @@ fn a_card_counts_once_against_the_cap_however_many_directions_it_holds() {
 fn a_malformed_weight_list_is_refused_without_replacing_the_old_one() {
     let dir = TempDir::new().expect("temp dir");
     let db = open_temp(&dir);
-    let good = crate::fsrs::weight_text(&crate::fsrs::DEFAULT_WEIGHTS);
+    let good = crate::schedule::fsrs::weight_text(&crate::schedule::fsrs::DEFAULT_WEIGHTS);
     db.apply(
         &Command::SetSetting {
             key: SettingKey::Weights,
-            value: SettingValue::Weights(crate::fsrs::DEFAULT_WEIGHTS.to_vec()),
+            value: SettingValue::Weights(crate::schedule::fsrs::DEFAULT_WEIGHTS.to_vec()),
         },
         NOON,
     )
@@ -1153,10 +1153,11 @@ fn a_malformed_weight_list_is_refused_without_replacing_the_old_one() {
         .expect("the stored list");
     assert_eq!(kept, good, "the old list is still what the library holds");
     assert_eq!(
-        crate::fsrs::weights(&kept)
+        crate::schedule::fsrs::weights(&kept)
             .expect("and it still parses")
+            .as_slice()
             .len(),
-        crate::fsrs::WEIGHT_COUNT
+        crate::schedule::fsrs::WEIGHT_COUNT
     );
 }
 
@@ -1270,7 +1271,13 @@ fn interval_of(db: &Db, card: Id, key: &str) -> i64 {
 fn a_retention_of_one_hundred_and_fifty_percent_is_refused() {
     let dir = TempDir::new().expect("temp dir");
     let db = open_temp(&dir);
-    match db.apply(&Command::SetRetention { percent: 150 }, NOON) {
+    match db.apply(
+        &Command::SetSetting {
+            key: SettingKey::Retention,
+            value: SettingValue::Number(150),
+        },
+        NOON,
+    ) {
         Err(StoreError::Setting { key, value }) => {
             assert_eq!(key, "retention");
             assert_eq!(value, "150");
@@ -1279,7 +1286,7 @@ fn a_retention_of_one_hundred_and_fifty_percent_is_refused() {
     }
     assert_eq!(
         db.settings().expect("settings").retention,
-        crate::store::Settings::DEFAULT_RETENTION,
+        Settings::DEFAULT_RETENTION,
         "and the refusal must leave the old target alone"
     );
 }
@@ -1312,28 +1319,36 @@ fn the_scheduler_is_chosen_by_name_and_the_weights_in_one_go() {
     let dir = TempDir::new().expect("temp dir");
     let db = open_temp(&dir);
     db.apply(
-        &Command::SetScheduler {
-            kind: crate::store::SchedulerKind::Fsrs,
+        &Command::SetSetting {
+            key: SettingKey::Scheduler,
+            value: SettingValue::Scheduler(SchedulerKind::Fsrs),
         },
         NOON,
     )
     .expect("choosing FSRS");
-    db.apply(&Command::SetRetention { percent: 85 }, NOON)
-        .expect("a target of 85%");
-    let tuned: Vec<f64> = crate::fsrs::DEFAULT_WEIGHTS
+    db.apply(
+        &Command::SetSetting {
+            key: SettingKey::Retention,
+            value: SettingValue::Number(85),
+        },
+        NOON,
+    )
+    .expect("a target of 85%");
+    let tuned: Vec<f64> = crate::schedule::fsrs::DEFAULT_WEIGHTS
         .iter()
         .map(|weight| weight * 2.0)
         .collect();
     db.apply(
-        &Command::SetWeights {
-            weights: tuned.clone(),
+        &Command::SetSetting {
+            key: SettingKey::Weights,
+            value: SettingValue::Weights(tuned.clone()),
         },
         NOON,
     )
     .expect("an optimiser's list");
 
     let settings = db.settings().expect("settings");
-    assert_eq!(settings.scheduler, crate::store::SchedulerKind::Fsrs);
+    assert_eq!(settings.scheduler, SchedulerKind::Fsrs);
     assert_eq!(settings.retention, 85);
     assert_eq!(settings.weights, tuned, "the list round-trips as text");
 }
@@ -1391,18 +1406,27 @@ fn the_export_holds_every_record_with_its_grade() {
 fn the_retention_range_is_inclusive_at_both_ends() {
     let dir = TempDir::new().expect("temp dir");
     let db = open_temp(&dir);
-    for percent in [crate::store::MIN_RETENTION, crate::store::MAX_RETENTION] {
-        db.apply(&Command::SetRetention { percent }, NOON)
-            .expect("a target inside the range");
+    for percent in [MIN_RETENTION, MAX_RETENTION] {
+        db.apply(
+            &Command::SetSetting {
+                key: SettingKey::Retention,
+                value: SettingValue::Number(percent),
+            },
+            NOON,
+        )
+        .expect("a target inside the range");
         assert_eq!(db.settings().expect("settings").retention, percent);
     }
-    for percent in [
-        crate::store::MIN_RETENTION - 1,
-        crate::store::MAX_RETENTION + 1,
-    ] {
+    for percent in [MIN_RETENTION - 1, MAX_RETENTION + 1] {
         assert!(
             matches!(
-                db.apply(&Command::SetRetention { percent }, NOON),
+                db.apply(
+                    &Command::SetSetting {
+                        key: SettingKey::Retention,
+                        value: SettingValue::Number(percent),
+                    },
+                    NOON,
+                ),
                 Err(StoreError::Setting { .. })
             ),
             "{percent}% is outside seventy to ninety-seven"
@@ -1410,7 +1434,7 @@ fn the_retention_range_is_inclusive_at_both_ends() {
     }
     assert_eq!(
         db.settings().expect("settings").retention,
-        crate::store::MAX_RETENTION,
+        MAX_RETENTION,
         "the last accepted value is what stays"
     );
 }
@@ -1435,7 +1459,7 @@ fn a_new_prompt_on_a_reviewed_card_counts_toward_the_daily_cap() {
     }
 
     assert_eq!(
-        db.learned_on(crate::day::study_day(NOON, 0), 0)
+        db.learned_on(crate::time::study_day(NOON, 0), 0)
             .expect("learned"),
         1,
         "the reverse prompt was first answered today"
@@ -1462,7 +1486,7 @@ fn a_card_whose_prompts_are_all_learned_today_counts_once_toward_the_daily_cap()
     }
 
     assert_eq!(
-        db.learned_on(crate::day::study_day(NOON, 0), 0)
+        db.learned_on(crate::time::study_day(NOON, 0), 0)
             .expect("learned"),
         1,
         "the cap counts cards, so one card learned both ways takes one place"

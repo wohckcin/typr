@@ -571,21 +571,49 @@ fn a_deck_moves_under_another_deck() {
 fn the_view_and_the_snapshot_agree_on_what_is_studyable() {
     let dir = TempDir::new().expect("temp dir");
     let store = spawn_temp(&dir);
-    store.create_deck(None, "Keep").expect("sent");
-    store.create_deck(None, "Gone").expect("sent");
-    store.create_deck(Some(2), "Under gone").expect("sent");
-    store.create_card(1, "front\n---\nback").expect("sent");
-    store.create_card(1, "a note with one side").expect("sent");
-    store.create_card(1, "front\n---\nback").expect("sent");
-    store.create_card(3, "front\n---\nback").expect("sent");
-    store.create_card(2, "front\n---\nback").expect("sent");
-    store.create_card(1, "front\n---\nback").expect("sent");
+    let create_deck = |parent: Option<Id>, name: &str| {
+        store
+            .submit(Command::CreateDeck {
+                parent,
+                name: name.to_string(),
+            })
+            .expect("sent")
+    };
+    let create_card = |deck: Id, markdown: &str| {
+        store
+            .submit(Command::CreateCard {
+                deck,
+                markdown: markdown.to_string(),
+            })
+            .expect("sent")
+    };
+    create_deck(None, "Keep");
+    create_deck(None, "Gone");
+    create_deck(Some(2), "Under gone");
+    create_card(1, "front\n---\nback");
+    create_card(1, "a note with one side");
+    create_card(1, "front\n---\nback");
+    create_card(3, "front\n---\nback");
+    create_card(2, "front\n---\nback");
+    create_card(1, "front\n---\nback");
     wait_for(&store, 9);
     let trashed = store.snapshot().cards[2].id;
     let archived = store.snapshot().cards[5].id;
-    store.trash_card(trashed).expect("sent");
-    store.archive_card(archived, true).expect("sent");
-    store.archive_deck(2, true).expect("sent");
+    store
+        .submit(Command::TrashCard { id: trashed })
+        .expect("sent");
+    store
+        .submit(Command::ArchiveCard {
+            id: archived,
+            archived: true,
+        })
+        .expect("sent");
+    store
+        .submit(Command::ArchiveDeck {
+            id: 2,
+            archived: true,
+        })
+        .expect("sent");
     wait_for(&store, 3);
 
     let snapshot = store.snapshot();
@@ -601,7 +629,14 @@ fn the_view_and_the_snapshot_agree_on_what_is_studyable() {
     let mut expected = from_snapshot.clone();
     expected.sort_unstable();
 
-    store.new_prompts(0, 0, 7, None).expect("sent");
+    store
+        .submit(Command::NewPrompts {
+            now_ms: 0,
+            offset_ms: 0,
+            seed: 7,
+            deck: None,
+        })
+        .expect("sent");
     let events = wait_for(&store, 1);
     let from_sql = match events.last().map(|event| &event.result) {
         Some(Ok(Outcome::New(prompts))) => {
@@ -627,7 +662,7 @@ fn a_new_card_cap_above_the_range_is_refused() {
         .apply(
             &Command::SetSetting {
                 key: SettingKey::NewPerDay,
-                value: SettingValue::Number(crate::store::settings::MAX_NEW_PER_DAY + 1),
+                value: SettingValue::Number(crate::model::MAX_NEW_PER_DAY + 1),
             },
             0,
         )
@@ -654,7 +689,7 @@ fn a_queue_can_be_scoped_to_one_deck() {
     schedule(&mut db, in_verbs, NOON - HOUR);
     schedule(&mut db, in_nouns, NOON - HOUR);
 
-    let cards = |prompts: Vec<super::super::DuePrompt>| -> Vec<Id> {
+    let cards = |prompts: Vec<DuePrompt>| -> Vec<Id> {
         prompts.into_iter().map(|prompt| prompt.card).collect()
     };
     assert_eq!(
@@ -715,7 +750,7 @@ fn a_deck_scope_covers_the_decks_under_it() {
     schedule(&mut db, under, NOON - HOUR);
     schedule(&mut db, beside, NOON - HOUR);
 
-    let cards = |prompts: Vec<super::super::DuePrompt>| -> Vec<Id> {
+    let cards = |prompts: Vec<DuePrompt>| -> Vec<Id> {
         prompts.into_iter().map(|prompt| prompt.card).collect()
     };
     assert_eq!(
@@ -734,7 +769,7 @@ fn a_new_card_queue_can_be_scoped_to_one_deck() {
     let mine = card(&mut db, verbs, " hablar\n---\n to speak");
     let theirs = card(&mut db, nouns, " perro\n---\n dog");
 
-    let cards = |prompts: Vec<super::super::NewPrompt>| -> Vec<Id> {
+    let cards = |prompts: Vec<NewPrompt>| -> Vec<Id> {
         prompts.into_iter().map(|prompt| prompt.card).collect()
     };
     assert_eq!(
@@ -2023,7 +2058,7 @@ fn setting_a_view_leaves_the_schedule_alone() {
     db.apply(
         &Command::SetDeckView {
             deck,
-            view: crate::library_view::ViewMode::Notebook,
+            view: crate::model::ViewMode::Notebook,
         },
         0,
     )
@@ -2035,7 +2070,7 @@ fn setting_a_view_leaves_the_schedule_alone() {
         .iter()
         .find(|each| each.id == deck)
         .expect("the deck");
-    assert_eq!(found.view, crate::library_view::ViewMode::Notebook);
+    assert_eq!(found.view, crate::model::ViewMode::Notebook);
     assert_eq!(
         before,
         schedules(&db),
@@ -2101,7 +2136,7 @@ fn moving_a_card_renumbers_its_deck() {
 }
 
 /// The deck whose name is `name`, with its view.
-fn view_of(db: &Db, deck: Id) -> crate::library_view::ViewMode {
+fn view_of(db: &Db, deck: Id) -> crate::model::ViewMode {
     db.snapshot()
         .expect("snapshot")
         .decks
@@ -2119,7 +2154,7 @@ fn a_decks_view_survives_a_restart() {
     db.apply(
         &Command::SetDeckView {
             deck,
-            view: crate::library_view::ViewMode::Notebook,
+            view: crate::model::ViewMode::Notebook,
         },
         0,
     )
@@ -2127,7 +2162,7 @@ fn a_decks_view_survives_a_restart() {
     drop(db);
 
     let db = open_temp(&dir);
-    assert_eq!(view_of(&db, deck), crate::library_view::ViewMode::Notebook);
+    assert_eq!(view_of(&db, deck), crate::model::ViewMode::Notebook);
 }
 
 #[test]
@@ -2139,14 +2174,14 @@ fn one_decks_view_leaves_another_alone() {
     db.apply(
         &Command::SetDeckView {
             deck: spanish,
-            view: crate::library_view::ViewMode::Column,
+            view: crate::model::ViewMode::Column,
         },
         0,
     )
     .expect("set the view");
 
-    assert_eq!(view_of(&db, spanish), crate::library_view::ViewMode::Column);
-    assert_eq!(view_of(&db, german), crate::library_view::ViewMode::Grid);
+    assert_eq!(view_of(&db, spanish), crate::model::ViewMode::Column);
+    assert_eq!(view_of(&db, german), crate::model::ViewMode::Grid);
 }
 
 #[test]
@@ -2261,7 +2296,7 @@ fn a_diagram_clears_back_to_an_empty_text_card() {
         .into_iter()
         .find(|card| card.id == id)
         .expect("the card");
-    assert_eq!(card.kind, crate::store::CardKind::Text, "it is text again");
+    assert_eq!(card.kind, crate::model::CardKind::Text, "it is text again");
     assert!(
         card.image.is_none() && card.caption.is_none(),
         "the picture and caption are gone"

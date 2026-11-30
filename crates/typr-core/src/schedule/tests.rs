@@ -1,9 +1,9 @@
+use super::fsrs::{self, Memory};
 use super::{
     DAY_MS, FixedMultiplier, Fsrs, LEARNING_STEP_MS, MAX_INTERVAL_MS, MULTIPLIER_DEN,
-    MULTIPLIER_NUM, Outcome, Policy, PromptState, Scheduler,
+    MULTIPLIER_NUM, Outcome, Policy, PromptState, Schedule, Scheduler, schedule_of,
 };
-use crate::fsrs::{self, Memory};
-use crate::store::{Grade, Phase};
+use crate::model::{Grade, Phase};
 
 const AT: i64 = 1_700_000_000_000;
 
@@ -264,4 +264,17 @@ fn a_review_on_its_due_date_still_raises_the_stability() {
             memory: Some(memory),
         };
     }
+}
+
+#[test]
+fn schedule_of_classifies_new_due_and_future_intervals() {
+    assert_eq!(schedule_of(0, None, 1_000), Schedule::New);
+    assert_eq!(schedule_of(0, Some(500), 1_000), Schedule::New);
+    assert_eq!(schedule_of(1, None, 1_000), Schedule::New);
+    assert_eq!(schedule_of(1, Some(1_000), 1_000), Schedule::Due);
+    assert_eq!(schedule_of(1, Some(500), 1_000), Schedule::Due);
+    assert_eq!(
+        schedule_of(1, Some(1_000 + 5 * DAY_MS), 1_000),
+        Schedule::Interval(5)
+    );
 }

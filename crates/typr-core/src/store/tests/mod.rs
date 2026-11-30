@@ -5,7 +5,9 @@ use std::time::{Duration, Instant};
 use rusqlite::Connection;
 use tempfile::TempDir;
 
-use crate::clock::TestClock;
+use crate::error::StoreError;
+use crate::model::*;
+use crate::time::TestClock;
 
 use super::db::Record;
 use super::*;

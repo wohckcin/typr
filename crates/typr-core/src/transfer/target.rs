@@ -3,13 +3,13 @@
 use std::io::Write;
 use std::path::Path;
 
-use crate::command::{Command, Outcome};
 use crate::error::StoreError;
 use crate::model::{Grade, Id, Snapshot};
+use crate::store::{Command, Outcome};
 
 /// Minimal storage operations needed by the transfer importers and exporters so `transfer` stays
 /// decoupled from `store::Db`.
-pub trait TransferTarget {
+pub(crate) trait TransferTarget {
     fn snapshot(&self) -> Result<Snapshot, StoreError>;
     fn staged(&self, command: &Command, now_ms: i64) -> Result<Outcome, StoreError>;
     fn record_review(
@@ -52,7 +52,7 @@ pub fn attach(root: &Path, source: &Path) -> Result<String, StoreError> {
 /// [`attach`] for bytes that never existed as a file, which is how a picture inside a `.mochi`
 /// archive is copied out. Only the last component of `name` is used, so a reference cannot point
 /// the copy outside `root`.
-pub fn attach_bytes(root: &Path, name: &str, bytes: &[u8]) -> std::io::Result<String> {
+pub(crate) fn attach_bytes(root: &Path, name: &str, bytes: &[u8]) -> std::io::Result<String> {
     let file_name = Path::new(name).file_name().ok_or_else(|| {
         std::io::Error::new(
             std::io::ErrorKind::InvalidInput,

@@ -2,11 +2,10 @@
 
 use std::path::Path;
 
-use typr_core::clock::{Clock, TestClock};
-use typr_core::day;
-use typr_core::store::{
-    Command, Db, DuePrompt, Grade, Id, NewPrompt, Outcome, Phase, ReviewRow, StoreError,
-};
+use typr_core::error::StoreError;
+use typr_core::model::{DuePrompt, Grade, Id, NewPrompt, Phase, ReviewRow};
+use typr_core::store::{Command, Db, Outcome};
+use typr_core::time::{self as day, Clock, TestClock};
 
 const NOON: i64 = 1_760_000_000_000;
 const DAY: i64 = 24 * 60 * 60 * 1000;

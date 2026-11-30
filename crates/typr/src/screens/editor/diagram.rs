@@ -3,7 +3,7 @@
 
 use nsh_core::prelude::*;
 use nsh_core::{TouchEvent, TouchPhase};
-use typr_core::store::MaskRect;
+use typr_core::model::MaskRect;
 
 use super::events::{Cover, Diagram, EditorEvent, GroupMerge, MaskAdded, MaskGroup};
 use crate::ui::{
@@ -194,7 +194,7 @@ pub fn rect_from_corners(size: (f32, f32), from: (f32, f32), to: (f32, f32)) -> 
 }
 
 /// Where a cover sits inside a pane `size` points wide, in points: `(left, top, width, height)`.
-pub fn cover_box(size: (f32, f32), rect: typr_core::store::MaskRect) -> (f32, f32, f32, f32) {
+pub fn cover_box(size: (f32, f32), rect: MaskRect) -> (f32, f32, f32, f32) {
     (
         rect.x * size.0,
         rect.y * size.1,

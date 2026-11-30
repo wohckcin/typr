@@ -9,14 +9,18 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::command::{Command, Outcome};
 use crate::error::StoreError;
 use crate::model::{CardKind, Id, ImportReport};
+use crate::store::{Command, Outcome};
 
 use super::target::TransferTarget;
 
 /// Write one file per deck under `target`, and answer how many cards were written.
-pub fn export(db: &impl TransferTarget, deck: Id, target: &Path) -> Result<usize, StoreError> {
+pub(crate) fn export(
+    db: &impl TransferTarget,
+    deck: Id,
+    target: &Path,
+) -> Result<usize, StoreError> {
     let snapshot = db.snapshot()?;
     if !snapshot.decks.iter().any(|row| row.id == deck) {
         return Err(StoreError::Missing {
@@ -58,7 +62,7 @@ pub fn export(db: &impl TransferTarget, deck: Id, target: &Path) -> Result<usize
 ///
 /// The deck heading is provenance: an import lands in the deck its caller chose, so a file can be
 /// moved between decks without editing it.
-pub fn import(
+pub(crate) fn import(
     db: &impl TransferTarget,
     deck: Id,
     source: &Path,

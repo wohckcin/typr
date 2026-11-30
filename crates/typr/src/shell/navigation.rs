@@ -2,9 +2,10 @@
 
 use nsh_core::keymap::When;
 use nsh_core::prelude::*;
-use typr_core::clock::{Clock, SystemClock};
-use typr_core::edits::selection_after_trash;
-use typr_core::store::{Command, Id, Snapshot};
+use typr_core::library::selection_after_trash;
+use typr_core::model::{Id, Snapshot};
+use typr_core::store::Command;
+use typr_core::time::{Clock, SystemClock};
 
 use crate::screens::library::{cards_in, tiles_for};
 use crate::screens::sidebar::Sidebar;

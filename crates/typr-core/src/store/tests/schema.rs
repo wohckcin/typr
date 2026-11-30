@@ -1049,11 +1049,14 @@ fn a_library_from_before_fsrs_keeps_its_schedules() {
     let settings = db.settings().expect("settings");
     assert_eq!(
         settings.scheduler,
-        crate::store::SchedulerKind::Fixed,
+        crate::model::SchedulerKind::Fixed,
         "a library that never chose still schedules as it did"
     );
     assert_eq!(settings.retention, 90);
-    assert_eq!(settings.weights, crate::fsrs::DEFAULT_WEIGHTS.to_vec());
+    assert_eq!(
+        settings.weights,
+        crate::schedule::fsrs::DEFAULT_WEIGHTS.to_vec()
+    );
     assert_eq!(
         before,
         capture(&db),
@@ -1100,11 +1103,11 @@ fn the_scheduler_defaults_to_fixed() {
     let dir = TempDir::new().expect("temp dir");
     let db = open_temp(&dir);
     let settings = db.settings().expect("settings");
-    assert_eq!(settings.scheduler, crate::store::SchedulerKind::Fixed);
+    assert_eq!(settings.scheduler, crate::model::SchedulerKind::Fixed);
     assert_eq!(settings.retention, 90, "the model's default target");
     assert_eq!(
         settings.weights.len(),
-        crate::fsrs::WEIGHT_COUNT,
+        crate::schedule::fsrs::WEIGHT_COUNT,
         "with the published weights, not an empty list"
     );
 }
@@ -1123,7 +1126,7 @@ fn the_default_weights_are_what_the_migration_wrote() {
         .expect("the migrated row");
     assert_eq!(
         written,
-        crate::fsrs::weight_text(&crate::fsrs::DEFAULT_WEIGHTS),
+        crate::schedule::fsrs::weight_text(&crate::schedule::fsrs::DEFAULT_WEIGHTS),
         "the migration's literal and the algorithm's constant have drifted apart"
     );
 }

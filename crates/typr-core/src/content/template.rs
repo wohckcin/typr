@@ -71,7 +71,7 @@ pub fn render(template: &str, fields: &Fields<'_>, context: &Context<'_>) -> Str
 pub fn render_card(template: &str, fields: &[(String, String)], deck: Option<&str>) -> String {
     let fields = Fields::new(fields);
     let without_name = render(template, &fields, &Context { name: None, deck });
-    let name = crate::sides::split(&without_name)
+    let name = super::sides::split(&without_name)
         .first()
         .map(|side| side.trim())
         .unwrap_or_default();
@@ -103,7 +103,7 @@ pub fn computed(
     }
     let fields = Fields::new(fields);
     let without_name = render(template, &fields, &Context { name: None, deck });
-    let first = crate::sides::split(&without_name)
+    let first = super::sides::split(&without_name)
         .first()
         .map(|side| side.trim())
         .unwrap_or_default()

@@ -4,7 +4,7 @@ use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
 use typr::screens::trash::{trash, trash_rows};
-use typr_core::store::{CardSummary, Deck, Snapshot};
+use typr_core::model::{CardSummary, Deck, Snapshot};
 
 fn trashed(id: i64, preview: &str, at: i64) -> CardSummary {
     let mut card = CardSummary::default();

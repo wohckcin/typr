@@ -515,7 +515,7 @@ fn a_deck_without_a_view_reads_as_grid() {
         .expect("the deck is in the snapshot");
     assert_eq!(
         found.view,
-        crate::library_view::ViewMode::Grid,
+        crate::model::ViewMode::Grid,
         "a deck that never chose a view is a grid, not unreadable"
     );
 }

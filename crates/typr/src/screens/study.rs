@@ -2,12 +2,12 @@
 //! session's rules (the queue, the order of sides, what a grade schedules) are typr-core's; this
 //! screen shows the session and sends each grade out through `on_grade`, which the caller writes.
 
+use crate::keymap::{Command, Surface};
 use nsh_core::prelude::*;
-use typr_core::clock::{Clock, SystemClock};
-use typr_core::keymap::{Command, Surface};
+use typr_core::model::{Grade, Id};
 use typr_core::session::Session;
 pub use typr_core::session::{entries_for, entry_for};
-use typr_core::store::{Grade, Id};
+use typr_core::time::{Clock, SystemClock};
 
 use crate::screens::keymap::keystroke_of;
 use crate::ui::{
@@ -159,10 +159,11 @@ fn study_view(
                 // The summary: what was answered, how it went, and the way back.
                 let (reviewed, remembered, forgot) = session.with(|s| {
                     let s = s.borrow();
-                    let remembered = s.grades.iter().filter(|g| **g == Grade::Remembered).count();
-                    (s.grades.len(), remembered, s.grades.len() - remembered)
+                    let grades = s.grades();
+                    let remembered = grades.iter().filter(|g| **g == Grade::Remembered).count();
+                    (grades.len(), remembered, grades.len() - remembered)
                 });
-                let due = session.with(|s| s.borrow().grades.len() + s.borrow().remaining());
+                let due = session.with(|s| s.borrow().grades().len() + s.borrow().remaining());
                 let leave = on_leave.clone();
                 return view()
                     .gap_3()

@@ -46,7 +46,7 @@ CREATE INDEX card_position ON card (deck_id, position, id);
 /// are written here so a fresh library and a migrated one read the same values back; a missing row
 /// still reads as the default, so a hand-edited file cannot make the scheduler unknown.
 ///
-/// The weights text duplicates `crate::fsrs::DEFAULT_WEIGHTS` because a migration is one SQL string
+/// The weights text duplicates `crate::schedule::fsrs::DEFAULT_WEIGHTS` because a migration is one SQL string
 /// and `concat!` takes literals only; a test pins the two together.
 const V11: &str = r#"
 ALTER TABLE prompt ADD COLUMN stability REAL;
@@ -64,7 +64,7 @@ INSERT OR IGNORE INTO settings (key, value) VALUES ('fsrs_weights', '0.40255,1.1
 /// from my first side".
 ///
 /// Existing cards are backfilled in Rust, in `backfill_names`, not by a `substr` here: a first side
-/// ends at a `---` outside a fence, which is a rule `crate::sides` owns and SQL cannot repeat.
+/// ends at a `---` outside a fence, which is a rule `crate::content::sides` owns and SQL cannot repeat.
 const V9: &str = r#"
 ALTER TABLE card ADD COLUMN name TEXT NOT NULL DEFAULT '';
 ALTER TABLE card ADD COLUMN name_template TEXT;
@@ -454,15 +454,15 @@ fn backfill_names(conn: &Connection) -> Result<(), StoreError> {
         let name = if kind == "diagram" {
             String::new()
         } else {
-            let first = crate::sides::split(&markdown)
+            let first = crate::content::sides::split(&markdown)
                 .first()
                 .copied()
                 .unwrap_or("");
-            crate::name::for_card(first, None, &crate::template::Fields::new(&[]))
+            crate::content::name::for_card(first, None, &crate::content::template::Fields::new(&[]))
         };
         let names = taken.entry(deck).or_default();
         let others = names.iter().map(String::as_str).collect::<Vec<_>>();
-        let name = crate::name::unique(&name, &others);
+        let name = crate::content::name::unique(&name, &others);
         if !name.is_empty() {
             conn.execute("UPDATE card SET name = ?2 WHERE id = ?1", params![id, name])?;
             names.push(name);

@@ -2,7 +2,7 @@
 //! time and due date, newest first. The records are passed in; the screen reads no database.
 
 use nsh_core::prelude::*;
-use typr_core::store::Phase;
+use typr_core::model::Phase;
 
 use crate::ui::{status::badge, table::table, tokens};
 

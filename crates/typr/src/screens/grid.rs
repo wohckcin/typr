@@ -6,8 +6,9 @@
 
 use nsh_core::prelude::*;
 
+use typr_core::content::{embed, hidden, sides};
+use typr_core::model::{CardKind, CardSummary, Id};
 pub use typr_core::schedule::{Schedule, schedule_of};
-use typr_core::store::Id;
 
 use crate::ui::{
     button::{Variant, action, button},
@@ -63,10 +64,10 @@ impl Tile {
 /// masked and labelled by its group; a split side loses its trailing line break, which would read as
 /// an empty line. Masking only the first group would leave the other answers readable in the grid.
 pub fn first_side(markdown: &str) -> String {
-    let shape = typr_core::hidden::shape(markdown);
+    let shape = hidden::shape(markdown);
     match &shape {
-        typr_core::hidden::Shape::Hidden { .. } => typr_core::hidden::masked_all(markdown, &shape),
-        typr_core::hidden::Shape::Sides(_) => typr_core::sides::split(markdown)
+        hidden::Shape::Hidden { .. } => hidden::masked_all(markdown, &shape),
+        hidden::Shape::Sides(_) => sides::split(markdown)
             .first()
             .map(|side| side.trim_end().to_string())
             .unwrap_or_default(),
@@ -74,10 +75,10 @@ pub fn first_side(markdown: &str) -> String {
 }
 
 /// The tile a card draws, from its snapshot row.
-pub fn tile_of(card: &typr_core::store::CardSummary, now_ms: i64) -> Tile {
+pub fn tile_of(card: &CardSummary, now_ms: i64) -> Tile {
     // A diagram has no text: its tile says what the picture shows.
     let preview = match card.kind {
-        typr_core::store::CardKind::Diagram => card.caption.clone().unwrap_or_default(),
+        CardKind::Diagram => card.caption.clone().unwrap_or_default(),
         _ => first_side(&card.markdown),
     };
     Tile {
@@ -185,9 +186,9 @@ fn tile_cell(
             }
         }
     };
-    let named = move || -> SharedString { typr_core::markdown_ext::plain(&preview()).into() };
+    let named = move || -> SharedString { embed::plain(&preview()).into() };
     let delete_accessible = move || -> Option<SharedString> {
-        let name = typr_core::markdown_ext::plain(&preview());
+        let name = embed::plain(&preview());
         if name.is_empty() {
             Some("Delete card".into())
         } else {

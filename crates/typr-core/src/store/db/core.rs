@@ -184,9 +184,6 @@ mod tests {
 
     #[test]
     fn an_unknown_kind_is_refused() {
-        assert!(matches!(
-            CardKind::parse("video"),
-            Err(StoreError::Text { column: "kind", .. })
-        ));
+        assert_eq!(CardKind::parse("video"), None);
     }
 }

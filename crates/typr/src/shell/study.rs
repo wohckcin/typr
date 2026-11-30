@@ -4,11 +4,10 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use nsh_core::prelude::*;
-use typr_core::clock::{Clock, SystemClock};
-use typr_core::day::overdue_days;
-use typr_core::screen::Queue;
-use typr_core::session::{Entry, Session};
-use typr_core::store::{Command, Grade, Id, Outcome, Snapshot};
+use typr_core::model::{Grade, Id, Snapshot};
+use typr_core::session::{Entry, Queue, Session};
+use typr_core::store::{Command, Outcome};
+use typr_core::time::{Clock, SystemClock, overdue_days};
 
 use crate::screens::sidebar::Sidebar;
 use crate::screens::study::{entries_for, study_async};

@@ -88,7 +88,7 @@ fn filter_hides_info_below_warn_and_other_targets_for_bare_level() {
 
 #[test]
 fn a_description_walks_the_whole_chain() {
-    use typr_core::store::StoreError;
+    use typr_core::error::StoreError;
 
     let error = StoreError::Io(std::io::Error::new(
         std::io::ErrorKind::PermissionDenied,

@@ -1,10 +1,16 @@
 //! The library's cards: which of them a selection shows, and the tiles the grid draws for them.
 //! The screen itself is composed by `shell`, so there is one drawing of it.
 
-pub use typr_core::inbox::cards_in;
-use typr_core::store::CardSummary;
+use typr_core::model::{CardSummary, Snapshot};
 
 use super::grid::{Tile, tile_of};
+use super::sidebar::selection_of_key;
+
+/// Which cards a sidebar selection shows: the Inbox rows' cards, the cards of one deck
+/// `deck:<id>`, or every live card for any other key.
+pub fn cards_in(snapshot: &Snapshot, selection: Option<&str>, now_ms: i64) -> Vec<CardSummary> {
+    typr_core::library::cards_in(snapshot, selection_of_key(selection), now_ms)
+}
 
 /// Why the grid is empty, for the selected `key` and the search `query`.
 pub fn empty_message(key: Option<&str>, query: &str) -> &'static str {

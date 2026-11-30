@@ -8,10 +8,10 @@
 
 use std::collections::BTreeMap;
 
-use crate::command::{Command, Outcome};
+use crate::content::hidden;
 use crate::error::StoreError;
-use crate::hidden;
 use crate::model::{CardKind, Id, ImportReport};
+use crate::store::{Command, Outcome};
 
 use super::target::TransferTarget;
 
@@ -23,7 +23,7 @@ pub const HEADER: [&str; 5] = ["deck", "sides", "tags", "fields", "markdown"];
 /// A diagram has no text to carry and no column to carry its picture, so it is left out rather
 /// than written as an empty row. An existing target is refused: a failed export must not have
 /// overwritten the file the user meant to keep.
-pub fn export(
+pub(crate) fn export(
     db: &impl TransferTarget,
     deck: Id,
     target: &std::path::Path,
@@ -103,7 +103,7 @@ pub fn export(
 ///
 /// Every row is parsed and checked before the first card is written, so a bad row near the end
 /// cannot leave half the file imported even though the transaction would roll it back anyway.
-pub fn import(
+pub(crate) fn import(
     db: &impl TransferTarget,
     deck: Id,
     source: &std::path::Path,

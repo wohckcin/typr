@@ -5,7 +5,7 @@
 //! The rewrite is typr-core's (`markdown_ext::expand`); this screen only draws the blocks it leaves.
 
 use nsh_core::prelude::*;
-use typr_core::markdown_ext::{INFO, MISSING, expand};
+use typr_core::content::embed::{INFO, MISSING, embeds, expand};
 
 use crate::ui::prose::{CodeBlock, prose, prose_with_blocks};
 use crate::ui::{surface, tokens};
@@ -39,7 +39,7 @@ pub fn embedded(markdown: &str, cards: Cards, this: String) -> impl IntoElement 
             Some(INFO) => {
                 let body = body_of(&render_cards, &name).unwrap_or("").to_owned();
                 // One level only: a body that embeds another card is named, not drawn.
-                if !typr_core::markdown_ext::embeds(&body).is_empty() {
+                if !embeds(&body).is_empty() {
                     return surface::surface()
                         .child(
                             text(format!("“{name}” embeds another card"))

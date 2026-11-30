@@ -1,6 +1,7 @@
 //! Errors reported by the backend library when opening, validating, transferring, or writing.
 
 use crate::model::Id;
+pub use crate::schedule::fsrs::FsrsError;
 
 /// What can go wrong opening or writing the store.
 ///
@@ -121,6 +122,15 @@ impl StoreError {
     /// worker keeps running, so only these two should tell the person the library stopped.
     pub fn is_fatal(&self) -> bool {
         matches!(self, Self::WorkerPanicked { .. } | Self::Closed)
+    }
+}
+
+impl From<crate::model::SettingError> for StoreError {
+    fn from(error: crate::model::SettingError) -> Self {
+        Self::Setting {
+            key: error.key.to_owned(),
+            value: error.value,
+        }
     }
 }
 

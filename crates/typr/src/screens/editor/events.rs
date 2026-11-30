@@ -2,7 +2,7 @@
 
 use nsh_core::element::JsObject;
 use nsh_core::prelude::*;
-use typr_core::store::{MaskRect, MaskRow};
+use typr_core::model::{MaskRect, MaskRow};
 
 use super::fields::TemplateField;
 

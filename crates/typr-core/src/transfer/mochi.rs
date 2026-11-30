@@ -18,9 +18,9 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use zip::ZipArchive;
 
-use crate::command::{Command, Outcome};
 use crate::error::StoreError;
 use crate::model::{Grade, Id, ImportReport, MaskRect};
+use crate::store::{Command, Outcome};
 
 use super::target::{TransferTarget, attach_bytes};
 

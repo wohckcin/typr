@@ -5,11 +5,10 @@
 //! [`SettingValue`], so a misspelt key or a value of the wrong shape cannot be stored, and the
 //! ranges below are checked on the way in and on the way out.
 
-use crate::error::StoreError;
-use crate::fsrs;
-use crate::model::{
-    Group, MAX_RETENTION, MIN_RETENTION, SchedulerKind, SettingKey, SettingValue, Settings, Theme,
+use super::{
+    DEFAULT_WEIGHTS, MAX_RETENTION, MIN_RETENTION, SchedulerKind, Theme, are_weights, weight_text,
 };
+use crate::time::{DAY_MS, MINUTE_MS};
 
 /// The narrowest and widest library-wide new-card cap. Zero pauses new cards; a thousand is far
 /// beyond any study day a person finishes.
@@ -27,6 +26,93 @@ pub const MAX_MAX_INTERVAL_DAYS: u32 = 3_650;
 /// The body text size the editor and review use, in points.
 pub const MIN_PREVIEW_FONT_SIZE: u32 = 10;
 pub const MAX_PREVIEW_FONT_SIZE: u32 = 28;
+
+/// Why a setting key or value was refused.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("{value} is not a valid value for {key}")]
+#[non_exhaustive]
+pub struct SettingError {
+    pub key: &'static str,
+    pub value: String,
+}
+
+/// One setting, named.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SettingKey {
+    NewPerDay,
+    LearningStepMinutes,
+    MaxIntervalDays,
+    Scheduler,
+    Retention,
+    Weights,
+    ReverseDefault,
+    Theme,
+    PreviewFontSize,
+}
+
+/// A setting's value, typed so a caller cannot hand a flag to a number.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SettingValue {
+    Number(u32),
+    Flag(bool),
+    Scheduler(SchedulerKind),
+    Weights(Vec<f64>),
+    Theme(Theme),
+}
+
+/// Settings the user can change.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct Settings {
+    pub new_per_day: u32,
+    pub learning_step_minutes: u32,
+    pub max_interval_days: u32,
+    pub reverse_default: bool,
+    pub scheduler: SchedulerKind,
+    pub retention: u32,
+    pub weights: Vec<f64>,
+    pub theme: Theme,
+    pub preview_font_size: u32,
+}
+
+impl Settings {
+    pub const DEFAULT_NEW_PER_DAY: u32 = 20;
+    pub const DEFAULT_LEARNING_STEP_MINUTES: u32 = 10;
+    pub const DEFAULT_MAX_INTERVAL_DAYS: u32 = 365;
+    pub const DEFAULT_RETENTION: u32 = 90;
+    pub const DEFAULT_PREVIEW_FONT_SIZE: u32 = 14;
+
+    /// How long a learning step waits, in milliseconds.
+    pub fn learning_step_ms(&self) -> i64 {
+        i64::from(self.learning_step_minutes) * MINUTE_MS
+    }
+
+    /// The furthest a remembered card can be scheduled, in milliseconds.
+    pub fn max_interval_ms(&self) -> i64 {
+        i64::from(self.max_interval_days) * DAY_MS
+    }
+
+    /// The value of `key` in this library.
+    pub fn value(&self, key: SettingKey) -> SettingValue {
+        key.value(self)
+    }
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            new_per_day: Self::DEFAULT_NEW_PER_DAY,
+            learning_step_minutes: Self::DEFAULT_LEARNING_STEP_MINUTES,
+            max_interval_days: Self::DEFAULT_MAX_INTERVAL_DAYS,
+            reverse_default: false,
+            scheduler: SchedulerKind::default(),
+            retention: Self::DEFAULT_RETENTION,
+            weights: DEFAULT_WEIGHTS.to_vec(),
+            theme: Theme::default(),
+            preview_font_size: Self::DEFAULT_PREVIEW_FONT_SIZE,
+        }
+    }
+}
 
 impl SettingKey {
     pub const ALL: [SettingKey; 9] = [
@@ -70,62 +156,6 @@ impl SettingKey {
         }
     }
 
-    pub fn group(self) -> Group {
-        match self {
-            SettingKey::NewPerDay
-            | SettingKey::LearningStepMinutes
-            | SettingKey::MaxIntervalDays
-            | SettingKey::Scheduler
-            | SettingKey::Retention
-            | SettingKey::Weights
-            | SettingKey::ReverseDefault => Group::Review,
-            SettingKey::Theme | SettingKey::PreviewFontSize => Group::Appearance,
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            SettingKey::NewPerDay => "New cards per day",
-            SettingKey::LearningStepMinutes => "Learning step",
-            SettingKey::MaxIntervalDays => "Longest interval",
-            SettingKey::Scheduler => "Scheduler",
-            SettingKey::Retention => "Target retention",
-            SettingKey::Weights => "FSRS weights",
-            SettingKey::ReverseDefault => "Review answers too",
-            SettingKey::Theme => "Theme",
-            SettingKey::PreviewFontSize => "Preview text size",
-        }
-    }
-
-    /// One sentence saying what the setting does and what its range means.
-    pub fn help(self) -> &'static str {
-        match self {
-            SettingKey::NewPerDay => {
-                "How many cards enter the new queue in one study day; 0 pauses new cards."
-            }
-            SettingKey::LearningStepMinutes => {
-                "How long a new card, or a missed one, waits before it is offered again."
-            }
-            SettingKey::MaxIntervalDays => "The furthest ahead a remembered card can be scheduled.",
-            SettingKey::Scheduler => {
-                "fixed uses Mochi's entry steps; fsrs uses stability, difficulty and retention."
-            }
-            SettingKey::Retention => {
-                "The chance of recall FSRS aims at. The fixed scheduler ignores it."
-            }
-            SettingKey::Weights => {
-                "Nineteen positive numbers, comma separated. An optimiser's output replaces the defaults whole."
-            }
-            SettingKey::ReverseDefault => {
-                "Whether the library asks a card from its answer side too, unless a deck or card overrides it."
-            }
-            SettingKey::Theme => {
-                "Light, dark, or whichever the desktop is set to. Both are drawn from the same palette."
-            }
-            SettingKey::PreviewFontSize => "The size of body text in the editor and the review.",
-        }
-    }
-
     /// A value no library has ever written for this key.
     pub fn default_value(self) -> SettingValue {
         match self {
@@ -138,7 +168,7 @@ impl SettingKey {
             }
             SettingKey::Scheduler => SettingValue::Scheduler(SchedulerKind::default()),
             SettingKey::Retention => SettingValue::Number(Settings::DEFAULT_RETENTION),
-            SettingKey::Weights => SettingValue::Weights(fsrs::DEFAULT_WEIGHTS.to_vec()),
+            SettingKey::Weights => SettingValue::Weights(DEFAULT_WEIGHTS.to_vec()),
             SettingKey::ReverseDefault => SettingValue::Flag(false),
             SettingKey::Theme => SettingValue::Theme(Theme::default()),
             SettingKey::PreviewFontSize => {
@@ -163,13 +193,13 @@ impl SettingKey {
     }
 
     /// Read stored text as this key's value, refusing anything [`validate`](Self::validate) would.
-    pub fn parse_value(self, text: &str) -> Result<SettingValue, StoreError> {
-        let refused = || StoreError::Setting {
-            key: self.as_str().to_string(),
+    pub fn parse_value(self, text: &str) -> Result<SettingValue, SettingError> {
+        let refused = || SettingError {
+            key: self.as_str(),
             value: text.to_string(),
         };
         let value = match self {
-            #[expect(clippy::map_err_ignore, reason = "the value is in Setting")]
+            #[expect(clippy::map_err_ignore, reason = "the value is in SettingError")]
             SettingKey::NewPerDay
             | SettingKey::LearningStepMinutes
             | SettingKey::MaxIntervalDays
@@ -180,7 +210,15 @@ impl SettingKey {
             SettingKey::Scheduler => {
                 SettingValue::Scheduler(SchedulerKind::parse(text).ok_or_else(refused)?)
             }
-            SettingKey::Weights => SettingValue::Weights(fsrs::weights(text)?),
+            SettingKey::Weights => {
+                #[expect(clippy::map_err_ignore, reason = "the value is in SettingError")]
+                let parsed = text
+                    .split(',')
+                    .map(|part| part.trim().parse::<f64>())
+                    .collect::<Result<Vec<f64>, _>>()
+                    .map_err(|_| refused())?;
+                SettingValue::Weights(parsed)
+            }
             SettingKey::ReverseDefault => match text {
                 "0" => SettingValue::Flag(false),
                 "1" => SettingValue::Flag(true),
@@ -193,7 +231,7 @@ impl SettingKey {
     }
 
     /// Whether this key accepts this value.
-    pub fn validate(self, value: &SettingValue) -> Result<(), StoreError> {
+    pub fn validate(self, value: &SettingValue) -> Result<(), SettingError> {
         let accepted = match (self, value) {
             (SettingKey::NewPerDay, SettingValue::Number(n)) => {
                 in_range(*n, MIN_NEW_PER_DAY, MAX_NEW_PER_DAY)
@@ -208,7 +246,7 @@ impl SettingKey {
             (SettingKey::Retention, SettingValue::Number(n)) => {
                 in_range(*n, MIN_RETENTION, MAX_RETENTION)
             }
-            (SettingKey::Weights, SettingValue::Weights(weights)) => fsrs::are_weights(weights),
+            (SettingKey::Weights, SettingValue::Weights(weights)) => are_weights(weights),
             (SettingKey::ReverseDefault, SettingValue::Flag(_)) => true,
             (SettingKey::Theme, SettingValue::Theme(_)) => true,
             (SettingKey::PreviewFontSize, SettingValue::Number(n)) => {
@@ -219,8 +257,8 @@ impl SettingKey {
         if accepted {
             Ok(())
         } else {
-            Err(StoreError::Setting {
-                key: self.as_str().to_string(),
+            Err(SettingError {
+                key: self.as_str(),
                 value: value.text(),
             })
         }
@@ -256,60 +294,12 @@ impl SettingValue {
             SettingValue::Number(n) => n.to_string(),
             SettingValue::Flag(on) => if *on { "1" } else { "0" }.to_string(),
             SettingValue::Scheduler(kind) => kind.as_str().to_string(),
-            SettingValue::Weights(weights) => fsrs::weight_text(weights),
+            SettingValue::Weights(weights) => weight_text(weights),
             SettingValue::Theme(theme) => theme.as_str().to_string(),
         }
     }
-
-    /// The value shown on the settings screen.
-    pub fn display(&self) -> String {
-        match self {
-            SettingValue::Flag(true) => "On".to_string(),
-            SettingValue::Flag(false) => "Off".to_string(),
-            SettingValue::Theme(theme) => theme.label().to_string(),
-            SettingValue::Number(n) => n.to_string(),
-            SettingValue::Scheduler(kind) => kind.as_str().to_string(),
-            SettingValue::Weights(weights) => format!("{} numbers", weights.len()),
-        }
-    }
-}
-
-impl Settings {
-    /// The value of `key` in this library.
-    pub fn value(&self, key: SettingKey) -> SettingValue {
-        key.value(self)
-    }
-}
-
-/// Checks a new-card cap typed by the user against the limit the store keeps. The error names the
-/// limit so the user knows what is allowed.
-#[expect(clippy::map_err_ignore, reason = "this is UI copy for the cap field")]
-pub fn check_new_card_cap(text: &str) -> Result<u32, String> {
-    let value: u32 = text
-        .trim()
-        .parse()
-        .map_err(|_| format!("New cards a day must be a whole number up to {MAX_NEW_PER_DAY}"))?;
-    if value > MAX_NEW_PER_DAY {
-        return Err(format!("New cards a day must be {MAX_NEW_PER_DAY} or less"));
-    }
-    Ok(value)
 }
 
 fn in_range(value: u32, min: u32, max: u32) -> bool {
     (min..=max).contains(&value)
-}
-
-#[cfg(test)]
-mod cap_tests {
-    use super::*;
-
-    #[test]
-    fn accepts_whole_numbers_within_limit_and_refuses_others() {
-        assert_eq!(check_new_card_cap("0"), Ok(0));
-        assert_eq!(check_new_card_cap(" 25 "), Ok(25));
-        assert_eq!(check_new_card_cap("1000"), Ok(1000));
-        assert!(check_new_card_cap("1001").unwrap_err().contains("1000"));
-        assert!(check_new_card_cap("-1").is_err());
-        assert!(check_new_card_cap("abc").is_err());
-    }
 }

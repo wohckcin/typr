@@ -10,6 +10,7 @@ pub mod choice;
 pub mod command;
 pub mod icon;
 pub mod input;
+pub mod markdown_support;
 pub mod motion;
 pub mod overlay;
 pub mod prose;

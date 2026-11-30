@@ -8,8 +8,7 @@ use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
 use typr::screens::study::{can_reveal, entry_for, study};
-use typr_core::screen::Queue;
-use typr_core::session::{Entry, Session};
+use typr_core::session::{Entry, Queue, Session};
 
 #[component]
 fn Probe() -> impl IntoElement {
@@ -25,7 +24,7 @@ fn Probe() -> impl IntoElement {
 
 #[test]
 fn a_prompt_becomes_the_entry_it_names() {
-    use typr_core::store::{CardKind, CardSummary, MaskRect, MaskRow};
+    use typr_core::model::{CardKind, CardSummary, MaskRect, MaskRow};
     let mut sides = CardSummary::default();
     sides.id = 1;
     sides.markdown = "gato\n---\ncat".to_owned();
@@ -92,7 +91,7 @@ fn a_grade_is_sent_out_with_its_card() {
     let mut session = Session::new(Queue::Due, vec![Entry::sides(7, ["Q", "A"], 0)]);
     assert!(can_reveal(&session));
     session.reveal();
-    let sent = session.grade(typr_core::store::Grade::Remembered);
+    let sent = session.grade(typr_core::model::Grade::Remembered);
     assert_eq!(sent.map(|(id, _, _)| id), Some(7));
     grades.borrow_mut().push(7);
     assert_eq!(grades.borrow().len(), 1);

@@ -185,7 +185,7 @@ fn only_a_closed_library_draws_the_footer() -> Result<(), String> {
 
 // ---- the reference layout, driven from a real snapshot ----
 
-use typr_core::store::{CardSummary, Deck, Snapshot};
+use typr_core::model::{CardSummary, Deck, Snapshot};
 
 const NOW: i64 = 1_000_000;
 

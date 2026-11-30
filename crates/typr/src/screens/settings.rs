@@ -10,8 +10,8 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use nsh_core::prelude::*;
-pub use typr_core::store::check_new_card_cap;
-use typr_core::store::{Db, Theme};
+use typr_core::model::{MAX_NEW_PER_DAY, Theme};
+use typr_core::store::Db;
 
 use crate::ui::{
     button::{Variant, action, button},
@@ -287,4 +287,33 @@ pub fn settings(
     scroll()
         .flex_1()
         .child(view().gap_4().p_4().child(header()).child(card))
+}
+
+/// Checks a new-card cap typed by the user against the limit the store keeps. The error names the
+/// limit so the user knows what is allowed.
+#[expect(clippy::map_err_ignore, reason = "this is UI copy for the cap field")]
+pub fn check_new_card_cap(text: &str) -> Result<u32, String> {
+    let value: u32 = text
+        .trim()
+        .parse()
+        .map_err(|_| format!("New cards a day must be a whole number up to {MAX_NEW_PER_DAY}"))?;
+    if value > MAX_NEW_PER_DAY {
+        return Err(format!("New cards a day must be {MAX_NEW_PER_DAY} or less"));
+    }
+    Ok(value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::check_new_card_cap;
+
+    #[test]
+    fn accepts_whole_numbers_within_limit_and_refuses_others() {
+        assert_eq!(check_new_card_cap("0"), Ok(0));
+        assert_eq!(check_new_card_cap(" 25 "), Ok(25));
+        assert_eq!(check_new_card_cap("1000"), Ok(1000));
+        assert!(check_new_card_cap("1001").unwrap_err().contains("1000"));
+        assert!(check_new_card_cap("-1").is_err());
+        assert!(check_new_card_cap("abc").is_err());
+    }
 }

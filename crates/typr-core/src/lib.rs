@@ -1,24 +1,28 @@
-//! The part of typr that does not draw anything: scheduling, sessions, sides and the library.
+//! The headless backend of `typr`: domain model, spaced-repetition scheduling, study sessions,
+//! card syntax, library rules, SQLite persistence, and import/export.
+//!
+//! `typr-core` depends on no windowing or UI toolkit (`nsh-*`) and reads no ambient OS directories,
+//! system clocks, or local timezones. Front ends supply storage paths, timestamps, and timezone
+//! offsets explicitly:
+//!
+//! - [`model`]: pure value types (`Snapshot`, `Deck`, `CardSummary`, `Settings`, `ViewSpec`).
+//! - [`error`]: [`error::StoreError`] and domain validation errors.
+//! - [`time`]: `Clock` abstraction and study-day rollover math (`04:00` local).
+//! - [`content`]: card syntax (`sides`, `hidden` cloze, `template`, `reference`, `embed`/`plain`).
+//! - [`schedule`]: `Scheduler` trait, `FixedMultiplier`, and FSRS-5 (`schedule::fsrs`).
+//! - [`session`]: interactive study `Session` state machine and `Queue`.
+//! - [`library`]: card/deck edit rules, `Inbox` filters, and `due_counts`.
+//! - [`store`]: synchronous [`store::Db`] and async worker [`store::Handle`] (`Store` trait).
+//! - [`transfer`]: `.typr` export, attachment storage, Mochi archive, CSV, and Markdown I/O.
 
-pub mod clock;
-pub mod command;
-pub mod day;
-pub mod edits;
+pub mod content;
 pub mod error;
-pub mod fsrs;
-pub mod hidden;
-pub mod inbox;
-pub mod keymap;
-pub mod library_view;
-pub mod markdown_ext;
+pub mod library;
 pub mod model;
-pub mod name;
-pub mod reference;
 pub mod schedule;
-pub mod screen;
 pub mod session;
-pub mod shuffle;
-pub mod sides;
 pub mod store;
-pub mod template;
+pub mod time;
 pub mod transfer;
+
+pub(crate) mod shuffle;

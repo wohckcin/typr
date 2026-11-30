@@ -12,6 +12,7 @@ use nsh_core::prelude::*;
 fn native(_registry: &mut Registry) {}
 
 pub mod day_offset;
+pub mod keymap;
 pub mod logging;
 pub mod paths;
 pub mod screens;

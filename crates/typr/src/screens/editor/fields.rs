@@ -82,5 +82,5 @@ pub fn field_table(
 
 /// A card's text as its template renders it, for the editor's preview of a templated card.
 pub fn template_preview(template: &str, fields: &[(String, String)], deck: Option<&str>) -> String {
-    typr_core::template::render_card(template, fields, deck)
+    typr_core::content::template::render_card(template, fields, deck)
 }

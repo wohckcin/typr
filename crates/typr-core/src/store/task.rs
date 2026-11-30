@@ -12,15 +12,11 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 
-use crate::clock::Clock;
-use crate::command::{Command, Event, Outcome, Store};
-use crate::error::StoreError;
-use crate::library_view::ViewMode;
-use crate::model::{
-    Grade, Id, MaskRect, SchedulerKind, SettingKey, SettingValue, Snapshot, ViewSpec,
-};
-
+use super::command::{Command, Event, Outcome, Store};
 use super::db::Db;
+use crate::error::StoreError;
+use crate::model::Snapshot;
+use crate::time::Clock;
 
 /// What the worker calls once its answer is published and readable.
 pub type Waker = Arc<dyn Fn() + Send + Sync>;
@@ -155,333 +151,8 @@ impl Store for Handle {
         std::mem::take(&mut *lock(&self.shared.events))
     }
 
-    fn due_prompts(
-        &self,
-        now_ms: i64,
-        offset_ms: i64,
-        seed: u64,
-        deck: Option<Id>,
-    ) -> Result<u64, StoreError> {
-        self.submit(Command::DuePrompts {
-            now_ms,
-            offset_ms,
-            seed,
-            deck,
-        })
-    }
-
-    fn new_prompts(
-        &self,
-        now_ms: i64,
-        offset_ms: i64,
-        seed: u64,
-        deck: Option<Id>,
-    ) -> Result<u64, StoreError> {
-        self.submit(Command::NewPrompts {
-            now_ms,
-            offset_ms,
-            seed,
-            deck,
-        })
-    }
-
-    fn cards_for_view(&self, spec: &ViewSpec) -> Result<u64, StoreError> {
-        self.submit(Command::CardsForView { spec: spec.clone() })
-    }
-
-    fn create_deck(&self, parent: Option<Id>, name: &str) -> Result<u64, StoreError> {
-        self.submit(Command::CreateDeck {
-            parent,
-            name: name.to_string(),
-        })
-    }
-
-    fn rename_deck(&self, id: Id, name: &str) -> Result<u64, StoreError> {
-        self.submit(Command::RenameDeck {
-            id,
-            name: name.to_string(),
-        })
-    }
-
-    fn archive_deck(&self, id: Id, archived: bool) -> Result<u64, StoreError> {
-        self.submit(Command::ArchiveDeck { id, archived })
-    }
-
-    fn move_deck(&self, id: Id, parent: Option<Id>) -> Result<u64, StoreError> {
-        self.submit(Command::MoveDeck { id, parent })
-    }
-
-    fn delete_deck(&self, id: Id) -> Result<u64, StoreError> {
-        self.submit(Command::DeleteDeck { id })
-    }
-
-    fn create_card(&self, deck: Id, markdown: &str) -> Result<u64, StoreError> {
-        self.submit(Command::CreateCard {
-            deck,
-            markdown: markdown.to_string(),
-        })
-    }
-
-    fn save_card(&self, id: Id, markdown: &str) -> Result<u64, StoreError> {
-        self.submit(Command::SaveCard {
-            id,
-            markdown: markdown.to_string(),
-        })
-    }
-
-    fn move_card(&self, id: Id, deck: Id) -> Result<u64, StoreError> {
-        self.submit(Command::MoveCard { id, deck })
-    }
-
-    fn set_tags(&self, card: Id, tags: &[String]) -> Result<u64, StoreError> {
-        self.submit(Command::SetTags {
-            card,
-            tags: tags.to_vec(),
-        })
-    }
-
-    fn archive_card(&self, id: Id, archived: bool) -> Result<u64, StoreError> {
-        self.submit(Command::ArchiveCard { id, archived })
-    }
-
-    fn trash_card(&self, id: Id) -> Result<u64, StoreError> {
-        self.submit(Command::TrashCard { id })
-    }
-
-    fn restore_card(&self, id: Id) -> Result<u64, StoreError> {
-        self.submit(Command::RestoreCard { id })
-    }
-
-    fn set_draft(&self, card: Id, text: Option<&str>) -> Result<u64, StoreError> {
-        self.submit(Command::SetDraft {
-            card,
-            text: text.map(str::to_string),
-        })
-    }
-
-    fn draft(&self, card: Id) -> Result<u64, StoreError> {
-        self.submit(Command::Draft { card })
-    }
-
-    fn grade(
-        &self,
-        card: Id,
-        key: &str,
-        grade: Grade,
-        duration_ms: Option<i64>,
-    ) -> Result<u64, StoreError> {
-        self.submit(Command::Grade {
-            card,
-            key: key.to_string(),
-            grade,
-            duration_ms,
-        })
-    }
-
-    fn reset_history(&self, card: Id, key: &str) -> Result<u64, StoreError> {
-        self.submit(Command::ResetHistory {
-            card,
-            key: key.to_string(),
-        })
-    }
-
-    fn empty_trash(&self) -> Result<u64, StoreError> {
-        self.submit(Command::EmptyTrash)
-    }
-
-    fn set_setting(&self, key: SettingKey, value: SettingValue) -> Result<u64, StoreError> {
-        self.submit(Command::SetSetting { key, value })
-    }
-
-    fn set_scheduler(&self, kind: SchedulerKind) -> Result<u64, StoreError> {
-        self.submit(Command::SetScheduler { kind })
-    }
-
-    fn set_retention(&self, percent: u32) -> Result<u64, StoreError> {
-        self.submit(Command::SetRetention { percent })
-    }
-
-    fn set_weights(&self, weights: &[f64]) -> Result<u64, StoreError> {
-        self.submit(Command::SetWeights {
-            weights: weights.to_vec(),
-        })
-    }
-
-    fn set_card_reverse(&self, card: Id, reverse: Option<bool>) -> Result<u64, StoreError> {
-        self.submit(Command::SetCardReverse { card, reverse })
-    }
-
-    fn set_deck_reverse(&self, deck: Id, reverse: Option<bool>) -> Result<u64, StoreError> {
-        self.submit(Command::SetDeckReverse { deck, reverse })
-    }
-
-    fn set_deck_view(&self, deck: Id, view: ViewMode) -> Result<u64, StoreError> {
-        self.submit(Command::SetDeckView { deck, view })
-    }
-
-    fn move_card_to(&self, card: Id, position: u32) -> Result<u64, StoreError> {
-        self.submit(Command::MoveCardTo { card, position })
-    }
-
-    fn create_diagram(&self, deck: Id, image: &str, caption: &str) -> Result<u64, StoreError> {
-        self.submit(Command::CreateDiagram {
-            deck,
-            image: image.to_string(),
-            caption: caption.to_string(),
-        })
-    }
-
-    fn set_fields(&self, card: Id, fields: &[(String, String)]) -> Result<u64, StoreError> {
-        self.submit(Command::SetFields {
-            card,
-            fields: fields.to_vec(),
-        })
-    }
-
-    fn set_card_template(
-        &self,
-        card: Id,
-        template: Option<&str>,
-        name: Option<&str>,
-    ) -> Result<u64, StoreError> {
-        self.submit(Command::SetCardTemplate {
-            card,
-            template: template.map(str::to_string),
-            name: name.map(str::to_string),
-        })
-    }
-
-    fn set_deck_template(&self, deck: Id, template: Option<&str>) -> Result<u64, StoreError> {
-        self.submit(Command::SetDeckTemplate {
-            deck,
-            template: template.map(str::to_string),
-        })
-    }
-
-    fn set_diagram(&self, card: Id, image: &str, caption: &str) -> Result<u64, StoreError> {
-        self.submit(Command::SetDiagram {
-            card,
-            image: image.to_string(),
-            caption: caption.to_string(),
-        })
-    }
-
-    fn add_mask(&self, card: Id, group: u32, rect: MaskRect) -> Result<u64, StoreError> {
-        self.submit(Command::AddMask { card, group, rect })
-    }
-
-    fn set_mask_group(&self, card: Id, rect: MaskRect, group: u32) -> Result<u64, StoreError> {
-        self.submit(Command::SetMaskGroup { card, rect, group })
-    }
-
-    fn remove_mask(&self, card: Id, rect: MaskRect) -> Result<u64, StoreError> {
-        self.submit(Command::RemoveMask { card, rect })
-    }
-
-    fn remove_mask_group(&self, card: Id, group: u32) -> Result<u64, StoreError> {
-        self.submit(Command::RemoveMaskGroup { card, group })
-    }
-
-    fn clear_diagram(&self, card: Id) -> Result<u64, StoreError> {
-        self.submit(Command::ClearDiagram { card })
-    }
-
-    fn merge_masks(&self, card: Id, rects: &[MaskRect], group: u32) -> Result<u64, StoreError> {
-        self.submit(Command::MergeMasks {
-            card,
-            rects: rects.to_vec(),
-            group,
-        })
-    }
-
-    fn mask_groups(&self, card: Id) -> Result<u64, StoreError> {
-        self.submit(Command::MaskGroups { card })
-    }
-
-    fn masks(&self, card: Id) -> Result<u64, StoreError> {
-        self.submit(Command::Masks { card })
-    }
-
-    fn create_view(&self, spec: &ViewSpec, name: &str) -> Result<u64, StoreError> {
-        self.submit(Command::CreateView {
-            spec: spec.clone(),
-            name: name.to_string(),
-        })
-    }
-
-    fn rename_view(&self, id: Id, name: &str) -> Result<u64, StoreError> {
-        self.submit(Command::RenameView {
-            id,
-            name: name.to_string(),
-        })
-    }
-
-    fn delete_view(&self, id: Id) -> Result<u64, StoreError> {
-        self.submit(Command::DeleteView { id })
-    }
-
-    fn update_view(&self, id: Id, spec: &ViewSpec) -> Result<u64, StoreError> {
-        self.submit(Command::UpdateView {
-            id,
-            spec: spec.clone(),
-        })
-    }
-
-    fn set_pinned(&self, card: Id, pinned: bool) -> Result<u64, StoreError> {
-        self.submit(Command::SetPinned { card, pinned })
-    }
-
-    fn history(&self, card: Id) -> Result<u64, StoreError> {
-        self.submit(Command::History { card })
-    }
-
-    fn stats(&self, from_ms: i64, to_ms: i64) -> Result<u64, StoreError> {
-        self.submit(Command::Stats { from_ms, to_ms })
-    }
-
-    fn import_archive(
-        &self,
-        archive: &std::path::Path,
-        attachments: &std::path::Path,
-    ) -> Result<u64, StoreError> {
-        self.submit(Command::ImportArchive {
-            archive: archive.to_path_buf(),
-            attachments: attachments.to_path_buf(),
-        })
-    }
-
-    fn export_library(&self, target: &std::path::Path) -> Result<u64, StoreError> {
-        self.submit(Command::ExportLibrary {
-            target: target.to_path_buf(),
-        })
-    }
-
-    fn import_csv(&self, deck: Id, source: &std::path::Path) -> Result<u64, StoreError> {
-        self.submit(Command::ImportCsv {
-            deck,
-            source: source.to_path_buf(),
-        })
-    }
-
-    fn export_csv(&self, deck: Id, target: &std::path::Path) -> Result<u64, StoreError> {
-        self.submit(Command::ExportCsv {
-            deck,
-            target: target.to_path_buf(),
-        })
-    }
-
-    fn import_markdown(&self, deck: Id, source: &std::path::Path) -> Result<u64, StoreError> {
-        self.submit(Command::ImportMarkdown {
-            deck,
-            source: source.to_path_buf(),
-        })
-    }
-
-    fn export_markdown(&self, deck: Id, target: &std::path::Path) -> Result<u64, StoreError> {
-        self.submit(Command::ExportMarkdown {
-            deck,
-            target: target.to_path_buf(),
-        })
+    fn submit(&self, command: Command) -> Result<u64, StoreError> {
+        Handle::submit(self, command)
     }
 }
 
@@ -604,4 +275,71 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 #[cfg(test)]
-mod tests;
+mod tests {
+    use std::sync::{Arc, Mutex};
+    use std::time::{Duration, Instant};
+
+    use super::{Handle, UNPROMPTED, lock};
+    use crate::store::{Command, Db, Store};
+    use crate::time::SystemClock;
+
+    #[test]
+    fn a_poisoned_lock_is_still_usable() {
+        let mutex = Arc::new(Mutex::new(7));
+        let poison = Arc::clone(&mutex);
+        let poisoned = std::thread::spawn(move || {
+            let _guard = poison.lock().expect("first lock");
+            panic!("leave the lock poisoned");
+        })
+        .join();
+
+        assert!(poisoned.is_err(), "the thread really did panic");
+        assert_eq!(
+            *lock(&mutex),
+            7,
+            "the frame keeps reading what the worker left"
+        );
+    }
+
+    #[test]
+    fn a_library_that_cannot_be_read_back_is_reported_not_swallowed() {
+        let dir = tempfile::TempDir::new().expect("temp dir");
+        let path = dir.path().join("typr.sqlite3");
+        let db = Db::open(&path).expect("open");
+        let store = Handle::spawn(db, Box::new(SystemClock), Arc::new(|| {})).expect("spawn");
+
+        // A second connection drops a table the snapshot reads, so the next publish fails.
+        Db::open(&path)
+            .expect("reopen")
+            .drop_card_table_for_test()
+            .expect("break it");
+
+        store
+            .submit(Command::CreateDeck {
+                parent: None,
+                name: "Chemistry".to_string(),
+            })
+            .expect("sent");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut events = Vec::new();
+        while events.len() < 2 && Instant::now() < deadline {
+            events.extend(store.poll());
+            std::thread::sleep(Duration::from_millis(2));
+        }
+
+        let reported = events
+            .iter()
+            .find(|event| event.id == UNPROMPTED)
+            .expect("the read-back failure came back as an event");
+        assert!(
+            reported.result.is_err(),
+            "the failure is an error, not a silent success"
+        );
+        assert!(
+            events
+                .iter()
+                .any(|event| event.id != UNPROMPTED && event.result.is_ok()),
+            "the command itself still succeeded"
+        );
+    }
+}
