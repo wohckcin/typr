@@ -16,11 +16,11 @@ pub use change::{Change, Controllable, Key, Outcome};
 pub use roving_focus::{Move, step};
 pub use tabs::{
     TabsChange, TabsDirection, TabsOrientation, TabsPrimitive, TabsValueChangeReason,
-    first_enabled_value,
+    direction_between, first_enabled_value,
 };
 pub use toggle::{
     ToggleGroupOrientation, ToggleGroupPrimitive, ToggleGroupValueChangeReason,
-    TogglePressedChangeReason, TogglePrimitive, normalize_group_value,
+    TogglePressedChangeReason, TogglePrimitive, next_group_value, normalize_group_value,
 };
 pub use tree::{Modifiers, TreeChange, TreeIntent, TreeOptions, TreePrimitive};
 pub use tree_collection::{

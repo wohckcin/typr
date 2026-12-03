@@ -173,6 +173,40 @@ impl ToggleGroupContext {
     }
 }
 
+/// Deduplicates `value`, limits to one item when `!multiple`, and orders known values by `order`.
+pub fn normalize_group_value(
+    value: &[SharedString],
+    multiple: bool,
+    order: &[SharedString],
+) -> Vec<SharedString> {
+    shared_of(&typr_ui_core::normalize_group_value(
+        &keys_of(value),
+        multiple,
+        &keys_of(order),
+    ))
+}
+
+/// Computes the next pressed values when toggling `key` to `pressed`, or `None` when refused or
+/// unchanged.
+pub fn next_group_value(
+    current: &[SharedString],
+    key: &SharedString,
+    pressed: bool,
+    multiple: bool,
+    deselectable: bool,
+    order: &[SharedString],
+) -> Option<Vec<SharedString>> {
+    typr_ui_core::next_group_value(
+        &keys_of(current),
+        &Key::from(key.as_str()),
+        pressed,
+        multiple,
+        deselectable,
+        &keys_of(order),
+    )
+    .map(|next| shared_of(&next))
+}
+
 fn keys_of(values: &[SharedString]) -> Vec<Key> {
     values.iter().map(|v| Key::from(v.as_str())).collect()
 }
@@ -579,4 +613,67 @@ pub fn ToggleGroup(props: ToggleGroupProps, cx: Scope<ToggleGroupEvent>) -> impl
     };
 
     group.child(props.children)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalize_group_value_deduplicates_orders_and_truncates_single_mode() {
+        let order: Vec<SharedString> = vec!["bold".into(), "italic".into(), "underline".into()];
+        let raw: Vec<SharedString> = vec![
+            "underline".into(),
+            "bold".into(),
+            "underline".into(),
+            "extra".into(),
+        ];
+
+        assert_eq!(
+            normalize_group_value(&raw, true, &order),
+            vec![
+                SharedString::from("bold"),
+                "underline".into(),
+                "extra".into()
+            ]
+        );
+        assert_eq!(
+            normalize_group_value(&raw, false, &order),
+            vec![SharedString::from("underline")]
+        );
+    }
+
+    #[test]
+    fn next_group_value_respects_single_deselectable_and_multiple_modes() {
+        let order: Vec<SharedString> = vec!["a".into(), "b".into(), "c".into()];
+        let a: SharedString = "a".into();
+        let b: SharedString = "b".into();
+        let c: SharedString = "c".into();
+
+        // Single mode switches directly to b.
+        assert_eq!(
+            next_group_value(std::slice::from_ref(&a), &b, true, false, false, &order),
+            Some(vec![b.clone()])
+        );
+        // Single mode with deselectable=false refuses unpressing active toggle.
+        assert_eq!(
+            next_group_value(std::slice::from_ref(&a), &a, false, false, false, &order),
+            None
+        );
+        // Single mode with deselectable=true clears active toggle.
+        assert_eq!(
+            next_group_value(std::slice::from_ref(&a), &a, false, false, true, &order),
+            Some(Vec::new())
+        );
+        // No-op when pressing already pressed toggle.
+        assert_eq!(
+            next_group_value(std::slice::from_ref(&a), &a, true, false, true, &order),
+            None
+        );
+        // Multiple mode keeps document strip order.
+        assert_eq!(
+            next_group_value(std::slice::from_ref(&c), &a, true, true, true, &order),
+            Some(vec![a, c])
+        );
+    }
 }

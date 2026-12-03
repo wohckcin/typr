@@ -118,6 +118,33 @@ pub fn normalize_group_value(value: &[Key], multiple: bool, order: &[Key]) -> Ve
     sorted
 }
 
+/// Computes the next pressed values when toggling `item` to `pressed`, or `None` when refused or
+/// unchanged.
+pub fn next_group_value(
+    current: &[Key],
+    item: &Key,
+    pressed: bool,
+    multiple: bool,
+    deselectable: bool,
+    order: &[Key],
+) -> Option<Vec<Key>> {
+    let others = || current.iter().filter(|existing| *existing != item).cloned();
+    let next = if multiple {
+        let mut raw: Vec<Key> = others().collect();
+        if pressed {
+            raw.push(item.clone());
+        }
+        normalize_group_value(&raw, true, order)
+    } else if pressed {
+        vec![item.clone()]
+    } else if !deselectable && current.contains(item) {
+        return None;
+    } else {
+        others().collect()
+    };
+    (next != current).then_some(next)
+}
+
 /// A group of toggles sharing a list of pressed values, kept in strip order.
 pub struct ToggleGroupPrimitive {
     value: Controllable<Vec<Key>>,
@@ -175,21 +202,14 @@ impl ToggleGroupPrimitive {
         if self.disabled {
             return None;
         }
-        let current = self.value.get();
-        let others = || current.iter().filter(|existing| *existing != item).cloned();
-        let next = if self.multiple {
-            let mut raw: Vec<Key> = others().collect();
-            if pressed {
-                raw.push(item.clone());
-            }
-            normalize_group_value(&raw, true, order)
-        } else if pressed {
-            vec![item.clone()]
-        } else if !self.deselectable && current.contains(item) {
-            return None;
-        } else {
-            others().collect()
-        };
+        let next = next_group_value(
+            self.value.get(),
+            item,
+            pressed,
+            self.multiple,
+            self.deselectable,
+            order,
+        )?;
         self.value.request(next, reason)
     }
 

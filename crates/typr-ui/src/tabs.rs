@@ -202,6 +202,26 @@ impl TabsContext {
     }
 }
 
+/// Computes the direction of travel from `previous` to `next` in strip `order`.
+pub fn direction_between(
+    order: &[SharedString],
+    previous: Option<&SharedString>,
+    next: Option<&SharedString>,
+) -> TabsDirection {
+    let (previous, next) = (previous.map(key_of), next.map(key_of));
+    typr_ui_core::direction_between(
+        &order.iter().map(key_of).collect::<Vec<_>>(),
+        previous.as_ref(),
+        next.as_ref(),
+    )
+}
+
+/// Returns the first tab value whose `disabled` flag is `false`.
+pub fn first_enabled_value(tabs: &[(SharedString, bool)]) -> Option<SharedString> {
+    let keyed: Vec<(Key, bool)> = tabs.iter().map(|(v, d)| (key_of(v), *d)).collect();
+    typr_ui_core::first_enabled_value(&keyed).map(|k| shared(&k))
+}
+
 /// Props for [`Tabs`].
 #[derive(Clone, PartialEq, Props)]
 #[non_exhaustive]
@@ -498,4 +518,56 @@ pub fn TabsPanel(props: TabsPanelProps) -> impl IntoElement {
             move || selected.get() || props.keep_mounted.get(),
             move || props.children,
         ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn direction_between_tracks_forward_backward_and_missing() {
+        let order: Vec<SharedString> = vec!["a".into(), "b".into(), "c".into()];
+        let a: SharedString = "a".into();
+        let b: SharedString = "b".into();
+        let c: SharedString = "c".into();
+        let z: SharedString = "z".into();
+
+        assert_eq!(
+            direction_between(&order, Some(&a), Some(&c)),
+            TabsDirection::Forward
+        );
+        assert_eq!(
+            direction_between(&order, Some(&c), Some(&b)),
+            TabsDirection::Backward
+        );
+        assert_eq!(
+            direction_between(&order, Some(&b), Some(&b)),
+            TabsDirection::None
+        );
+        assert_eq!(
+            direction_between(&order, None, Some(&a)),
+            TabsDirection::None
+        );
+        assert_eq!(
+            direction_between(&order, Some(&a), None),
+            TabsDirection::None
+        );
+        assert_eq!(
+            direction_between(&order, Some(&a), Some(&z)),
+            TabsDirection::None
+        );
+    }
+
+    #[test]
+    fn first_enabled_value_skips_disabled_tabs() {
+        let tabs = vec![
+            ("first".into(), true),
+            ("second".into(), false),
+            ("third".into(), false),
+        ];
+        assert_eq!(first_enabled_value(&tabs), Some("second".into()));
+
+        let all_disabled = vec![("one".into(), true), ("two".into(), true)];
+        assert_eq!(first_enabled_value(&all_disabled), None);
+    }
 }

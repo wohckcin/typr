@@ -46,6 +46,23 @@ pub struct TabsChange {
     pub direction: TabsDirection,
 }
 
+/// Computes the direction of travel from `previous` to `next` in strip `order`.
+pub fn direction_between(
+    order: &[Key],
+    previous: Option<&Key>,
+    next: Option<&Key>,
+) -> TabsDirection {
+    let (Some(prev), Some(next)) = (previous, next) else {
+        return TabsDirection::None;
+    };
+    let index = |key: &Key| order.iter().position(|k| k == key);
+    match (index(prev), index(next)) {
+        (Some(a), Some(b)) if b > a => TabsDirection::Forward,
+        (Some(a), Some(b)) if b < a => TabsDirection::Backward,
+        _ => TabsDirection::None,
+    }
+}
+
 /// Returns the first tab whose `disabled` flag is `false`.
 pub fn first_enabled_value(tabs: &[(Key, bool)]) -> Option<Key> {
     tabs.iter()
@@ -97,15 +114,8 @@ impl TabsPrimitive {
 
     /// The direction of travel from `from` to `to` in strip order.
     pub fn direction(&self, from: Option<&Key>, to: Option<&Key>) -> TabsDirection {
-        let (Some(from), Some(to)) = (from, to) else {
-            return TabsDirection::None;
-        };
-        let index = |key: &Key| self.tabs.iter().position(|(k, _)| k == key);
-        match (index(from), index(to)) {
-            (Some(a), Some(b)) if b > a => TabsDirection::Forward,
-            (Some(a), Some(b)) if b < a => TabsDirection::Backward,
-            _ => TabsDirection::None,
-        }
+        let order: Vec<Key> = self.tabs.iter().map(|(k, _)| k.clone()).collect();
+        direction_between(&order, from, to)
     }
 
     /// Selects `next` (or clears with `None`); a disabled tab or the current selection reports
