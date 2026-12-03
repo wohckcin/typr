@@ -9,6 +9,8 @@ default-run = "typr_nsh"
 typr-core = { path = "../typr-core" }
 nsh-core.workspace = true
 nsh-base.workspace = true
+nsh-icon.workspace = true
+nsh-icon-lucide.workspace = true
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 tracing-appender = "0.2"

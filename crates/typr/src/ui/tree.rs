@@ -7,10 +7,7 @@ use nsh_base::{SelectValue, TreeEntry};
 use nsh_core::element::{JsObject, Prop};
 use nsh_core::prelude::*;
 
-use super::{
-    icon::{Icon, icon},
-    tokens,
-};
+use super::tokens;
 
 /// A tree's props.
 #[derive(Clone, PartialEq, Props)]
@@ -32,7 +29,7 @@ pub struct TreeProps {
     pub icon_ids: Prop<Vec<SharedString>>,
     /// The glyph of each id in `icon_ids`.
     #[prop(default)]
-    pub glyphs: Prop<Vec<Icon>>,
+    pub glyphs: Prop<Vec<SharedString>>,
 }
 
 /// The row a user chose in a tree.
@@ -82,7 +79,7 @@ pub fn Tree(props: TreeProps, cx: Scope<TreeEvent>) -> impl IntoElement {
                 .get_untracked()
                 .iter()
                 .position(|id| *id == entry.id)
-                .and_then(|at| props.glyphs.get_untracked().get(at).copied());
+                .and_then(|at| props.glyphs.get_untracked().get(at).cloned());
             // A disabled row reads dimmed in words as well as colour: the label carries "(soon)".
             let tone = if entry.disabled {
                 tokens::muted_foreground
@@ -100,8 +97,8 @@ pub fn Tree(props: TreeProps, cx: Scope<TreeEvent>) -> impl IntoElement {
                 .py_1()
                 .rounded(tokens::radius)
                 .bg(move || tokens::row_fill(in_force()));
-            if let Some(glyph) = glyph {
-                row = row.child(view().text_color(tone).child(icon(glyph)));
+            if let Some(glyph) = glyph.filter(|g| !g.is_empty()) {
+                row = row.child(view().text_color(tone).child(nsh_icon::icon(glyph)));
             }
             row.child(text(entry.label.clone()).text_sm().text_color(tone))
         })

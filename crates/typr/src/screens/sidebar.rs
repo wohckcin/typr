@@ -11,7 +11,10 @@ use nsh_core::prelude::*;
 use typr_core::library::{Inbox, Selection, deck_name, inbox_cards};
 use typr_core::model::{Id, Snapshot};
 
-use crate::ui::{choice::list_row, icon::Icon, input::name_field, size, status::badge, tokens};
+use nsh_icon::Icon;
+use nsh_icon_lucide::Lucide;
+
+use crate::ui::{choice::list_row, input::name_field, size, status::badge, tokens};
 
 /// The prefix of the key reported when a new deck's name is entered: `new-deck:<name>`.
 pub const NEW_DECK_PREFIX: &str = "new-deck:";
@@ -202,12 +205,15 @@ impl Sidebar {
     }
 
     /// The ids of `group`'s rows that lead with a glyph, and the glyphs, in step.
-    pub fn glyphs(&self, group: Group) -> (Vec<SharedString>, Vec<Icon>) {
+    pub fn glyphs(&self, group: Group) -> (Vec<SharedString>, Vec<SharedString>) {
         self.items.with(|items| {
             items
                 .iter()
                 .filter(|item| item.group == group)
-                .filter_map(|item| item.icon.map(|glyph| (item.key.clone(), glyph)))
+                .filter_map(|item| {
+                    item.icon
+                        .map(|glyph| (item.key.clone(), SharedString::from(glyph)))
+                })
                 .unzip()
         })
     }
@@ -396,7 +402,7 @@ fn new_deck_row(state: Sidebar, pick: impl Fn(&SharedString) + Clone + 'static) 
     } else {
         list_row()
             .title("New Deck")
-            .icon(Icon::Plus)
+            .icon(Lucide::Plus)
             .selected(|| false)
             .outlined(false)
             .trailing(|| None::<SharedString>)
@@ -450,7 +456,7 @@ fn row_view(
         view().flex_1().child(
             list_row()
                 .title(item.label.clone())
-                .icon(item.icon)
+                .icon(item.icon.map(SharedString::from).unwrap_or_default())
                 .outlined(false)
                 .trailing(|| None::<SharedString>)
                 .disabled(item.disabled)
@@ -489,16 +495,16 @@ pub fn items_from(snapshot: &Snapshot, due: &HashMap<Id, u32>, now_ms: i64) -> V
         item
     };
     let mut items = vec![
-        inbox_row("inbox", "Inbox", Icon::Inbox, Inbox::All),
-        inbox_row("inbox:due", "Due today", Icon::CircleCheck, Inbox::Due),
-        inbox_row("inbox:new", "New cards", Icon::CircleDashed, Inbox::New),
+        inbox_row("inbox", "Inbox", Lucide::Inbox, Inbox::All),
+        inbox_row("inbox:due", "Due today", Lucide::CircleCheck, Inbox::Due),
+        inbox_row("inbox:new", "New cards", Lucide::CircleDashed, Inbox::New),
     ];
     for deck in &live {
         let mut item = Item::new(format!("deck:{}", deck.id), deck.name.clone(), Group::Decks)
             .with_icon(if deck.name == "Notes" {
-                Icon::Archive
+                Lucide::Archive
             } else {
-                Icon::Book
+                Lucide::Book
             });
         item.parent = deck
             .parent
@@ -508,8 +514,8 @@ pub fn items_from(snapshot: &Snapshot, due: &HashMap<Id, u32>, now_ms: i64) -> V
         item.has_children = parents.contains(&deck.id);
         items.push(item);
     }
-    items.push(Item::new("settings", "Settings", Group::Utilities).with_icon(Icon::Gear));
-    items.push(Item::new("trash", "Trash", Group::Utilities).with_icon(Icon::Trash));
+    items.push(Item::new("settings", "Settings", Group::Utilities).with_icon(Lucide::Settings));
+    items.push(Item::new("trash", "Trash", Group::Utilities).with_icon(Lucide::Trash));
     items
 }
 

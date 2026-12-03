@@ -6,10 +6,7 @@ use nsh_base::{SelectItem, select, tab, tabs};
 use nsh_core::element::{JsObject, Prop};
 use nsh_core::prelude::*;
 
-use super::{
-    icon::{Icon, icon},
-    motion, tokens,
-};
+use super::{motion, tokens};
 
 /// A tab row's props.
 #[derive(Clone, PartialEq, Props)]
@@ -124,7 +121,7 @@ pub struct ListRowProps {
     pub selected: Prop<bool>,
     /// The glyph before the words; it decorates the title and is not announced.
     #[prop(default)]
-    pub icon: Prop<Option<Icon>>,
+    pub icon: Prop<SharedString>,
     /// Words at the trailing edge, such as a chord.
     #[prop(default)]
     pub trailing: Prop<Option<SharedString>>,
@@ -182,9 +179,16 @@ pub fn ListRow(props: ListRowProps, cx: Scope<ListRowEvent>) -> impl IntoElement
         .hover(|style| style.bg(move || tokens::hover().opacity(0.6)))
         .active(|style| style.bg(move || tokens::hover().opacity(0.9)))
         .focus_visible(tokens::focus_ring)
-        .child(dynamic(move || match props.icon.get() {
-            Some(glyph) => view().text_color(tone).child(icon(glyph)).into_element(),
-            None => view().into_element(),
+        .child(dynamic(move || {
+            let glyph = props.icon.get();
+            if glyph.is_empty() {
+                view().into_element()
+            } else {
+                view()
+                    .text_color(tone)
+                    .child(nsh_icon::icon(glyph))
+                    .into_element()
+            }
         }))
         .child(text(props.title).text_sm().text_color(tone))
         .child(view().flex_1())

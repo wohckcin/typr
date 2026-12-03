@@ -2,8 +2,9 @@
 # rust-toolchain.toml: that file serves a plain `cargo` on a machine without mise, and this one is
 # what CI installs.
 [tools]
-rust = { version = "1.100.0", components = "rustfmt,clippy,rust-analyzer" }
-"github:longbridge/nsh" = "0.7.1"
+rust = { version = "1.100.1", components = "rustfmt,clippy,rust-analyzer" }
+"github:longbridge/nsh" = "0.8.0"
+"github:huacnlee/cargo" = "latest"
 
 [env]
 CLAUDE_CODE_EXPERIMENTAL_CODE_MODE = "1"
