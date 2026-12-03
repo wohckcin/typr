@@ -178,13 +178,13 @@ impl Sidebar {
     }
 
     /// The rows of `group` as a tree, each nested under its parent. A count rides in its label,
-    /// because the base element gives a row no trailing slot, and a disabled row says so in words.
-    pub fn tree_items(&self, group: Group) -> Vec<crate::ui::tree::TreeItem> {
+    /// because a row has no separate trailing slot, and a disabled row says so in words.
+    pub fn tree_items(&self, group: Group) -> Vec<crate::ui::tree::TreeItemData> {
         fn nest(
             items: &[Item],
             group: Group,
             parent: Option<&SharedString>,
-            into: &mut Vec<crate::ui::tree::TreeItem>,
+            into: &mut Vec<crate::ui::tree::TreeItemData>,
         ) {
             for item in items {
                 if item.group != group || item.parent.as_ref() != parent {
@@ -195,8 +195,11 @@ impl Sidebar {
                 } else {
                     crate::ui::tree::label_with_due(&item.label, item.due)
                 };
-                let mut node =
-                    crate::ui::tree::TreeItem::new(item.key.clone(), words).disabled(item.disabled);
+                let mut node = crate::ui::tree::TreeItemData::new(item.key.clone(), words)
+                    .disabled(item.disabled);
+                if let Some(glyph) = item.icon {
+                    node = node.icon(glyph);
+                }
                 let mut children = Vec::new();
                 nest(items, group, Some(&item.key), &mut children);
                 if !children.is_empty() {
@@ -208,20 +211,6 @@ impl Sidebar {
         let mut top = Vec::new();
         self.items.with(|items| nest(items, group, None, &mut top));
         top
-    }
-
-    /// The ids of `group`'s rows that lead with a glyph, and the glyphs, in step.
-    pub fn glyphs(&self, group: Group) -> (Vec<SharedString>, Vec<SharedString>) {
-        self.items.with(|items| {
-            items
-                .iter()
-                .filter(|item| item.group == group)
-                .filter_map(|item| {
-                    item.icon
-                        .map(|glyph| (item.key.clone(), SharedString::from(glyph)))
-                })
-                .unzip()
-        })
     }
 
     fn folders(&self, group: Group) -> Vec<SharedString> {
@@ -329,20 +318,23 @@ fn group_tree(
     let chosen = state;
     crate::ui::tree::tree()
         .items(move || state.tree_items(group))
-        .expanded(move || state.expanded(group))
-        .selected(move || state.selected_key())
-        .icon_ids(move || state.glyphs(group).0)
-        .glyphs(move || state.glyphs(group).1)
-        .accessibility_label(if group == Group::Decks {
+        .expanded(move || Some(state.expanded(group)))
+        .value(move || state.selected_key())
+        .activation(crate::ui::tree::TreeActivation::Automatic)
+        .accessibility_label(Some(SharedString::from(if group == Group::Decks {
             "Decks"
         } else {
             "Navigation"
+        })))
+        .on_value_change(move |ev: &crate::ui::tree::TreeValueChange| {
+            if let Some(id) = ev.value.as_ref() {
+                chosen.select(id);
+                pick(id);
+            }
         })
-        .on_select(move |ev: &crate::ui::tree::TreeSelect| {
-            chosen.select(&ev.id);
-            pick(&ev.id);
+        .on_expanded_change(move |ev: &crate::ui::tree::TreeExpandedChange| {
+            state.set_expanded(group, &ev.expanded);
         })
-        .on_expand(move |ev: &crate::ui::tree::TreeExpand| state.set_expanded(group, &ev.expanded))
 }
 
 /// Every group with its rows.
