@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/typr-core", "crates/typr-ui", "crates/typr"]
+members = ["crates/typr-core", "crates/typr-ui-core", "crates/typr-ui", "crates/typr"]
 
 # Native Shell, at the version the `nsh` CLI on this machine reports (0.8.0). One entry per crate, so
 # a bump is one edit and no member can resolve a different NSH.

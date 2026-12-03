@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+typr-ui-core = { path = "../typr-ui-core", features = ["nsh"] }
 nsh-core.workspace = true
 nsh-base.workspace = true
 nsh-icon.workspace = true

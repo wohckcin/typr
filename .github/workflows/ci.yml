@@ -76,18 +76,20 @@ jobs:
       - name: Check the backend stays toolkit free
         run: |
           set -euo pipefail
-          graph=$(cargo tree -p typr-core --edges normal)
-          if echo "$graph" | grep -Eq '(^|[^a-z-])(nsh-core|nsh-base|nsh-engine|nsh-testing|nsh-platform)( |$)'; then
-            echo "typr-core depends on Native Shell:" >&2
-            echo "$graph" | grep -E 'nsh-' >&2
-            exit 1
-          fi
-          # The backend reports failures through events; writing them down belongs to the app.
-          if echo "$graph" | grep -Eq '(^|[^a-z-])(log|env_logger|tracing)( |$)'; then
-            echo "typr-core depends on a logging crate:" >&2
-            echo "$graph" | grep -E '(^|[^a-z-])(log|env_logger|tracing)( |$)' >&2
-            exit 1
-          fi
+          for crate in typr-core typr-ui-core; do
+            graph=$(cargo tree -p "$crate" --edges normal)
+            if echo "$graph" | grep -Eq '(^|[^a-z-])(nsh-core|nsh-base|nsh-engine|nsh-testing|nsh-platform)( |$)'; then
+              echo "$crate depends on Native Shell:" >&2
+              echo "$graph" | grep -E 'nsh-' >&2
+              exit 1
+            fi
+            # The backend reports failures through events; writing them down belongs to the app.
+            if echo "$graph" | grep -Eq '(^|[^a-z-])(log|env_logger|tracing)( |$)'; then
+              echo "$crate depends on a logging crate:" >&2
+              echo "$graph" | grep -E '(^|[^a-z-])(log|env_logger|tracing)( |$)' >&2
+              exit 1
+            fi
+          done
 
       # `tests/tokens.rs` runs `scripts/check-tokens.sh` over the screens and fails on a literal or a
       # base control, so the suite below is what guards the visual language; no separate step.
