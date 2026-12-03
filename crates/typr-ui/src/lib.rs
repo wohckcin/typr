@@ -5,7 +5,6 @@
 //! are named in [`tokens`] and [`motion`]; a screen that writes a value of its own is the defect
 //! `tests/tokens.rs` looks for.
 
-mod adapter;
 pub mod button;
 pub mod checkbox;
 pub mod command;

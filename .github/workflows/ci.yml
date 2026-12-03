@@ -76,7 +76,7 @@ jobs:
       - name: Check the backend stays toolkit free
         run: |
           set -euo pipefail
-          for crate in typr-core typr-ui-core; do
+          for crate in typr-core; do
             graph=$(cargo tree -p "$crate" --edges normal)
             if echo "$graph" | grep -Eq '(^|[^a-z-])(nsh-core|nsh-base|nsh-engine|nsh-testing|nsh-platform)( |$)'; then
               echo "$crate depends on Native Shell:" >&2
