@@ -326,9 +326,8 @@ fn group_tree(
     let chosen = state;
     crate::ui::tree::tree()
         .items(move || state.tree_items(group))
-        .expanded(move || Some(state.expanded(group)))
+        .expanded(move || state.expanded(group))
         .value(move || state.selected_key())
-        .activation(crate::ui::tree::TreeActivation::Automatic)
         .accessibility_label(Some(SharedString::from(if group == Group::Decks {
             "Decks"
         } else {
