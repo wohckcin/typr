@@ -3,19 +3,21 @@
 //! `TreeItemCheckbox`, and `createTreeController` (`TreeApi`).
 
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
 
 use nsh_core::element::{
     JsHost, JsIn, JsKind, JsObject, JsOwned, Prop, PropError, Renderer, TsTypes, layout_rtl,
 };
-use nsh_core::keymap::{Modifiers, When};
+use nsh_core::keymap::Modifiers;
 use nsh_core::prelude::*;
-use nsh_core::time::{Instant, now};
-use nsh_core::{AccessibilityCurrent, AccessibilityState};
+use nsh_core::time::now;
 use nsh_icon_lucide::Lucide;
 
+use typr_ui_core::selection::{dedup_preserve, normalize};
+use typr_ui_core::tree::Modifiers as PressModifiers;
+use typr_ui_core::{Attrs, Outcome, Role, TreeChange, TreeOptions, TreePrimitive};
 pub use typr_ui_core::{Key, TreeNode};
 pub use typr_ui_core::{
     TreeActivation, TreeCheckStrategy, TreeCheckedChangeReason, TreeCheckedState, TreeCollection,
@@ -24,6 +26,7 @@ pub use typr_ui_core::{
     tree_data_nodes, tree_from_paths, visible_tree_rows,
 };
 
+use super::adapter::{apply_attrs, bind_keys};
 use super::{motion, tokens};
 
 /// Default announcement read by screen readers once an item stays pending past
@@ -33,7 +36,6 @@ pub const DEFAULT_PENDING_ANNOUNCEMENT: &str = "Loading";
 /// How long an item must stay pending before screen readers announce [`TreeProps::pending_announcement`].
 pub const PENDING_ANNOUNCE_DELAY: Duration = Duration::from_secs(1);
 
-const TYPEAHEAD_RESET: Duration = Duration::from_millis(1000);
 const IN_VIEW: Percentage = Percentage(0.995);
 
 impl From<&TreeItemData> for TreeNode {
@@ -68,49 +70,68 @@ fn keys_of(values: &[SharedString]) -> Vec<Key> {
     values.iter().map(|v| Key::from(v.as_str())).collect()
 }
 
-fn shared_of(keys: Vec<Key>) -> Vec<SharedString> {
+fn shared_of(keys: &[Key]) -> Vec<SharedString> {
     keys.iter().map(|k| shared(k)).collect()
 }
 
-/// The core collection with its keys as [`SharedString`], the toolkit's own key type.
-#[derive(Clone, PartialEq)]
-struct SharedCollection(TreeCollection);
-
-impl SharedCollection {
-    fn has(&self, key: &str) -> bool {
-        self.0.has(key)
+fn press_modifiers(m: Modifiers) -> PressModifiers {
+    PressModifiers {
+        shift: m.shift,
+        ctrl: m.ctrl,
+        cmd: m.cmd,
+        alt: m.alt,
     }
+}
 
-    fn parent(&self, key: &str) -> Option<SharedString> {
-        self.0.parent(key).map(|p| shared(p))
+/// Nests composed items under their registered parents the way [`create_tree_collection`] links
+/// them: in registration order, the first of a repeated value winning, and an item whose parent is
+/// not registered at the top.
+fn registry_nodes(entries: &[RegisteredItem]) -> Vec<TreeNode> {
+    fn nest(
+        collection: &TreeCollection,
+        by_key: &HashMap<&str, &RegisteredItem>,
+        keys: &[Key],
+    ) -> Vec<TreeNode> {
+        keys.iter()
+            .map(|key| {
+                let entry = by_key.get(&**key);
+                TreeNode {
+                    key: key.clone(),
+                    label: entry
+                        .and_then(|e| e.label.try_get())
+                        .map_or_else(|| key.clone(), |l| Rc::from(l.as_str())),
+                    branch: entry.and_then(|e| e.branch.try_get()).unwrap_or(false),
+                    disabled: entry.and_then(|e| e.disabled.try_get()).unwrap_or(false),
+                    children: nest(collection, by_key, collection.children(Some(key))),
+                }
+            })
+            .collect()
     }
-
-    fn children(&self, key: Option<&str>) -> Vec<SharedString> {
-        shared_of(self.0.children(key).to_vec())
+    let mut by_key: HashMap<&str, &RegisteredItem> = HashMap::new();
+    for entry in entries {
+        by_key.entry(entry.value.as_str()).or_insert(entry);
     }
+    let collection = create_tree_collection(entries.iter().map(|entry| {
+        TreeCollectionNode::new(
+            Key::from(entry.value.as_str()),
+            entry.parent.as_ref().map(|p| Key::from(p.as_str())),
+            entry.branch.try_get().unwrap_or(false),
+        )
+    }));
+    nest(&collection, &by_key, collection.children(None))
+}
 
-    fn level(&self, key: &str) -> usize {
-        self.0.level(key)
-    }
-
-    fn is_branch(&self, key: &str) -> bool {
-        self.0.is_branch(key)
-    }
-
-    fn ancestors(&self, key: &str) -> Vec<SharedString> {
-        shared_of(self.0.ancestors(key))
-    }
-
-    fn descendants(&self, key: &str) -> Vec<SharedString> {
-        shared_of(self.0.descendants(key))
-    }
-
-    fn keys(&self) -> Vec<SharedString> {
-        shared_of(self.0.keys())
-    }
-
-    fn visible(&self, expanded: &[SharedString]) -> Vec<SharedString> {
-        shared_of(self.0.visible(&keys_of(expanded)))
+/// A row's role and state, from what it shows.
+fn row_attrs(s: &TreeItemState, checkable: bool) -> Attrs {
+    Attrs {
+        role: Some(Role::TreeItem),
+        selected: Some(s.selected),
+        expanded: s.branch.then_some(s.expanded),
+        checked: checkable.then_some(s.checked),
+        disabled: s.disabled,
+        current: s.current,
+        busy: s.loading || s.pending,
+        ..Attrs::default()
     }
 }
 
@@ -395,13 +416,13 @@ type FocusTargetFn = Rc<dyn Fn(Option<&str>)>;
 /// Imperative controller handle for [`Tree`], matching `createTreeController()` in `ui-sdk`.
 pub struct TreeApi {
     get_expanded: Rc<dyn Fn() -> Vec<String>>,
-    set_expanded: Rc<dyn Fn(Vec<SharedString>, TreeExpandedChangeReason) -> bool>,
+    set_expanded: Rc<dyn Fn(Vec<Key>, TreeExpandedChangeReason) -> bool>,
     set_open: SetOpenFn,
     expand_all: Rc<dyn Fn() -> bool>,
-    get_value: Rc<dyn Fn() -> Vec<SharedString>>,
-    set_values: Rc<dyn Fn(Vec<SharedString>, TreeValueChangeReason) -> bool>,
-    get_checked: Rc<dyn Fn() -> Vec<SharedString>>,
-    set_checked: Rc<dyn Fn(Vec<SharedString>, TreeCheckedChangeReason) -> bool>,
+    get_value: Rc<dyn Fn() -> Vec<String>>,
+    set_values: Rc<dyn Fn(Vec<Key>, TreeValueChangeReason) -> bool>,
+    get_checked: Rc<dyn Fn() -> Vec<String>>,
+    set_checked: Rc<dyn Fn(Vec<Key>, TreeCheckedChangeReason) -> bool>,
     checked_state: Rc<dyn Fn(&str) -> TreeCheckedState>,
     reveal: Rc<dyn Fn(&str)>,
     focus: FocusTargetFn,
@@ -416,7 +437,7 @@ impl TreeApi {
 
     /// Replaces the expanded branch set using [`TreeExpandedChangeReason::Imperative`].
     pub fn set_expanded(&self, expanded: Vec<String>) -> bool {
-        let next = expanded.into_iter().map(SharedString::from).collect();
+        let next = expanded.into_iter().map(Key::from).collect();
         (self.set_expanded)(next, TreeExpandedChangeReason::Imperative)
     }
 
@@ -453,40 +474,34 @@ impl TreeApi {
 
     /// Returns the primary selected value, or `None` if nothing is selected.
     pub fn value(&self) -> Option<String> {
-        (self.get_value)().into_iter().next().map(|v| v.to_string())
+        (self.get_value)().into_iter().next()
     }
 
     /// Returns all selected values.
     pub fn values(&self) -> Vec<String> {
         (self.get_value)()
-            .into_iter()
-            .map(|v| v.to_string())
-            .collect()
     }
 
     /// Sets single selection (or clears with `None`) using [`TreeValueChangeReason::Imperative`].
     pub fn set_value(&self, value: Option<String>) -> bool {
-        let next = value.into_iter().map(SharedString::from).collect();
+        let next = value.into_iter().map(Key::from).collect();
         (self.set_values)(next, TreeValueChangeReason::Imperative)
     }
 
     /// Sets selected values using [`TreeValueChangeReason::Imperative`].
     pub fn set_values(&self, values: Vec<String>) -> bool {
-        let next = values.into_iter().map(SharedString::from).collect();
+        let next = values.into_iter().map(Key::from).collect();
         (self.set_values)(next, TreeValueChangeReason::Imperative)
     }
 
     /// Returns checked item keys according to `check_strategy`.
     pub fn checked(&self) -> Vec<String> {
         (self.get_checked)()
-            .into_iter()
-            .map(|v| v.to_string())
-            .collect()
     }
 
     /// Sets checked item keys using [`TreeCheckedChangeReason::Imperative`].
     pub fn set_checked(&self, checked: Vec<String>) -> bool {
-        let next = checked.into_iter().map(SharedString::from).collect();
+        let next = checked.into_iter().map(Key::from).collect();
         (self.set_checked)(next, TreeCheckedChangeReason::Imperative)
     }
 
@@ -519,10 +534,10 @@ struct RegisteredItem {
 
 #[derive(Clone)]
 struct TreeContext {
-    collection: Memo<SharedCollection>,
-    active_expanded: Memo<Vec<SharedString>>,
-    active_value: Memo<Vec<SharedString>>,
-    checked_states: Memo<HashMap<SharedString, TreeCheckedState>>,
+    collection: Memo<TreeCollection>,
+    active_expanded: Memo<Vec<Key>>,
+    active_value: Memo<Vec<Key>>,
+    checked_states: Memo<HashMap<Key, TreeCheckedState>>,
     mode: Prop<TreeMode>,
     checkable: Prop<bool>,
     keep_mounted: Prop<bool>,
@@ -532,7 +547,7 @@ struct TreeContext {
     pending: Prop<Vec<SharedString>>,
     tree_disabled: Prop<bool>,
     focused: Signal<bool>,
-    cursor: Signal<Option<SharedString>>,
+    cursor: Signal<Option<Key>>,
     registry: Rc<RefCell<Vec<RegisteredItem>>>,
     next_id: Rc<Cell<u64>>,
     version: Signal<u64>,
@@ -597,12 +612,12 @@ impl TreeContext {
             .map(TreeItemData::is_branch)
             .unwrap_or_else(|| tree.is_branch(value));
         let disabled = self.tree_disabled.get() || composed_disabled;
-        let expanded = branch && active_expanded.iter().any(|v| v.as_str() == value);
+        let expanded = branch && active_expanded.iter().any(|v| &**v == value);
         let selected =
-            self.mode.get() != TreeMode::None && active_value.iter().any(|v| v.as_str() == value);
+            self.mode.get() != TreeMode::None && active_value.iter().any(|v| &**v == value);
         let checked = if self.checkable.get() {
             checked_map
-                .get(&key)
+                .get(value)
                 .copied()
                 .unwrap_or(TreeCheckedState::Unchecked)
         } else {
@@ -654,88 +669,6 @@ struct TreeItemContext {
     label: Memo<SharedString>,
     state: Memo<TreeItemState>,
     has_group: Signal<bool>,
-}
-
-#[derive(Default)]
-struct TypeaheadState {
-    last_at: Option<Instant>,
-    buffer: String,
-}
-
-impl TypeaheadState {
-    fn is_active(&self, now_instant: Instant) -> bool {
-        self.last_at.is_some_and(|at| {
-            now_instant.saturating_duration_since(at) < TYPEAHEAD_RESET && !self.buffer.is_empty()
-        })
-    }
-
-    fn push(&mut self, ch: char, now_instant: Instant) -> &str {
-        if self
-            .last_at
-            .is_none_or(|at| now_instant.saturating_duration_since(at) >= TYPEAHEAD_RESET)
-        {
-            self.buffer.clear();
-        }
-        self.last_at = Some(now_instant);
-        self.buffer.push(ch);
-        &self.buffer
-    }
-}
-
-fn dedup_preserve(values: Vec<SharedString>) -> Vec<SharedString> {
-    let mut out = Vec::with_capacity(values.len());
-    for value in values {
-        if !out.contains(&value) {
-            out.push(value);
-        }
-    }
-    out
-}
-
-fn normalize_selection(values: Vec<SharedString>, mode: TreeMode) -> Vec<SharedString> {
-    match mode {
-        TreeMode::None => Vec::new(),
-        TreeMode::Single => values.into_iter().take(1).collect(),
-        TreeMode::Multiple => dedup_preserve(values),
-    }
-}
-
-fn starts_folded(label: &str, prefix: &str) -> bool {
-    let mut label_chars = label.chars().flat_map(char::to_lowercase);
-    prefix
-        .chars()
-        .flat_map(char::to_lowercase)
-        .all(|c| label_chars.next() == Some(c))
-}
-
-fn find_typeahead(
-    candidates: &[(SharedString, SharedString, bool)],
-    from: Option<&str>,
-    typed: &str,
-) -> Option<SharedString> {
-    let mut chars = typed.chars();
-    let first = chars.next()?;
-    let repeated = chars.all(|c| c == first);
-    let prefix_buf: String;
-    let prefix = if repeated {
-        prefix_buf = first.to_string();
-        prefix_buf.as_str()
-    } else {
-        typed
-    };
-    let count = candidates.len();
-    if count == 0 {
-        return None;
-    }
-    let start = match from.and_then(|f| candidates.iter().position(|(k, _, _)| k.as_str() == f)) {
-        Some(idx) if repeated => idx + 1,
-        Some(idx) => idx,
-        None => 0,
-    };
-    (0..count)
-        .map(|offset| &candidates[(start + offset) % count])
-        .find(|(_, label, disabled)| !disabled && starts_folded(label.as_str(), prefix))
-        .map(|(k, _, _)| k.clone())
 }
 
 fn announce_pending(pending: Prop<Vec<SharedString>>, announcement: Prop<SharedString>) {
@@ -839,53 +772,41 @@ fn row_shell<R: IntoElement>(
     let label_text = move || state.get().label;
     let level = move || state.get().level;
 
-    view()
-        .test_id(&format!("tree-row:{initial_value}"))
-        .role(AccessibilityRole::TreeItem)
-        .focusable(false)
-        .label(label_text)
-        .accessibility_level(level)
-        .accessibility_state(move || {
+    apply_attrs(
+        view().test_id(&format!("tree-row:{initial_value}")),
+        move || row_attrs(&state.get(), checkable.get()),
+    )
+    .label(label_text)
+    .accessibility_level(level)
+    .project_focused(move || state.get().focused)
+    .flex_row()
+    .items_center()
+    .gap_2()
+    .w_full()
+    .pl(indent)
+    .pr_2()
+    .py_1()
+    .rounded(tokens::radius)
+    .bg(move || tokens::row_fill(state.get().selected))
+    .transition_colors()
+    .duration(motion::INSTANT)
+    .hover(move |style| {
+        style.bg(move || {
             let s = state.get();
-            AccessibilityState {
-                selected: s.selected,
-                disabled: s.disabled,
-                expanded: s.branch.then_some(s.expanded),
-                checked: checkable.get().then_some(s.checked.to_checked()),
-                current: s.current.then_some(AccessibilityCurrent::Page),
-                busy: s.loading || s.pending,
-                ..AccessibilityState::default()
+            if s.disabled {
+                tokens::row_fill(s.selected)
+            } else {
+                tokens::hover()
             }
         })
-        .project_focused(move || state.get().focused)
-        .flex_row()
-        .items_center()
-        .gap_2()
-        .w_full()
-        .pl(indent)
-        .pr_2()
-        .py_1()
-        .rounded(tokens::radius)
-        .bg(move || tokens::row_fill(state.get().selected))
-        .transition_colors()
-        .duration(motion::INSTANT)
-        .hover(move |style| {
-            style.bg(move || {
-                let s = state.get();
-                if s.disabled {
-                    tokens::row_fill(s.selected)
-                } else {
-                    tokens::hover()
-                }
-            })
-        })
-        .focus_visible(tokens::focus_ring)
-        .on_press(move |ev: &PressEvent| {
-            let key = state.get_untracked().value;
-            press(key, ev.modifiers, ev.clicks > 0);
-        })
-        .child(body())
-        .into_element()
+    })
+    .focus_visible(tokens::focus_ring)
+    .on_press(move |ev: &PressEvent| {
+        let key = state.get_untracked().value;
+        press(key, ev.modifiers, ev.clicks > 0);
+    })
+    .child(body())
+    .into_element()
 }
 
 fn default_row_content(ctx: &TreeContext, state: Memo<TreeItemState>) -> AnyElement {
@@ -1095,69 +1016,68 @@ pub fn Tree(props: TreeProps, cx: Scope<TreeEvent>) -> impl IntoElement {
         map
     });
 
-    let collection = {
+    // The items as core nodes: the data items, or the composed items registered so far.
+    let nodes = {
         let registry = registry.clone();
         computed(move || {
             let items = data_items.get();
-            if !items.is_empty() {
-                let nodes: Vec<TreeNode> = items.iter().map(TreeNode::from).collect();
-                SharedCollection(create_tree_collection(tree_data_nodes(&nodes)))
-            } else {
+            Rc::new(if items.is_empty() {
                 version.get();
-                let nodes: Vec<TreeCollectionNode> = registry
-                    .borrow()
-                    .iter()
-                    .map(|entry| {
-                        TreeCollectionNode::new(
-                            Key::from(entry.value.as_str()),
-                            entry.parent.as_ref().map(|p| Key::from(p.as_str())),
-                            entry.branch.try_get().unwrap_or(false),
-                        )
-                    })
-                    .collect();
-                SharedCollection(create_tree_collection(nodes))
-            }
+                registry_nodes(&registry.borrow())
+            } else {
+                items.iter().map(TreeNode::from).collect::<Vec<_>>()
+            })
         })
     };
+    let collection = computed(move || nodes.with(|n| create_tree_collection(tree_data_nodes(n))));
 
     // Initial expanded set includes ancestors of `current` when uncontrolled.
     let initial_expanded = {
-        let mut init = dedup_preserve(props.default_expanded.get_untracked());
-        if props.expanded.get_untracked().is_none()
+        let mut init = keys_of(&props.default_expanded.get_untracked());
+        if props.expanded.with_untracked(Option::is_none)
             && let Some(cur) = props.current.get_untracked()
         {
             let col = collection.get_untracked();
             if col.has(cur.as_str()) {
-                for ancestor in col.ancestors(cur.as_str()) {
-                    if !init.contains(&ancestor) {
-                        init.push(ancestor);
-                    }
-                }
+                init.extend(col.ancestors(cur.as_str()));
             }
         }
-        init
+        dedup_preserve(init)
     };
     let own_expanded = signal(initial_expanded);
     let active_expanded = computed(move || {
-        dedup_preserve(props.expanded.get().unwrap_or_else(|| own_expanded.get()))
+        dedup_preserve(
+            props
+                .expanded
+                .get()
+                .map_or_else(|| own_expanded.get(), |e| keys_of(&e)),
+        )
     });
 
-    let own_value = signal(normalize_selection(
-        props.default_value.get_untracked().to_keys(),
+    let own_value = signal(normalize(
+        keys_of(&props.default_value.get_untracked().to_keys()),
         props.mode.get_untracked(),
     ));
     let active_value = computed(move || {
         let mode = props.mode.get();
         let raw = match props.value.get() {
             TreeValue::Uncontrolled => own_value.get(),
-            controlled => controlled.to_keys(),
+            controlled => keys_of(&controlled.to_keys()),
         };
-        normalize_selection(raw, mode)
+        normalize(raw, mode)
     });
 
-    let own_checked = signal(dedup_preserve(props.default_checked.get_untracked()));
-    let active_checked =
-        computed(move || dedup_preserve(props.checked.get().unwrap_or_else(|| own_checked.get())));
+    let own_checked = signal(dedup_preserve(keys_of(
+        &props.default_checked.get_untracked(),
+    )));
+    let active_checked = computed(move || {
+        dedup_preserve(
+            props
+                .checked
+                .get()
+                .map_or_else(|| own_checked.get(), |c| keys_of(&c)),
+        )
+    });
 
     let checked_states = computed(move || {
         if !props.checkable.get() {
@@ -1165,110 +1085,22 @@ pub fn Tree(props: TreeProps, cx: Scope<TreeEvent>) -> impl IntoElement {
         }
         let col = collection.get();
         let checked = active_checked.get();
-        let strategy = props.check_strategy.get();
-        let mut states: HashMap<SharedString, TreeCheckedState> =
-            tree_checked_states(&col.0, &keys_of(&checked), strategy)
-                .into_iter()
-                .map(|(key, state)| (shared(&key), state))
-                .collect();
+        let mut states = tree_checked_states(&col, &checked, props.check_strategy.get());
         for key in checked {
-            if !col.has(key.as_str()) {
+            if !col.has(&key) {
                 states.insert(key, TreeCheckedState::Checked);
             }
         }
         states
     });
 
-    let item_disabled = {
-        let registry = registry.clone();
-        Rc::new(move |key: &str| -> bool {
-            if props.disabled.get_untracked() {
-                return true;
-            }
-            if let Some(disabled) =
-                data_lookup.with_untracked(|map| map.get(key).map(|i| i.disabled))
-            {
-                return disabled;
-            }
-            registry
-                .borrow()
-                .iter()
-                .find(|entry| entry.value.as_str() == key)
-                .map(|entry| entry.disabled.get_untracked())
-                .unwrap_or(false)
-        })
-    };
-
-    let item_label = {
-        let registry = registry.clone();
-        Rc::new(move |key: &str| -> SharedString {
-            if let Some(label) =
-                data_lookup.with_untracked(|map| map.get(key).map(|i| i.label.clone()))
-            {
-                return label;
-            }
-            registry
-                .borrow()
-                .iter()
-                .find(|entry| entry.value.as_str() == key)
-                .map(|entry| entry.label.get_untracked())
-                .unwrap_or_else(|| SharedString::from(key.to_owned()))
-        })
-    };
-
-    let visible_focusable_keys = {
-        let item_disabled = item_disabled.clone();
-        Rc::new(move || -> Vec<SharedString> {
-            let col = collection.get_untracked();
-            let expanded = active_expanded.get_untracked();
-            let focusable_disabled = props.focusable_when_disabled.get_untracked();
-            col.visible(&expanded)
-                .into_iter()
-                .filter(|k| focusable_disabled || !item_disabled(k.as_str()))
-                .collect()
-        })
-    };
-
-    let visible_focusable_tracked = {
-        let registry = registry.clone();
-        computed(move || {
-            let col = collection.get();
-            let expanded = active_expanded.get();
-            let tree_disabled = props.disabled.get();
-            let focusable_disabled = props.focusable_when_disabled.get();
-            let lookup = data_lookup.get();
-            col.visible(&expanded)
-                .into_iter()
-                .filter(|key| {
-                    if focusable_disabled {
-                        return true;
-                    }
-                    if tree_disabled {
-                        return false;
-                    }
-                    if let Some(item) = lookup.get(key) {
-                        return !item.disabled;
-                    }
-                    let borrowed = registry.borrow();
-                    !borrowed
-                        .iter()
-                        .find(|e| e.value == *key)
-                        .and_then(|e| e.disabled.try_get())
-                        .unwrap_or(false)
-                })
-                .collect::<Vec<_>>()
-        })
-    };
-
     let root = element_ref();
     let list_ref = element_ref();
     let desktop = is_desktop();
     let focused = signal(false);
-    let cursor: Signal<Option<SharedString>> = signal(None);
-    let anchor: Signal<Option<SharedString>> = signal(None);
+    let cursor: Signal<Option<Key>> = signal(None);
     let viewable_range: Stored<Option<(usize, usize)>> = stored(None);
     let pending_scroll_row: Stored<Option<usize>> = stored(None);
-    let typeahead = stored(TypeaheadState::default());
 
     let scroll_to = move |row: usize, (first, last): (usize, usize)| {
         if (first..=last).contains(&row) {
@@ -1295,167 +1127,194 @@ pub fn Tree(props: TreeProps, cx: Scope<TreeEvent>) -> impl IntoElement {
         }
     };
 
-    let apply_expanded: Rc<dyn Fn(Vec<SharedString>, TreeExpandedChangeReason) -> bool> =
-        Rc::new(move |next, reason| {
-            let normalized = dedup_preserve(next);
-            if active_expanded.get_untracked() == normalized {
-                return false;
+    // The behaviour lives in the primitive; it is synced from props just before each use.
+    let forward_is_right = Rc::new(Cell::new(true));
+    let options = {
+        let forward_is_right = forward_is_right.clone();
+        Rc::new(move || TreeOptions {
+            value: props
+                .value
+                .with_untracked(|v| *v != TreeValue::Uncontrolled)
+                .then(|| active_value.get_untracked()),
+            expanded: props
+                .expanded
+                .with_untracked(Option::is_some)
+                .then(|| active_expanded.get_untracked()),
+            checked: props
+                .checked
+                .with_untracked(Option::is_some)
+                .then(|| active_checked.get_untracked()),
+            mode: props.mode.get_untracked(),
+            check_strategy: props.check_strategy.get_untracked(),
+            activation: props.activation.get_untracked(),
+            disabled: props.disabled.get_untracked(),
+            horizontal_forward_key_is_right: forward_is_right.get(),
+            checkable: props.checkable.get_untracked(),
+            focusable_when_disabled: props.focusable_when_disabled.get_untracked(),
+            expand_on_press: props.expand_on_press.get_untracked(),
+            pending: props.pending.with_untracked(|p| keys_of(p)),
+            ..TreeOptions::default()
+        })
+    };
+    let synced_nodes = Rc::new(RefCell::new(nodes.get_untracked()));
+    let prim = Rc::new(RefCell::new(TreePrimitive::new(
+        nodes.get_untracked().to_vec(),
+        TreeOptions {
+            default_value: own_value.get_untracked(),
+            default_expanded: own_expanded.get_untracked(),
+            default_checked: own_checked.get_untracked(),
+            ..options()
+        },
+    )));
+    let sync: Rc<dyn Fn()> = {
+        let prim = prim.clone();
+        Rc::new(move || {
+            let latest = nodes.get_untracked();
+            let opts = options();
+            let at = cursor.get_untracked();
+            let mut p = prim.borrow_mut();
+            if !Rc::ptr_eq(&latest, &synced_nodes.borrow()) {
+                p.set_nodes(&latest);
+                *synced_nodes.borrow_mut() = latest;
             }
-            if props.expanded.get_untracked().is_none() {
-                own_expanded.set(normalized.clone());
-            }
-            cx.emit(TreeEvent::ExpandedChange(TreeExpandedChange {
-                expanded: normalized,
-                reason,
-            }));
-            true
-        });
-
-    let apply_open: SetOpenFn = {
-        let apply_expanded = apply_expanded.clone();
-        Rc::new(move |key, opening, reason| {
-            let col = collection.get_untracked();
-            if opening && col.has(key) && !col.is_branch(key) {
-                return false;
-            }
-            let current = active_expanded.get_untracked();
-            let already_open = current.iter().any(|v| v.as_str() == key);
-            if already_open == opening {
-                return false;
-            }
-            let next = if opening {
-                let mut next = current;
-                next.push(SharedString::from(key.to_owned()));
-                next
-            } else {
-                current.into_iter().filter(|v| v.as_str() != key).collect()
-            };
-            apply_expanded(next, reason)
+            p.sync(opts);
+            p.set_cursor(at);
         })
     };
 
-    let apply_values: Rc<dyn Fn(Vec<SharedString>, TreeValueChangeReason) -> bool> =
-        Rc::new(move |raw_next, reason| {
-            let mode = props.mode.get_untracked();
-            if mode == TreeMode::None {
-                return false;
+    // Turns an outcome into the cursor move and `TreeEvent`s; `true` when a value changed.
+    let apply: Rc<dyn Fn(Outcome<TreeChange>) -> bool> = {
+        let prim = prim.clone();
+        let sync = sync.clone();
+        Rc::new(move |out| {
+            if let Some(focus) = out.focus {
+                cursor.set(Some(focus));
             }
-            let next = normalize_selection(raw_next, mode);
-            if active_value.get_untracked() == next {
-                return false;
+            let mut changed = false;
+            for change in out.events {
+                match change {
+                    TreeChange::Value(c) => {
+                        changed = true;
+                        if props
+                            .value
+                            .with_untracked(|v| *v == TreeValue::Uncontrolled)
+                        {
+                            own_value.set(c.value.clone());
+                        }
+                        let values = shared_of(&c.value);
+                        cx.emit(TreeEvent::ValueChange(TreeValueChange {
+                            value: values.first().cloned(),
+                            values,
+                            reason: c.reason,
+                        }));
+                    }
+                    TreeChange::Expanded(c) => {
+                        changed = true;
+                        if props.expanded.with_untracked(Option::is_none) {
+                            own_expanded.set(c.value.clone());
+                        }
+                        cx.emit(TreeEvent::ExpandedChange(TreeExpandedChange {
+                            expanded: shared_of(&c.value),
+                            reason: c.reason,
+                        }));
+                    }
+                    TreeChange::Checked(c) => {
+                        changed = true;
+                        if props.checked.with_untracked(Option::is_none) {
+                            own_checked.set(c.value.clone());
+                        }
+                        cx.emit(TreeEvent::CheckedChange(TreeCheckedChange {
+                            checked: shared_of(&c.value),
+                            reason: c.reason,
+                        }));
+                    }
+                    TreeChange::Action(key) => {
+                        cx.emit(TreeEvent::Action(TreeAction {
+                            value: shared(&key),
+                        }));
+                    }
+                    TreeChange::Highlight(key) => {
+                        // A handler may have just changed controlled props, so re-sync first.
+                        sync();
+                        let index = prim.borrow().order().iter().position(|k| *k == key);
+                        if let Some(index) = index {
+                            bring_row(index);
+                            cx.emit(TreeEvent::Highlight(TreeHighlight {
+                                value: shared(&key),
+                                index,
+                            }));
+                        }
+                    }
+                }
             }
-            if props.value.get_untracked() == TreeValue::Uncontrolled {
-                own_value.set(next.clone());
-            }
-            let primary = next.first().cloned();
-            cx.emit(TreeEvent::ValueChange(TreeValueChange {
-                value: primary,
-                values: next,
-                reason,
-            }));
-            true
-        });
-
-    let apply_checked: Rc<dyn Fn(Vec<SharedString>, TreeCheckedChangeReason) -> bool> =
-        Rc::new(move |next_raw, reason| {
-            let next = dedup_preserve(next_raw);
-            if active_checked.get_untracked() == next {
-                return false;
-            }
-            if props.checked.get_untracked().is_none() {
-                own_checked.set(next.clone());
-            }
-            cx.emit(TreeEvent::CheckedChange(TreeCheckedChange {
-                checked: next,
-                reason,
-            }));
-            true
-        });
-
-    let extend_selection = {
-        let visible_focusable_keys = visible_focusable_keys.clone();
-        let item_disabled = item_disabled.clone();
-        let apply_values = apply_values.clone();
-        Rc::new(
-            move |to: &str, from: Option<&str>, reason: TreeValueChangeReason| -> bool {
-                let order = visible_focusable_keys();
-                let anchor_key = anchor
-                    .get_untracked()
-                    .or_else(|| from.map(|s| SharedString::from(s.to_owned())));
-                let Some(from_idx) = anchor_key
-                    .as_ref()
-                    .and_then(|a| order.iter().position(|k| k == a))
-                else {
-                    anchor.set(Some(SharedString::from(to.to_owned())));
-                    return apply_values(vec![SharedString::from(to.to_owned())], reason);
-                };
-                let Some(to_idx) = order.iter().position(|k| k.as_str() == to) else {
-                    return false;
-                };
-                let (lo, hi) = if from_idx <= to_idx {
-                    (from_idx, to_idx)
-                } else {
-                    (to_idx, from_idx)
-                };
-                let selected_range: Vec<SharedString> = order[lo..=hi]
-                    .iter()
-                    .filter(|k| !item_disabled(k.as_str()))
-                    .cloned()
-                    .collect();
-                apply_values(selected_range, reason)
-            },
-        )
-    };
-
-    let move_cursor = {
-        let visible_focusable_keys = visible_focusable_keys.clone();
-        let item_disabled = item_disabled.clone();
-        let apply_values = apply_values.clone();
-        Rc::new(move |target: SharedString| {
-            cursor.set(Some(target.clone()));
-            let order = visible_focusable_keys();
-            let index = order.iter().position(|k| k == &target).unwrap_or(0);
-            bring_row(index);
-            cx.emit(TreeEvent::Highlight(TreeHighlight {
-                value: target.clone(),
-                index,
-            }));
-            if props.mode.get_untracked() == TreeMode::Single
-                && props.activation.get_untracked() == TreeActivation::Automatic
-                && !item_disabled(target.as_str())
-            {
-                anchor.set(Some(target.clone()));
-                apply_values(vec![target], TreeValueChangeReason::ListNavigation);
-            }
+            changed
         })
     };
+
+    type Step<'a> = &'a dyn Fn(&mut TreePrimitive) -> Outcome<TreeChange>;
+    let drive: Rc<dyn Fn(Step<'_>) -> bool> = {
+        let prim = prim.clone();
+        let sync = sync.clone();
+        let apply = apply.clone();
+        Rc::new(move |step| {
+            sync();
+            let out = step(&mut prim.borrow_mut());
+            apply(out)
+        })
+    };
+
+    // A pointer press focuses the tree (on desktop) unless the item refused it.
+    let pressed = {
+        let prim = prim.clone();
+        let sync = sync.clone();
+        let apply = apply.clone();
+        Rc::new(move |step: Step<'_>, focus_tree: bool| {
+            sync();
+            let out = step(&mut prim.borrow_mut());
+            if out.focus.is_some() && desktop && focus_tree && !focused.get_untracked() {
+                root.focus();
+            }
+            apply(out);
+        })
+    };
+
+    let press: Rc<dyn Fn(SharedString, Modifiers, bool)> = {
+        let pressed = pressed.clone();
+        Rc::new(move |key, modifiers, from_pointer| {
+            let key = Key::from(key.as_str());
+            pressed(&|p| p.press(&key, press_modifiers(modifiers)), from_pointer);
+        })
+    };
+
+    let press_indicator: Rc<dyn Fn(SharedString, Modifiers)> = {
+        let pressed = pressed.clone();
+        Rc::new(move |key, modifiers| {
+            let key = Key::from(key.as_str());
+            pressed(&|p| p.press_indicator(&key, modifiers.alt), true);
+        })
+    };
+
+    let press_checkbox: Rc<dyn Fn(SharedString)> = Rc::new(move |key| {
+        let key = Key::from(key.as_str());
+        pressed(&|p| p.press_checkbox(&key), true);
+    });
 
     // Reactively reveal `current` whenever it changes or its item appears in the collection.
-    let last_revealed_current: Stored<Option<SharedString>> = stored(None);
+    let last_revealed_current: Stored<Option<Key>> = stored(None);
     {
-        let apply_expanded = apply_expanded.clone();
+        let drive = drive.clone();
         effect(move || {
             let cur = props.current.get();
             let col = collection.get();
             untracked(|| {
-                let Some(target) = cur else {
+                let Some(target) = cur.map(|c| Key::from(c.as_str())) else {
                     last_revealed_current.replace(None);
                     return;
                 };
-                if !col.has(target.as_str()) {
+                if !col.has(&target) {
                     return;
                 }
-                let ancestors = col.ancestors(target.as_str());
-                let open = active_expanded.get_untracked();
-                let missing: Vec<SharedString> = ancestors
-                    .into_iter()
-                    .filter(|anc| !open.contains(anc))
-                    .collect();
-                if !missing.is_empty() {
-                    let mut next = open;
-                    next.extend(missing);
-                    apply_expanded(next, TreeExpandedChangeReason::Imperative);
-                }
+                drive(&|p| p.expand_to(&target));
                 if last_revealed_current.get().as_ref() != Some(&target) {
                     last_revealed_current.replace(Some(target.clone()));
                     cursor.set(Some(target));
@@ -1465,755 +1324,101 @@ pub fn Tree(props: TreeProps, cx: Scope<TreeEvent>) -> impl IntoElement {
     }
 
     // Cursor initialization & focus recovery when an expanded branch collapses or items change.
-    effect(move || {
-        let visible = visible_focusable_tracked.get();
-        let col = collection.get();
-        let expanded = active_expanded.get();
-        let cur_prop = props.current.get();
-        untracked(|| {
-            let existing = cursor.get_untracked();
-            if let Some(existing_key) = existing.as_ref()
-                && visible.contains(existing_key)
-            {
-                return;
-            }
-            if let Some(existing_key) = existing
-                && col.has(existing_key.as_str())
-            {
-                let ancestors = col.ancestors(existing_key.as_str());
-                if let Some(collapsed_ancestor) = ancestors
-                    .iter()
-                    .find(|anc| !expanded.contains(anc) && visible.contains(anc))
-                    .or_else(|| ancestors.iter().rev().find(|anc| visible.contains(anc)))
-                {
-                    cursor.set(Some(collapsed_ancestor.clone()));
-                    return;
+    {
+        let prim = prim.clone();
+        let sync = sync.clone();
+        effect(move || {
+            nodes.with(|_| ());
+            active_expanded.with(|_| ());
+            props.disabled.with(|_| ());
+            props.focusable_when_disabled.with(|_| ());
+            let cur = props.current.get().map(|c| Key::from(c.as_str()));
+            untracked(|| {
+                sync();
+                let next = prim.borrow().resting_cursor(cur.as_ref());
+                if next != cursor.get_untracked() {
+                    cursor.set(next);
                 }
-            }
-            let preferred = cur_prop
-                .filter(|c| visible.contains(c))
-                .or_else(|| {
-                    active_value
-                        .get_untracked()
-                        .into_iter()
-                        .find(|v| visible.contains(v))
-                })
-                .or_else(|| visible.into_iter().next());
-            cursor.set(preferred);
-        });
-    });
-
-    let press: Rc<dyn Fn(SharedString, Modifiers, bool)> = {
-        let item_disabled = item_disabled.clone();
-        let apply_values = apply_values.clone();
-        let apply_open = apply_open.clone();
-        let extend_selection = extend_selection.clone();
-        Rc::new(move |key, modifiers, from_pointer| {
-            if !props.focusable_when_disabled.get_untracked() && item_disabled(key.as_str()) {
-                return;
-            }
-            if desktop && from_pointer && !focused.get_untracked() {
-                root.focus();
-            }
-            cursor.set(Some(key.clone()));
-            let is_pending = props.pending.get_untracked().contains(&key);
-            if item_disabled(key.as_str()) || is_pending {
-                return;
-            }
-
-            let mode = props.mode.get_untracked();
-            let current_selected = active_value.get_untracked();
-            if mode == TreeMode::Multiple && modifiers.shift {
-                extend_selection(key.as_str(), None, TreeValueChangeReason::ItemPress);
-            } else if mode == TreeMode::Multiple
-                || (mode == TreeMode::Single && (modifiers.ctrl || modifiers.cmd))
-            {
-                let mut next = current_selected;
-                if let Some(pos) = next.iter().position(|v| v == &key) {
-                    next.remove(pos);
-                } else {
-                    next.push(key.clone());
-                }
-                anchor.set(Some(key.clone()));
-                apply_values(next, TreeValueChangeReason::ItemPress);
-            } else if mode == TreeMode::Single {
-                anchor.set(Some(key.clone()));
-                apply_values(vec![key.clone()], TreeValueChangeReason::ItemPress);
-            }
-
-            let col = collection.get_untracked();
-            if col.is_branch(key.as_str()) && props.expand_on_press.get_untracked() {
-                let is_open = active_expanded.get_untracked().contains(&key);
-                apply_open(key.as_str(), !is_open, TreeExpandedChangeReason::ItemPress);
-            }
-
-            cx.emit(TreeEvent::Action(TreeAction { value: key }));
-        })
-    };
-
-    let press_indicator: Rc<dyn Fn(SharedString, Modifiers)> = {
-        let item_disabled = item_disabled.clone();
-        let apply_expanded = apply_expanded.clone();
-        let apply_open = apply_open.clone();
-        Rc::new(move |key, modifiers| {
-            if !props.focusable_when_disabled.get_untracked() && item_disabled(key.as_str()) {
-                return;
-            }
-            if desktop && !focused.get_untracked() {
-                root.focus();
-            }
-            cursor.set(Some(key.clone()));
-            let col = collection.get_untracked();
-            if item_disabled(key.as_str()) || !col.is_branch(key.as_str()) {
-                return;
-            }
-            let open = active_expanded.get_untracked();
-            let is_open = open.contains(&key);
-            if modifiers.alt {
-                let subtree: Vec<SharedString> = std::iter::once(key.clone())
-                    .chain(
-                        col.descendants(key.as_str())
-                            .into_iter()
-                            .filter(|d| col.is_branch(d.as_str()) && !item_disabled(d.as_str())),
-                    )
-                    .collect();
-                let next = if is_open {
-                    open.into_iter().filter(|k| !subtree.contains(k)).collect()
-                } else {
-                    let mut next = open;
-                    next.extend(subtree);
-                    next
-                };
-                apply_expanded(next, TreeExpandedChangeReason::TriggerPress);
-            } else {
-                apply_open(
-                    key.as_str(),
-                    !is_open,
-                    TreeExpandedChangeReason::TriggerPress,
-                );
-            }
-        })
-    };
-
-    let toggle_checked_key = {
-        let item_disabled = item_disabled.clone();
-        let apply_checked = apply_checked.clone();
-        Rc::new(move |key: &str, reason: TreeCheckedChangeReason| -> bool {
-            if !props.checkable.get_untracked() || item_disabled(key) {
-                return false;
-            }
-            let col = collection.get_untracked();
-            let current = active_checked.get_untracked();
-            let strategy = props.check_strategy.get_untracked();
-            let next = toggle_tree_checked(&col.0, &keys_of(&current), key, strategy, |k| {
-                !item_disabled(k)
             });
-            apply_checked(shared_of(next), reason)
-        })
-    };
-
-    let press_checkbox: Rc<dyn Fn(SharedString)> = {
-        let item_disabled = item_disabled.clone();
-        let toggle_checked_key = toggle_checked_key.clone();
-        Rc::new(move |key| {
-            if !props.focusable_when_disabled.get_untracked() && item_disabled(key.as_str()) {
-                return;
-            }
-            if desktop && !focused.get_untracked() {
-                root.focus();
-            }
-            cursor.set(Some(key.clone()));
-            toggle_checked_key(key.as_str(), TreeCheckedChangeReason::ItemPress);
-        })
-    };
+        });
+    }
 
     // Keyboard navigation while focused.
     let keyboard_active = computed(move || {
         focused.get() && (!props.disabled.get() || props.focusable_when_disabled.get())
     });
     {
-        let visible_focusable_keys = visible_focusable_keys.clone();
-        let item_disabled = item_disabled.clone();
-        let item_label = item_label.clone();
-        let move_cursor = move_cursor.clone();
-        let extend_selection = extend_selection.clone();
-        let apply_values = apply_values.clone();
-        let apply_expanded = apply_expanded.clone();
-        let apply_open = apply_open.clone();
-        let press = press.clone();
-        let toggle_checked_key = toggle_checked_key.clone();
-
+        let prim = prim.clone();
+        let sync = sync.clone();
+        let drive = drive.clone();
+        let epoch = now();
         effect(move || {
             if !keyboard_active.get() {
                 return;
             }
-            let rtl = layout_rtl();
-            let key_opts = |repeat: bool| KeyOptions {
-                when: When::NotEditing,
-                repeat,
-                for_focus: true,
-                ..Default::default()
-            };
-
-            let current_cursor_or_first = {
-                let visible_focusable_keys = visible_focusable_keys.clone();
-                Rc::new(move || -> Option<SharedString> {
-                    let order = visible_focusable_keys();
-                    cursor
-                        .get_untracked()
-                        .filter(|c| order.contains(c))
-                        .or_else(|| order.into_iter().next())
-                })
-            };
-
-            // Down / Up (without wrapping).
-            {
-                let visible_focusable_keys = visible_focusable_keys.clone();
-                let move_cursor = move_cursor.clone();
-                on_key_with("down", key_opts(true), move |_| {
-                    let order = visible_focusable_keys();
-                    if order.is_empty() {
-                        return;
-                    }
-                    let next = match cursor
-                        .get_untracked()
-                        .and_then(|c| order.iter().position(|k| k == &c))
-                    {
-                        Some(idx) if idx + 1 < order.len() => Some(order[idx + 1].clone()),
-                        Some(_) => None,
-                        None => Some(order[0].clone()),
-                    };
-                    if let Some(target) = next {
-                        anchor.set(Some(target.clone()));
-                        move_cursor(target);
-                    }
-                });
-            }
-            {
-                let visible_focusable_keys = visible_focusable_keys.clone();
-                let move_cursor = move_cursor.clone();
-                on_key_with("up", key_opts(true), move |_| {
-                    let order = visible_focusable_keys();
-                    if order.is_empty() {
-                        return;
-                    }
-                    let next = match cursor
-                        .get_untracked()
-                        .and_then(|c| order.iter().position(|k| k == &c))
-                    {
-                        Some(idx) if idx > 0 => Some(order[idx - 1].clone()),
-                        Some(_) => None,
-                        None => order.last().cloned(),
-                    };
-                    if let Some(target) = next {
-                        anchor.set(Some(target.clone()));
-                        move_cursor(target);
-                    }
-                });
-            }
-
-            // Shift+Down / Shift+Up (Multiple range extension).
-            {
-                let visible_focusable_keys = visible_focusable_keys.clone();
-                let extend_selection = extend_selection.clone();
-                on_key_with("shift+down", key_opts(true), move |_| {
-                    let order = visible_focusable_keys();
-                    if order.is_empty() {
-                        return;
-                    }
-                    let from = cursor.get_untracked();
-                    let next = match from
-                        .as_ref()
-                        .and_then(|c| order.iter().position(|k| k == c))
-                    {
-                        Some(idx) if idx + 1 < order.len() => Some(order[idx + 1].clone()),
-                        Some(_) => None,
-                        None => Some(order[0].clone()),
-                    };
-                    if let Some(target) = next {
-                        cursor.set(Some(target.clone()));
-                        let idx = order.iter().position(|k| k == &target).unwrap_or(0);
-                        bring_row(idx);
-                        cx.emit(TreeEvent::Highlight(TreeHighlight {
-                            value: target.clone(),
-                            index: idx,
-                        }));
-                        if props.mode.get_untracked() == TreeMode::Multiple {
-                            extend_selection(
-                                target.as_str(),
-                                from.as_deref(),
-                                TreeValueChangeReason::ListNavigation,
-                            );
-                        }
-                    }
-                });
-            }
-            {
-                let visible_focusable_keys = visible_focusable_keys.clone();
-                let extend_selection = extend_selection.clone();
-                on_key_with("shift+up", key_opts(true), move |_| {
-                    let order = visible_focusable_keys();
-                    if order.is_empty() {
-                        return;
-                    }
-                    let from = cursor.get_untracked();
-                    let next = match from
-                        .as_ref()
-                        .and_then(|c| order.iter().position(|k| k == c))
-                    {
-                        Some(idx) if idx > 0 => Some(order[idx - 1].clone()),
-                        Some(_) => None,
-                        None => order.last().cloned(),
-                    };
-                    if let Some(target) = next {
-                        cursor.set(Some(target.clone()));
-                        let idx = order.iter().position(|k| k == &target).unwrap_or(0);
-                        bring_row(idx);
-                        cx.emit(TreeEvent::Highlight(TreeHighlight {
-                            value: target.clone(),
-                            index: idx,
-                        }));
-                        if props.mode.get_untracked() == TreeMode::Multiple {
-                            extend_selection(
-                                target.as_str(),
-                                from.as_deref(),
-                                TreeValueChangeReason::ListNavigation,
-                            );
-                        }
-                    }
-                });
-            }
-
-            // Home / End and Mod+Shift+Home / Mod+Shift+End.
-            {
-                let visible_focusable_keys = visible_focusable_keys.clone();
-                let move_cursor = move_cursor.clone();
-                on_key_with("home", key_opts(false), move |_| {
-                    if let Some(first) = visible_focusable_keys().into_iter().next() {
-                        anchor.set(Some(first.clone()));
-                        move_cursor(first);
-                    }
-                });
-            }
-            {
-                let visible_focusable_keys = visible_focusable_keys.clone();
-                let move_cursor = move_cursor.clone();
-                on_key_with("end", key_opts(false), move |_| {
-                    if let Some(last) = visible_focusable_keys().into_iter().last() {
-                        anchor.set(Some(last.clone()));
-                        move_cursor(last);
-                    }
-                });
-            }
-            {
-                let visible_focusable_keys = visible_focusable_keys.clone();
-                let extend_selection = extend_selection.clone();
-                on_key_with("mod+shift+home", key_opts(false), move |_| {
-                    let order = visible_focusable_keys();
-                    let Some(first) = order.first().cloned() else {
-                        return;
-                    };
-                    let from = cursor.get_untracked();
-                    cursor.set(Some(first.clone()));
-                    bring_row(0);
-                    cx.emit(TreeEvent::Highlight(TreeHighlight {
-                        value: first.clone(),
-                        index: 0,
-                    }));
-                    if props.mode.get_untracked() == TreeMode::Multiple {
-                        extend_selection(
-                            first.as_str(),
-                            from.as_deref(),
-                            TreeValueChangeReason::ListNavigation,
-                        );
-                    }
-                });
-            }
-            {
-                let visible_focusable_keys = visible_focusable_keys.clone();
-                let extend_selection = extend_selection.clone();
-                on_key_with("mod+shift+end", key_opts(false), move |_| {
-                    let order = visible_focusable_keys();
-                    let Some(last) = order.last().cloned() else {
-                        return;
-                    };
-                    let idx = order.len().saturating_sub(1);
-                    let from = cursor.get_untracked();
-                    cursor.set(Some(last.clone()));
-                    bring_row(idx);
-                    cx.emit(TreeEvent::Highlight(TreeHighlight {
-                        value: last.clone(),
-                        index: idx,
-                    }));
-                    if props.mode.get_untracked() == TreeMode::Multiple {
-                        extend_selection(
-                            last.as_str(),
-                            from.as_deref(),
-                            TreeValueChangeReason::ListNavigation,
-                        );
-                    }
-                });
-            }
-
-            // Forward / Backward (RTL-aware) & Alt+Forward / Alt+Backward deep expand/collapse.
-            let forward_key = if rtl { "left" } else { "right" };
-            let backward_key = if rtl { "right" } else { "left" };
-            let deep_forward_key = if rtl { "alt+left" } else { "alt+right" };
-            let deep_backward_key = if rtl { "alt+right" } else { "alt+left" };
-
-            {
-                let current_cursor = current_cursor_or_first.clone();
-                let item_disabled = item_disabled.clone();
-                let apply_open = apply_open.clone();
-                let move_cursor = move_cursor.clone();
-                on_key_with(forward_key, key_opts(true), move |_| {
-                    let Some(key) = current_cursor() else {
-                        return;
-                    };
-                    let col = collection.get_untracked();
-                    if !col.is_branch(key.as_str()) {
-                        return;
-                    }
-                    let expanded = active_expanded.get_untracked().contains(&key);
-                    if !expanded {
-                        if !item_disabled(key.as_str()) {
-                            apply_open(
-                                key.as_str(),
-                                true,
-                                TreeExpandedChangeReason::ListNavigation,
-                            );
-                        }
-                    } else {
-                        let focusable_disabled = props.focusable_when_disabled.get_untracked();
-                        if let Some(first_child) = col
-                            .children(Some(key.as_str()))
-                            .iter()
-                            .find(|c| focusable_disabled || !item_disabled(c.as_str()))
-                            .cloned()
-                        {
-                            anchor.set(Some(first_child.clone()));
-                            move_cursor(first_child);
-                        }
-                    }
-                });
-            }
-            {
-                let current_cursor = current_cursor_or_first.clone();
-                let item_disabled = item_disabled.clone();
-                let apply_open = apply_open.clone();
-                let move_cursor = move_cursor.clone();
-                on_key_with(backward_key, key_opts(true), move |_| {
-                    let Some(key) = current_cursor() else {
-                        return;
-                    };
-                    let col = collection.get_untracked();
-                    let expanded = col.is_branch(key.as_str())
-                        && active_expanded.get_untracked().contains(&key);
-                    if expanded && !item_disabled(key.as_str()) {
-                        apply_open(
-                            key.as_str(),
-                            false,
-                            TreeExpandedChangeReason::ListNavigation,
-                        );
-                    } else if let Some(parent) = col.parent(key.as_str()) {
-                        let focusable_disabled = props.focusable_when_disabled.get_untracked();
-                        if focusable_disabled || !item_disabled(parent.as_str()) {
-                            anchor.set(Some(parent.clone()));
-                            move_cursor(parent);
-                        }
-                    }
-                });
-            }
-            {
-                let current_cursor = current_cursor_or_first.clone();
-                let item_disabled = item_disabled.clone();
-                let apply_expanded = apply_expanded.clone();
-                on_key_with(deep_forward_key, key_opts(false), move |_| {
-                    let Some(key) = current_cursor() else {
-                        return;
-                    };
-                    let col = collection.get_untracked();
-                    if !col.is_branch(key.as_str()) || item_disabled(key.as_str()) {
-                        return;
-                    }
-                    let mut next = active_expanded.get_untracked();
-                    next.push(key.clone());
-                    for desc in col.descendants(key.as_str()) {
-                        if col.is_branch(desc.as_str()) && !item_disabled(desc.as_str()) {
-                            next.push(desc);
-                        }
-                    }
-                    apply_expanded(next, TreeExpandedChangeReason::ListNavigation);
-                });
-            }
-            {
-                let current_cursor = current_cursor_or_first.clone();
-                let item_disabled = item_disabled.clone();
-                let apply_expanded = apply_expanded.clone();
-                on_key_with(deep_backward_key, key_opts(false), move |_| {
-                    let Some(key) = current_cursor() else {
-                        return;
-                    };
-                    let col = collection.get_untracked();
-                    if !col.is_branch(key.as_str()) || item_disabled(key.as_str()) {
-                        return;
-                    }
-                    let mut below: HashSet<SharedString> =
-                        col.descendants(key.as_str()).into_iter().collect();
-                    below.insert(key);
-                    let next: Vec<SharedString> = active_expanded
-                        .get_untracked()
-                        .into_iter()
-                        .filter(|k| !below.contains(k))
-                        .collect();
-                    apply_expanded(next, TreeExpandedChangeReason::ListNavigation);
-                });
-            }
-
-            // `*` (`shift+8`) expands all sibling branches at cursor's level.
-            {
-                let current_cursor = current_cursor_or_first.clone();
-                let item_disabled = item_disabled.clone();
-                let apply_expanded = apply_expanded.clone();
-                on_key_with("shift+8", key_opts(false), move |_| {
-                    let Some(key) = current_cursor() else {
-                        return;
-                    };
-                    let col = collection.get_untracked();
-                    let parent = col.parent(key.as_str());
-                    let siblings: Vec<SharedString> = col
-                        .children(parent.as_deref())
-                        .iter()
-                        .filter(|s| col.is_branch(s.as_str()) && !item_disabled(s.as_str()))
-                        .cloned()
-                        .collect();
-                    if siblings.is_empty() {
-                        return;
-                    }
-                    let mut next = active_expanded.get_untracked();
-                    next.extend(siblings);
-                    apply_expanded(next, TreeExpandedChangeReason::ListNavigation);
-                });
-            }
-
-            // Mod+A toggles all enabled visible items in Multiple mode.
-            {
-                let visible_focusable_keys = visible_focusable_keys.clone();
-                let item_disabled = item_disabled.clone();
-                let apply_values = apply_values.clone();
-                on_key_with("mod+a", key_opts(false), move |_| {
-                    if props.mode.get_untracked() != TreeMode::Multiple {
-                        return;
-                    }
-                    let enabled: Vec<SharedString> = visible_focusable_keys()
-                        .into_iter()
-                        .filter(|k| !item_disabled(k.as_str()))
-                        .collect();
-                    let current = active_value.get_untracked();
-                    let all_selected =
-                        !enabled.is_empty() && enabled.iter().all(|k| current.contains(k));
-                    let next = if all_selected { Vec::new() } else { enabled };
-                    apply_values(next, TreeValueChangeReason::ListNavigation);
-                });
-            }
-
-            // Enter activates / presses cursor row.
-            {
-                let current_cursor = current_cursor_or_first.clone();
-                let press = press.clone();
-                on_key_with("enter", key_opts(false), move |_| {
-                    if let Some(key) = current_cursor() {
-                        press(key, Modifiers::default(), false);
-                    }
-                });
-            }
-
-            // Space checks (when checkable) or toggles selection; Shift+Space extends in Multiple.
-            {
-                let current_cursor = current_cursor_or_first.clone();
-                let item_disabled = item_disabled.clone();
-                let apply_values = apply_values.clone();
-                let toggle_checked_key = toggle_checked_key.clone();
-                on_key_with("space", key_opts(false), move |_| {
-                    if typeahead.with(|t| t.is_active(now())) {
-                        return;
-                    }
-                    let Some(key) = current_cursor() else {
-                        return;
-                    };
-                    if props.checkable.get_untracked() {
-                        toggle_checked_key(key.as_str(), TreeCheckedChangeReason::ItemPress);
-                        return;
-                    }
-                    let mode = props.mode.get_untracked();
-                    if mode == TreeMode::None || item_disabled(key.as_str()) {
-                        return;
-                    }
-                    let mut next = active_value.get_untracked();
-                    if let Some(pos) = next.iter().position(|v| v == &key) {
-                        next.remove(pos);
-                    } else if mode == TreeMode::Single {
-                        next = vec![key.clone()];
-                    } else {
-                        next.push(key.clone());
-                    }
-                    anchor.set(Some(key));
-                    apply_values(next, TreeValueChangeReason::ItemPress);
-                });
-            }
-            {
-                let current_cursor = current_cursor_or_first.clone();
-                let extend_selection = extend_selection.clone();
-                on_key_with("shift+space", key_opts(false), move |_| {
-                    if props.checkable.get_untracked()
-                        || props.mode.get_untracked() != TreeMode::Multiple
-                    {
-                        return;
-                    }
-                    if let Some(key) = current_cursor() {
-                        extend_selection(
-                            key.as_str(),
-                            Some(key.as_str()),
-                            TreeValueChangeReason::ItemPress,
-                        );
-                    }
-                });
-            }
-
-            // Typeahead across a..z and 0..9.
-            const TYPEAHEAD_KEYS: [&str; 36] = [
-                "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p",
-                "q", "r", "s", "t", "u", "v", "w", "x", "y", "z", "0", "1", "2", "3", "4", "5",
-                "6", "7", "8", "9",
-            ];
-            for key_name in TYPEAHEAD_KEYS {
-                let visible_focusable_keys = visible_focusable_keys.clone();
-                let item_disabled = item_disabled.clone();
-                let item_label = item_label.clone();
-                let move_cursor = move_cursor.clone();
-                on_key_with(
-                    key_name,
-                    KeyOptions {
-                        when: When::NotEditing,
-                        repeat: false,
-                        ..Default::default()
-                    },
-                    move |pressed| {
-                        let Some(ch) = pressed.chars().next() else {
-                            return;
-                        };
-                        let at = now();
-                        let candidates: Vec<(SharedString, SharedString, bool)> =
-                            visible_focusable_keys()
-                                .into_iter()
-                                .map(|k| {
-                                    let label = item_label(k.as_str());
-                                    let disabled = item_disabled(k.as_str());
-                                    (k, label, disabled)
-                                })
-                                .collect();
-                        let from = cursor.get_untracked();
-                        let found = typeahead.with(|t| {
-                            let prefix = t.push(ch, at);
-                            find_typeahead(&candidates, from.as_deref(), prefix)
-                        });
-                        if let Some(target) = found {
-                            anchor.set(Some(target.clone()));
-                            move_cursor(target);
-                        }
-                    },
-                );
-            }
+            forward_is_right.set(!layout_rtl());
+            sync();
+            let keymap = prim.borrow().keymap();
+            let drive = drive.clone();
+            bind_keys(keymap, move |intent| {
+                let elapsed = now().saturating_duration_since(epoch).as_millis();
+                let now_ms = u64::try_from(elapsed).unwrap_or(u64::MAX);
+                drive(&|p| p.key(intent, now_ms));
+            });
         });
     }
 
     // Imperative controller handle (`TreeApi`).
     {
-        let apply_expanded = apply_expanded.clone();
-        let apply_open = apply_open.clone();
-        let apply_values = apply_values.clone();
-        let apply_checked = apply_checked.clone();
-        let item_disabled = item_disabled.clone();
-        let visible_focusable_keys = visible_focusable_keys.clone();
-
-        let expand_all_fn: Rc<dyn Fn() -> bool> = {
-            let apply_expanded = apply_expanded.clone();
-            Rc::new(move || {
-                let col = collection.get_untracked();
-                let mut next = active_expanded.get_untracked();
-                for k in col.keys() {
-                    if col.is_branch(k.as_str()) {
-                        next.push(k);
-                    }
-                }
-                apply_expanded(next, TreeExpandedChangeReason::Imperative)
-            })
-        };
-
         let reveal_fn: Rc<dyn Fn(&str)> = {
-            let apply_expanded = apply_expanded.clone();
-            let visible_focusable_keys = visible_focusable_keys.clone();
-            let item_disabled = item_disabled.clone();
+            let drive = drive.clone();
             Rc::new(move |target| {
-                let col = collection.get_untracked();
-                if !col.has(target) {
+                if !collection.get_untracked().has(target) {
                     return;
                 }
-                let open = active_expanded.get_untracked();
-                let missing: Vec<SharedString> = col
-                    .ancestors(target)
-                    .into_iter()
-                    .filter(|anc| !open.contains(anc))
-                    .collect();
-                if !missing.is_empty() {
-                    let mut next = open;
-                    next.extend(missing);
-                    apply_expanded(next, TreeExpandedChangeReason::Imperative);
-                }
-                let target_key = SharedString::from(target.to_owned());
-                if props.focusable_when_disabled.get_untracked() || !item_disabled(target) {
-                    cursor.set(Some(target_key.clone()));
-                }
-                let order = visible_focusable_keys();
-                if let Some(idx) = order.iter().position(|k| k.as_str() == target) {
-                    bring_row(idx);
-                    cx.emit(TreeEvent::Highlight(TreeHighlight {
-                        value: target_key,
-                        index: idx,
-                    }));
-                }
+                drive(&|p| p.reveal(&Key::from(target)));
                 root.focus();
             })
         };
 
         let focus_fn: FocusTargetFn = {
-            let visible_focusable_keys = visible_focusable_keys.clone();
+            let prim = prim.clone();
+            let sync = sync.clone();
             Rc::new(move |target| {
-                if let Some(key) = target {
-                    let order = visible_focusable_keys();
-                    if let Some(found) = order.into_iter().find(|k| k.as_str() == key) {
-                        cursor.set(Some(found));
+                if let Some(target) = target {
+                    sync();
+                    let found = prim.borrow().order().into_iter().find(|k| &**k == target);
+                    if found.is_some() {
+                        cursor.set(found);
                     }
                 }
                 root.focus();
             })
         };
 
+        let strings = |keys: Vec<Key>| keys.iter().map(ToString::to_string).collect();
+        let set_expanded = drive.clone();
+        let set_open = drive.clone();
+        let expand_all = drive.clone();
+        let set_values = drive.clone();
+        let set_checked = drive;
         cx.methods(TreeApi {
-            get_expanded: Rc::new(move || {
-                active_expanded
-                    .get_untracked()
-                    .into_iter()
-                    .map(|v| v.to_string())
-                    .collect()
+            get_expanded: Rc::new(move || strings(active_expanded.get_untracked())),
+            set_expanded: Rc::new(move |next, reason| {
+                set_expanded(&|p| p.set_expanded(next.clone(), reason))
             }),
-            set_expanded: apply_expanded,
-            set_open: apply_open,
-            expand_all: expand_all_fn,
-            get_value: Rc::new(move || active_value.get_untracked()),
-            set_values: apply_values,
-            get_checked: Rc::new(move || active_checked.get_untracked()),
-            set_checked: apply_checked,
+            set_open: Rc::new(move |key, open, reason| {
+                set_open(&|p| p.set_open(&Key::from(key), open, reason))
+            }),
+            expand_all: Rc::new(move || expand_all(&|p| p.expand_all())),
+            get_value: Rc::new(move || strings(active_value.get_untracked())),
+            set_values: Rc::new(move |next, reason| {
+                set_values(&|p| p.set_value(next.clone(), reason))
+            }),
+            get_checked: Rc::new(move || strings(active_checked.get_untracked())),
+            set_checked: Rc::new(move |next, reason| {
+                set_checked(&|p| p.set_checked(next.clone(), reason))
+            }),
             checked_state: Rc::new(move |key| {
                 if !props.checkable.get_untracked() {
                     return TreeCheckedState::Unchecked;
@@ -2254,29 +1459,27 @@ pub fn Tree(props: TreeProps, cx: Scope<TreeEvent>) -> impl IntoElement {
 
     provide_context(ctx.clone());
 
-    let root_view = view()
-        .element_ref(&root)
-        .role(AccessibilityRole::Tree)
-        .optional_label(props.accessibility_label)
-        .focusable(move || !props.disabled.get() || props.focusable_when_disabled.get())
-        .accessibility_state(move || AccessibilityState {
-            disabled: props.disabled.get(),
-            ..AccessibilityState::default()
-        })
-        .on_focus(move || focused.set(true))
-        .on_blur(move || focused.set(false))
-        .flex_1();
+    let root_view = apply_attrs(view().element_ref(&root), move || {
+        let disabled = props.disabled.get();
+        Attrs {
+            role: Some(Role::Tree),
+            disabled,
+            tab_stop: !disabled || props.focusable_when_disabled.get(),
+            ..Attrs::default()
+        }
+    })
+    .optional_label(props.accessibility_label)
+    .on_focus(move || focused.set(true))
+    .on_blur(move || focused.set(false))
+    .flex_1();
 
     if has_children {
         return root_view.child(props.children).into_element();
     }
 
-    let visible_rows = computed(move || {
-        let nodes: Vec<TreeNode> = data_items.get().iter().map(TreeNode::from).collect();
-        visible_tree_rows(&nodes, &keys_of(&active_expanded.get()))
-    });
+    let visible_rows =
+        computed(move || nodes.with(|n| visible_tree_rows(n, &active_expanded.get())));
     let render_item = props.render_item;
-
     let rows = virtual_list(
         move || visible_rows.with(Vec::len),
         move |at| {
@@ -2473,53 +1676,41 @@ pub fn TreeItem(props: TreeItemProps) -> impl IntoElement {
     view()
         .w_full()
         .child(
-            view()
-                .test_id(&format!("tree-row:{initial_value}"))
-                .role(AccessibilityRole::TreeItem)
-                .focusable(false)
-                .label(move || state.get().label)
-                .accessibility_level(move || state.get().level)
-                .accessibility_state(move || {
+            apply_attrs(
+                view().test_id(&format!("tree-row:{initial_value}")),
+                move || row_attrs(&state.get(), checkable.get()),
+            )
+            .label(move || state.get().label)
+            .accessibility_level(move || state.get().level)
+            .project_focused(move || state.get().focused)
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .w_full()
+            .pl(indent)
+            .pr_2()
+            .py_1()
+            .rounded(tokens::radius)
+            .bg(move || tokens::row_fill(state.get().selected))
+            .transition_colors()
+            .duration(motion::INSTANT)
+            .hover(move |style| {
+                style.bg(move || {
                     let s = state.get();
-                    AccessibilityState {
-                        selected: s.selected,
-                        disabled: s.disabled,
-                        expanded: s.branch.then_some(s.expanded),
-                        checked: checkable.get().then_some(s.checked.to_checked()),
-                        current: s.current.then_some(AccessibilityCurrent::Page),
-                        busy: s.loading || s.pending,
-                        ..AccessibilityState::default()
+                    if s.disabled {
+                        tokens::row_fill(s.selected)
+                    } else {
+                        tokens::hover()
                     }
                 })
-                .project_focused(move || state.get().focused)
-                .flex_row()
-                .flex_wrap()
-                .items_center()
-                .gap_2()
-                .w_full()
-                .pl(indent)
-                .pr_2()
-                .py_1()
-                .rounded(tokens::radius)
-                .bg(move || tokens::row_fill(state.get().selected))
-                .transition_colors()
-                .duration(motion::INSTANT)
-                .hover(move |style| {
-                    style.bg(move || {
-                        let s = state.get();
-                        if s.disabled {
-                            tokens::row_fill(s.selected)
-                        } else {
-                            tokens::hover()
-                        }
-                    })
-                })
-                .focus_visible(tokens::focus_ring)
-                .on_press(move |ev: &PressEvent| {
-                    let key = state.get_untracked().value;
-                    press(key, ev.modifiers, ev.clicks > 0);
-                })
-                .child(props.children),
+            })
+            .focus_visible(tokens::focus_ring)
+            .on_press(move |ev: &PressEvent| {
+                let key = state.get_untracked().value;
+                press(key, ev.modifiers, ev.clicks > 0);
+            })
+            .child(props.children),
         )
         .into_element()
 }
@@ -2565,15 +1756,17 @@ pub fn TreeGroup(props: TreeGroupProps) -> impl IntoElement {
             .unwrap_or_else(|| tree_ctx.as_ref().is_some_and(|ctx| ctx.keep_mounted.get()))
     });
 
-    view()
-        .role(AccessibilityRole::Group)
-        .w_full()
-        .accessibility_elements_hidden(move || !expanded.get())
-        .style_when(move || !expanded.get(), |s| s.hidden())
-        .child(when(
-            move || expanded.get() || keep_mounted.get(),
-            move || props.children,
-        ))
+    apply_attrs(view(), || Attrs {
+        role: Some(Role::Group),
+        ..Attrs::default()
+    })
+    .w_full()
+    .accessibility_elements_hidden(move || !expanded.get())
+    .style_when(move || !expanded.get(), |s| s.hidden())
+    .child(when(
+        move || expanded.get() || keep_mounted.get(),
+        move || props.children,
+    ))
 }
 
 /// Props for [`TreeItemLabel`].

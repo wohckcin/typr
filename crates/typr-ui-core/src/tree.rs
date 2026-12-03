@@ -596,22 +596,20 @@ impl TreePrimitive {
         out
     }
 
+    /// Opens `key`'s collapsed ancestors so it shows.
+    pub fn expand_to(&mut self, key: &Key) -> Outcome<TreeChange> {
+        let mut out = Outcome::none();
+        self.expand_to_into(key, &mut out);
+        out
+    }
+
     /// Opens `key`'s collapsed ancestors and puts the cursor on it.
     pub fn reveal(&mut self, key: &Key) -> Outcome<TreeChange> {
         let mut out = Outcome::none();
         if !self.collection.has(key) {
             return out;
         }
-        let missing: Vec<Key> = self
-            .collection
-            .ancestors(key)
-            .into_iter()
-            .filter(|a| !self.is_expanded(a))
-            .collect();
-        if !missing.is_empty() {
-            let next = self.expanded.get().iter().cloned().chain(missing).collect();
-            self.request_expanded(next, TreeExpandedChangeReason::Imperative, &mut out);
-        }
+        self.expand_to_into(key, &mut out);
         if self.focusable(key) {
             self.set_focus(key.clone(), &mut out);
         }
@@ -736,6 +734,19 @@ impl TreePrimitive {
         // An empty base: a range replaces the selection rather than adding to it.
         let range = selection::extend(&order, &anchor, to, &[], |k| !self.is_disabled(k));
         self.request_value(range, reason, out);
+    }
+
+    fn expand_to_into(&mut self, key: &Key, out: &mut Outcome<TreeChange>) {
+        let missing: Vec<Key> = self
+            .collection
+            .ancestors(key)
+            .into_iter()
+            .filter(|a| !self.is_expanded(a))
+            .collect();
+        if !missing.is_empty() {
+            let next = self.expanded.get().iter().cloned().chain(missing).collect();
+            self.request_expanded(next, TreeExpandedChangeReason::Imperative, out);
+        }
     }
 
     fn forward(&mut self, out: &mut Outcome<TreeChange>) {
