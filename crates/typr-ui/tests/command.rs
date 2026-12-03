@@ -9,7 +9,7 @@ use nsh_core::prelude::*;
 use nsh_core::time::Clock;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
-use typr::ui::command::{
+use typr_ui::command::{
     CommandAction, CommandEntry, CommandFilter, CommandItem, CommandQueryChange, CommandStatus,
     DEFAULT_PENDING_ANNOUNCEMENT, PENDING_ANNOUNCE_DELAY, command,
 };
@@ -38,7 +38,7 @@ fn announcements(app: &Headless) -> Vec<String> {
 
 #[component]
 fn FilterModesProbe() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     let filter = signal(CommandFilter::Fuzzy);
     let items = vec![
         CommandItem::new("open", "Open File").keywords(["browse"]),
@@ -49,17 +49,17 @@ fn FilterModesProbe() -> impl IntoElement {
         .flex_1()
         .gap_2()
         .child(
-            typr::ui::button::button()
+            typr_ui::button::button()
                 .label("UseContains")
                 .on_press(move || filter.set(CommandFilter::Contains)),
         )
         .child(
-            typr::ui::button::button()
+            typr_ui::button::button()
                 .label("UseStartsWith")
                 .on_press(move || filter.set(CommandFilter::StartsWith)),
         )
         .child(
-            typr::ui::button::button()
+            typr_ui::button::button()
                 .label("UseNone")
                 .on_press(move || filter.set(CommandFilter::None)),
         )
@@ -108,7 +108,7 @@ fn filter_modes_narrow_or_preserve_items_as_configured() -> Result<(), String> {
 
 #[component]
 fn EmptyItemsProbe() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     let empty_items = vec![CommandItem::new("recent", "Recent Card")];
     let items = vec![
         CommandItem::new("new", "New Card"),
@@ -140,7 +140,7 @@ fn empty_items_show_until_a_query_is_typed() -> Result<(), String> {
 
 #[component]
 fn QueryProbe() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     let controlled = signal(SharedString::from("save"));
     let observed = signal(SharedString::default());
     let items = vec![
@@ -158,7 +158,7 @@ fn QueryProbe() -> impl IntoElement {
             )
         }))
         .child(
-            typr::ui::button::button()
+            typr_ui::button::button()
                 .label("SetOpen")
                 .on_press(move || controlled.set("open".into())),
         )
@@ -197,7 +197,7 @@ fn controlled_and_default_queries_drive_displayed_items() -> Result<(), String> 
 
 #[component]
 fn PendingActionProbe() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     let pending = signal(None::<SharedString>);
     let runs = signal(0_u32);
     let last = signal(SharedString::from("none"));
@@ -217,7 +217,7 @@ fn PendingActionProbe() -> impl IntoElement {
             )
         }))
         .child(
-            typr::ui::button::button()
+            typr_ui::button::button()
                 .label("Finish")
                 .on_press(move || pending.set(None)),
         )
@@ -260,24 +260,24 @@ fn pending_command_ignores_duplicate_actions_until_cleared() -> Result<(), Strin
 
 #[component]
 fn StatusEmptyProbe() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     let status = signal(CommandStatus::Loading);
     let items = signal(vec![CommandItem::new("cached", "Cached item")]);
     view()
         .flex_1()
         .gap_2()
         .child(
-            typr::ui::button::button()
+            typr_ui::button::button()
                 .label("DoneLoading")
                 .on_press(move || status.set(CommandStatus::Idle)),
         )
         .child(
-            typr::ui::button::button()
+            typr_ui::button::button()
                 .label("ClearItems")
                 .on_press(move || items.set(Vec::new())),
         )
         .child(
-            typr::ui::button::button()
+            typr_ui::button::button()
                 .label("RestoreItems")
                 .on_press(move || items.set(vec![CommandItem::new("cached", "Cached item")])),
         )
@@ -320,7 +320,7 @@ fn loading_status_sets_listbox_busy_and_hides_empty_slot_until_idle() -> Result<
 
 #[component]
 fn AnnounceProbe() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     let show = signal(true);
     let pending_default = signal(None::<SharedString>);
     let pending_custom = signal(None::<SharedString>);
@@ -336,17 +336,17 @@ fn AnnounceProbe() -> impl IntoElement {
                 .on_action(move |a: &CommandAction| pending_default.set(Some(a.value.clone())))
         }))
         .child(
-            typr::ui::button::button()
+            typr_ui::button::button()
                 .label("StartDefault")
                 .on_press(move || pending_default.set(Some("run".into()))),
         )
         .child(
-            typr::ui::button::button()
+            typr_ui::button::button()
                 .label("StopDefault")
                 .on_press(move || pending_default.set(None)),
         )
         .child(
-            typr::ui::button::button()
+            typr_ui::button::button()
                 .label("Hide")
                 .on_press(move || show.set(false)),
         )
@@ -357,7 +357,7 @@ fn AnnounceProbe() -> impl IntoElement {
                 .pending_announcement("Running command"),
         )
         .child(
-            typr::ui::button::button()
+            typr_ui::button::button()
                 .label("StartCustom")
                 .on_press(move || pending_custom.set(Some("c".into()))),
         )
@@ -368,7 +368,7 @@ fn AnnounceProbe() -> impl IntoElement {
                 .pending_announcement(""),
         )
         .child(
-            typr::ui::button::button()
+            typr_ui::button::button()
                 .label("StartSilent")
                 .on_press(move || pending_silent.set(Some("s".into()))),
         )
@@ -424,7 +424,7 @@ fn pending_announcements_fire_at_one_second_and_cancel_when_settled_or_unmounted
 
 #[component]
 fn SlotsAndRendererProbe() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     let items = vec![CommandItem::new("alpha", "Alpha")];
     view().flex_1().child(
         command()

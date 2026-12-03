@@ -14,7 +14,7 @@ use nsh_core::prelude::*;
 use nsh_core::time::Clock;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
-use typr::ui::button::{
+use typr_ui::button::{
     ButtonState, DEFAULT_PENDING_ANNOUNCEMENT, PENDING_ANNOUNCE_DELAY, Variant, button,
 };
 
@@ -98,7 +98,7 @@ fn announcements(app: &Headless) -> Vec<String> {
 
 #[component]
 fn Probe() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     let count = signal(0_u32);
     view()
         .flex_row()
@@ -122,7 +122,7 @@ fn a_press_on_the_primary_button_runs_its_action() -> Result<(), String> {
 
 #[component]
 fn DisabledProbe() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     let first = signal(0_u32);
     let locked = signal(0_u32);
     let last = signal(0_u32);
@@ -170,7 +170,7 @@ fn a_disabled_button_refuses_presses_and_leaves_tab_order() -> Result<(), String
 
 #[component]
 fn FocusableDisabledProbe() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     let disabled = signal(false);
     let error = signal(None::<SharedString>);
     let should_fail = signal(true);
@@ -260,7 +260,7 @@ fn focusable_when_disabled_stays_in_tab_order_refuses_presses_and_keeps_error() 
 
 #[component]
 fn SyncErrorProbe() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     let fail = signal(true);
     let error = signal(None::<SharedString>);
     let runs = signal(0_u32);
@@ -308,7 +308,7 @@ fn a_sync_error_is_recorded_and_cleared_on_the_next_accepted_press() -> Result<(
 
 #[component]
 fn AsyncProbe() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     let pending = signal(false);
     let error = signal(None::<SharedString>);
     let gate = stored(Gate::new());
@@ -416,7 +416,7 @@ fn an_async_button_tracks_pending_keeps_focus_ignores_represses_and_handles_erro
 
 #[component]
 fn AnnounceDefaultProbe() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     let pending = signal(false);
     let gate = stored(Gate::new());
     view()
@@ -471,7 +471,7 @@ fn fast_settling_action_cancels_pending_announcement() -> Result<(), String> {
 
 #[component]
 fn AnnounceCustomAndEmptyProbe() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     let show = signal(true);
     let custom_pending = signal(false);
     let silent_pending = signal(false);

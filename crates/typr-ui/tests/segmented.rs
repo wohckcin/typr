@@ -4,11 +4,11 @@
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
-use typr::ui::segmented::segmented;
+use typr_ui::segmented::segmented;
 
 #[component]
 fn Probe() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     let chosen = signal(1_u8);
     view()
         .child(segmented(

@@ -4,7 +4,7 @@
   "version": "0.0.1",
   "appearance": "system",
   "root": "App",
-  "theme": "crates/typr/theme.json",
+  "theme": "crates/typr-ui/theme.json",
   "window": {
     "titleBar": {
       "style": "hidden",

@@ -3,11 +3,11 @@
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
-use typr::ui::rows::{rows, setting_row};
+use typr_ui::rows::{rows, setting_row};
 
 #[component]
 fn Probe() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     rows()
         .test_id("card")
         .child(setting_row(

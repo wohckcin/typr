@@ -8,7 +8,7 @@ use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_icon_lucide::Lucide;
 use nsh_testing::Headless;
-use typr::ui::{
+use typr_ui::{
     button::button,
     toggle::{
         Toggle, ToggleApi, ToggleGroup, ToggleGroupApi, ToggleGroupOrientation,
@@ -51,7 +51,7 @@ fn group_reason_name(reason: ToggleGroupValueChangeReason) -> &'static str {
 
 #[component]
 fn StandaloneProbe() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     let controlled = signal(false);
     let controlled_reason = signal(SharedString::from("none"));
     let uncontrolled = signal(true);
@@ -127,7 +127,7 @@ fn standalone_controlled_default_pressed_and_render_work() -> Result<(), String>
 
 #[component]
 fn DisabledProbe() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     let presses = signal(0_u32);
     let last_stop = signal("none");
 
@@ -188,7 +188,7 @@ fn disabled_leaves_tab_order_while_focusable_when_disabled_stays_reachable_and_s
 
 #[component]
 fn ToggleApiProbe() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     let toggle_ref = component_ref::<Toggle>();
     let locked_ref = component_ref::<Toggle>();
     let last = signal(SharedString::from("init"));
@@ -260,7 +260,7 @@ fn toggle_api_reads_writes_and_guards_noop_or_disabled() -> Result<(), String> {
 
 #[component]
 fn SingleGroupProbe() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     let deselectable_val = signal(SharedString::from("left"));
     let required_ref = component_ref::<ToggleGroup>();
     let required_val = signal(SharedString::from("day"));
@@ -342,7 +342,7 @@ fn single_group_switches_respects_deselectable_and_allows_api_clear() -> Result<
 
 #[component]
 fn MultiAndDisabledGroupProbe() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     let multi_ref = component_ref::<ToggleGroup>();
     let multi_val = signal(SharedString::from("none"));
     let locked_changes = signal(0_u32);
@@ -408,7 +408,7 @@ fn multi_group_preserves_strip_order_supports_api_and_disables_children() -> Res
 
 #[component]
 fn KeyboardGroupProbe() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     let horiz = signal(SharedString::from("none"));
     let vert = signal(SharedString::from("none"));
 

@@ -7,6 +7,7 @@ default-run = "typr_nsh"
 
 [dependencies]
 typr-core = { path = "../typr-core" }
+typr-ui = { path = "../typr-ui" }
 nsh-core.workspace = true
 nsh-base.workspace = true
 nsh-icon.workspace = true

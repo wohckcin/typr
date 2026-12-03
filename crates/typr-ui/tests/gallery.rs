@@ -4,7 +4,7 @@
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
-use typr::ui::{
+use typr_ui::{
     button::{ButtonState, Variant, button},
     checkbox::{CheckChange, check},
     input::{InputValueChange, input},
@@ -17,7 +17,7 @@ use typr::ui::{
 
 #[component]
 fn Gallery() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     let tab = signal(SharedString::from("notes"));
     let row = signal(0_usize);
     let open = signal(false);
@@ -29,7 +29,7 @@ fn Gallery() -> impl IntoElement {
     let sound = signal(false);
     let saving = signal(false);
     let save_runs = signal(0_u32);
-    let commands: typr::ui::overlay::Commands =
+    let commands: typr_ui::overlay::Commands =
         vec![("Rename", Box::new(move || renamed.set(true)))];
     view()
         .gap_3()

@@ -8,16 +8,16 @@ use nsh_testing::Headless;
 /// Renders what the tokens resolve to, so a test reads them where the engine has set them.
 #[component]
 fn Probe() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     view().child(text(move || {
         let theme = nsh_base::theme();
-        let backdrop = typr::ui::tokens::review_backdrop();
+        let backdrop = typr_ui::tokens::review_backdrop();
         format!(
             "custom={} differs={} is_background={} radius={}",
             theme.color("review-backdrop").is_some(),
             backdrop.light != backdrop.dark,
             backdrop == theme.background,
-            typr::ui::tokens::radius().0,
+            typr_ui::tokens::radius().0,
         )
     }))
 }
@@ -44,10 +44,10 @@ fn the_radius_is_the_themes() -> Result<(), String> {
 /// Renders what the success role resolves to, read where the engine has set the tokens.
 #[component]
 fn SuccessProbe() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     view().child(text(move || {
         let theme = nsh_base::theme();
-        let success = typr::ui::tokens::success();
+        let success = typr_ui::tokens::success();
         format!(
             "success_set={} success_differs={} success_is_foreground={}",
             theme.color("success").is_some(),

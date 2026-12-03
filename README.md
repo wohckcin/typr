@@ -18,7 +18,7 @@ Two crates in one workspace, so the backend can be tested and reused without a g
 The backend resolves no directories and reads no time zone: `Db::open` takes a path and every
 study-day query takes an offset, both supplied by the app in `crates/typr/src/paths.rs`.
 
-Screens are drawn only from `crates/typr/src/ui`, and only with the theme's tokens: `tests/tokens.rs`
+Screens are drawn only from `crates/typr-ui/src`, and only with the theme's tokens: `tests/tokens.rs`
 fails on a spacing, type, radius or colour literal, or on a `nsh_base` control used directly.
 
 ## Development workflow

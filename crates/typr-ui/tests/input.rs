@@ -8,7 +8,7 @@ use nsh_core::keymap::When;
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
-use typr::ui::{
+use typr_ui::{
     button::button,
     input::{Input, InputApi, InputSubmit, InputValueChange, InputValueChangeReason, input},
 };
@@ -31,7 +31,7 @@ fn reason_name(reason: InputValueChangeReason) -> &'static str {
 
 #[component]
 fn ControlledAndDefaultProbe() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     let controlled = signal(SharedString::from("hello"));
     let controlled_reason = signal(SharedString::from("none"));
     let uncontrolled_val = signal(SharedString::from("init"));
@@ -87,7 +87,7 @@ fn controlled_and_default_value_typing_report_input_change_reason() -> Result<()
 
 #[component]
 fn ClearableProbe() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     let val = signal(SharedString::default());
     let reason = signal(SharedString::from("none"));
     let outer_escapes = signal(0_u32);
@@ -174,7 +174,7 @@ fn clearable_button_and_escape_clear_with_clear_press_reason() -> Result<(), Str
 
 #[component]
 fn LockInvalidAndLabelProbe() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     let api_ref = component_ref::<Input>();
     let ro_ref = component_ref::<Input>();
     let dis_ref = component_ref::<Input>();
@@ -268,7 +268,7 @@ fn disabled_readonly_invalid_and_label_press_behave_correctly() -> Result<(), St
 
 #[component]
 fn ApiProbe() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     let api_ref = component_ref::<Input>();
     let observed = signal(SharedString::from("start"));
     let reason = signal(SharedString::from("none"));
@@ -355,7 +355,7 @@ fn input_api_handles_set_value_clear_reset_focus_and_noop_guards() -> Result<(),
 
 #[component]
 fn SubmitAdornmentsMaxLenProbe() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     let submitted = signal(SharedString::from("none"));
     let typed = signal(SharedString::default());
 

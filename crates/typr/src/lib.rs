@@ -17,7 +17,7 @@ pub mod logging;
 pub mod paths;
 pub mod screens;
 pub mod shell;
-pub mod ui;
+pub use typr_ui as ui;
 
 /// The app's root, which `nsh.json` names (`"root": "App"`) and the platform host starts.
 pub use shell::App;

@@ -3,14 +3,14 @@
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
-use typr::ui::{
+use typr_ui::{
     button::{Variant, button},
     size::Size,
 };
 
 #[component]
 fn Sizes() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     view()
         .gap_3()
         .p_4()
@@ -31,7 +31,7 @@ fn Sizes() -> impl IntoElement {
 
 #[component]
 fn RaisingText() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     view()
         .p_4()
         .child(button().variant(Variant::Primary).label("Save"))

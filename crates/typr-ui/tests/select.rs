@@ -7,7 +7,7 @@ use std::time::Duration;
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
-use typr::ui::{
+use typr_ui::{
     button::button,
     select::{
         OpenChangeReason, SelectEntry, SelectFilter, SelectGroup, SelectItem, SelectOpenChange,
@@ -24,7 +24,7 @@ where
 
 #[component]
 fn ValueProbe() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     let controlled = signal(None::<SharedString>);
     let uncontrolled_last = signal(SharedString::from("none"));
     let items = vec![
@@ -88,7 +88,7 @@ fn controlled_and_default_value_render_titles_and_report_changes() -> Result<(),
 
 #[component]
 fn OpenAndCancelProbe() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     let open = signal(false);
     let last_reason = signal(SharedString::from("none"));
     let cancelled = signal(0_u32);
@@ -154,7 +154,7 @@ fn open_state_reasons_and_escape_cancel_work() -> Result<(), String> {
 
 #[component]
 fn ClearableAndLockProbe() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     let value = signal(Some(SharedString::from("apple")));
     let ro_value = signal(Some(SharedString::from("apple")));
     let ro_changes = signal(0_u32);
@@ -229,7 +229,7 @@ fn clearable_disabled_and_read_only_behave_per_ui_sdk() -> Result<(), String> {
 
 #[component]
 fn SearchProbe() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     let filter = signal(SelectFilter::Contains);
     let last_query = signal(SharedString::from("init"));
     let items = vec![
@@ -295,7 +295,7 @@ fn searchable_filters_shows_empty_items_and_resets_query_on_close() -> Result<()
 
 #[component]
 fn StatusAndInvalidProbe() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     let status = signal(SelectStatus::Loading);
     let invalid = signal(true);
     view()
@@ -377,7 +377,7 @@ fn status_and_invalid_update_trigger_and_empty_state() -> Result<(), String> {
 
 #[component]
 fn CustomRenderersProbe() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     let items = vec![SelectItem::new("alpha", "Alpha").group("Letters")];
     view()
         .flex_1()

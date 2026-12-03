@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Refuses a literal or a base control in a screen.
 #
-# A screen draws with the tokens in `crates/typr/src/ui` (colours by role, radii, type and spacing
+# A screen draws with the tokens in `crates/typr-ui/src` (colours by role, radii, type and spacing
 # from the Tailwind scale), and with the app's own components, never with a `nsh_base` control or a
 # number of its own. The `ui` layer is where those values are named, so it is not checked here.
 #
@@ -51,7 +51,7 @@ for file in "${screens[@]}"; do
     continue
   fi
   if hits=$(grep -nE "$literal" "$file"); then
-    echo "check-tokens: $file writes a literal; take it from crates/typr/src/ui:" >&2
+    echo "check-tokens: $file writes a literal; take it from crates/typr-ui/src:" >&2
     printf '%s\n' "$hits" | sed "s|^|  $file:|" >&2
     status=1
   fi

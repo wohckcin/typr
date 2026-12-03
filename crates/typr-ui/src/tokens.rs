@@ -8,7 +8,7 @@ use nsh_base::{theme, tokens_of};
 use nsh_core::prelude::{AdaptiveColor, Points, Styled, px};
 
 /// The app's theme file: the default theme with the roles this app adds.
-pub const THEME: &str = include_str!("../../theme.json");
+pub const THEME: &str = include_str!("../theme.json");
 
 /// Installs [`THEME`] for the running engine.
 ///

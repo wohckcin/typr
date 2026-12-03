@@ -11,7 +11,7 @@ use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_icon_lucide::Lucide;
 use nsh_testing::Headless;
-use typr::ui::{
+use typr_ui::{
     button::button,
     input::{InputValueChange, input},
     tabs::{
@@ -55,7 +55,7 @@ fn reason_name(reason: TabsValueChangeReason) -> &'static str {
 
 #[component]
 fn UncontrolledAndDirectionProbe() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     let auto_changes = signal(0_u32);
     let last_dir = signal(SharedString::from("none"));
     let last_reason = signal(SharedString::from("none"));
@@ -137,7 +137,7 @@ fn uncontrolled_auto_selects_first_enabled_and_reports_direction() -> Result<(),
 
 #[component]
 fn ControlledProbe() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     let current = signal(SharedString::from("a"));
     let accept_b = signal(false);
 
@@ -190,7 +190,7 @@ fn controlled_value_follows_when_updated_and_stays_when_rejected() -> Result<(),
 
 #[component]
 fn PanelKeepMountedProbe() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     let kept_draft = signal(SharedString::new_static(""));
 
     view()
@@ -288,7 +288,7 @@ fn panels_unmount_by_default_while_keep_mounted_preserves_state() -> Result<(), 
 
 #[component]
 fn KeyboardNavigationProbe() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     let h_val = signal(SharedString::from("h1"));
     let v_val = signal(SharedString::from("v1"));
 
@@ -360,7 +360,7 @@ fn horizontal_and_vertical_keyboard_navigation_skips_disabled_and_wraps() -> Res
 
 #[component]
 fn ApiProbe() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     let api_ref = component_ref::<Tabs>();
     let last_op = signal(SharedString::from("none"));
     let last_reason = signal(SharedString::from("none"));
@@ -440,7 +440,7 @@ fn tabs_api_selects_clears_without_snapback_and_rejects_disabled_or_noop() -> Re
 
 #[component]
 fn CustomRenderProbe() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     view().flex_1().gap_3().p_4().child(
         tabs().default_value(Some("custom".into())).child(
             tabs_list()

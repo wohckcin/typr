@@ -12,7 +12,7 @@ use nsh_core::prelude::*;
 use nsh_core::{AccessibilityCurrent, Checked};
 use nsh_engine::EngineConfig;
 use nsh_testing::Headless;
-use typr::ui::{
+use typr_ui::{
     button::button,
     input::input,
     tree::{
@@ -77,7 +77,7 @@ fn sample_items() -> Vec<TreeItemData> {
 
 #[component]
 fn PathsAndExpandProbe() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     let expand_reason = signal(SharedString::from("none"));
     let selected = signal(SharedString::from("none"));
     let locked_expanded = signal(vec![SharedString::from("src")]);
@@ -165,7 +165,7 @@ fn paths_order_indicator_toggle_and_controlled_rejection_work() -> Result<(), St
 
 #[component]
 fn SelectionModesProbe() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     let single_val = signal(SharedString::from("none"));
     let single_reason = signal(SharedString::from("none"));
     let auto_val = signal(SharedString::from("none"));
@@ -306,7 +306,7 @@ fn selection_modes_manual_automatic_multiple_and_none_work() -> Result<(), Strin
 
 #[component]
 fn KeyboardNavigationProbe() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     let api_ref: ComponentRef<Tree> = component_ref();
     let expanded = signal(Vec::<SharedString>::new());
     let highlight = signal(SharedString::from("none"));
@@ -442,7 +442,7 @@ fn keyboard_navigation_deep_expand_star_typeahead_and_recovery_work() -> Result<
 
 #[component]
 fn CheckboxProbe() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     let checked = signal(Vec::<SharedString>::new());
     let reason = signal(SharedString::from("none"));
     let selected = signal(SharedString::from("none"));
@@ -531,7 +531,7 @@ fn tri_state_checkboxes_cascade_indeterminate_and_stay_separate_from_selection()
 
 #[component]
 fn CurrentPendingAndRenderProbe() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     let current = signal(Some(SharedString::from("src/ui/tree.rs")));
     let actions = signal(0_u32);
 
@@ -593,7 +593,7 @@ fn current_pending_loading_and_custom_render_item_work() -> Result<(), String> {
 
 #[component]
 fn ControllerProbe() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     let api_ref: ComponentRef<Tree> = component_ref();
     let status = signal(SharedString::from("init"));
     let highlight = signal(SharedString::from("none"));
@@ -697,7 +697,7 @@ fn ComposedCounter() -> impl IntoElement {
 
 #[component]
 fn ComposedProbe() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     let expanded = signal(Vec::<SharedString>::new());
     let checked = signal(Vec::<SharedString>::new());
 

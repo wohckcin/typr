@@ -1,0 +1,18 @@
+[package]
+name = "typr-ui"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+nsh-core.workspace = true
+nsh-base.workspace = true
+nsh-icon.workspace = true
+nsh-icon-lucide.workspace = true
+tracing = "0.1"
+
+[dev-dependencies]
+nsh-engine.workspace = true
+nsh-testing.workspace = true
+
+[lints]
+workspace = true

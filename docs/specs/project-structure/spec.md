@@ -60,15 +60,24 @@ its caller. The backend MUST NOT read the machine's timezone itself.
 - **THEN** its behaviour depends only on the offsets passed with each call, so a caller that supplies
   a zone still gets that zone's days
 
-### Requirement: The desktop crate is the only consumer of the toolkit
+### Requirement: The desktop crates are the only consumers of the toolkit
 
-Toolkit and windowing dependencies MUST appear only in the desktop crate. The binary, its screens and
-their screenshot tests remain a desktop concern.
+Toolkit and windowing dependencies MUST appear only in the desktop crates (`typr`, `typr-ui`). The
+binary, its screens and their screenshot tests remain a desktop concern.
 
 #### Scenario: Toolkit crates appear once
 
 - **WHEN** the whole workspace's dependency graph is inspected
-- **THEN** the `nsh-*` crates are reached only through the desktop crate
+- **THEN** the `nsh-*` crates are reached only through the desktop crates (`typr`, `typr-ui`)
+
+### Requirement: UI behaviours build without the toolkit
+
+The toolkit-free UI behaviours (`typr-ui-core`) MUST build without any `nsh-*` crate.
+
+#### Scenario: The behaviour crate has no toolkit dependency
+
+- **WHEN** `cargo tree -p typr-ui-core -e normal` is run
+- **THEN** no line names an `nsh-` crate
 
 #### Scenario: The app still draws after the move
 

@@ -3,14 +3,14 @@
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
-use typr::ui::{
+use typr_ui::{
     checkbox::{CheckChange, check},
     switch::{SwitchChange, switch},
 };
 
 #[component]
 fn Probe() -> impl IntoElement {
-    typr::ui::tokens::install();
+    typr_ui::tokens::install();
     let box_on = signal(false);
     let switch_on = signal(false);
     view()
