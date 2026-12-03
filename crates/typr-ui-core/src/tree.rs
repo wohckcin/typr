@@ -610,11 +610,10 @@ impl TreePrimitive {
             return out;
         }
         self.expand_to_into(key, &mut out);
+        // Highlight even while the key is still hidden: a controlled `expanded` shows it only once
+        // the owner applies the change, and the owner drops a highlight it cannot show.
         if self.focusable(key) {
-            self.set_focus(key.clone(), &mut out);
-        }
-        if self.order().contains(key) {
-            out.events.push(TreeChange::Highlight(key.clone()));
+            self.highlight(key.clone(), &mut out);
         }
         out
     }
@@ -1188,6 +1187,27 @@ mod tests {
         assert_eq!(expanded_change(&out), Some(keys(&["src/ui"])));
         assert_eq!(out.focus, Some(key("src")));
         assert_eq!(t.cursor(), Some(&key("src")));
+    }
+
+    #[test]
+    fn reveal_with_controlled_expanded_emits_expanded_then_highlight() {
+        let mut t = tree(TreeOptions {
+            expanded: Some(Vec::new()),
+            ..TreeOptions::default()
+        });
+        let out = t.reveal(&key("src/ui/leaf.rs"));
+        assert_eq!(
+            out.events,
+            vec![
+                TreeChange::Expanded(Change {
+                    value: keys(&["src", "src/ui"]),
+                    reason: TreeExpandedChangeReason::Imperative
+                }),
+                TreeChange::Highlight(key("src/ui/leaf.rs")),
+            ]
+        );
+        assert!(t.expanded().is_empty());
+        assert_eq!(out.focus, Some(key("src/ui/leaf.rs")));
     }
 
     #[test]

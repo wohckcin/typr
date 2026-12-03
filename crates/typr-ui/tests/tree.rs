@@ -686,6 +686,47 @@ fn imperative_tree_api_drives_expansion_selection_checks_and_reveal() -> Result<
 }
 
 #[component]
+fn ControlledRevealProbe() -> impl IntoElement {
+    typr_ui::tokens::install();
+    let api_ref: ComponentRef<Tree> = component_ref();
+    let expanded = signal(Vec::<SharedString>::new());
+    let highlight = signal(SharedString::from("none"));
+
+    view()
+        .flex_1()
+        .gap_2()
+        .p_4()
+        .child(text(move || format!("hi={}", highlight.get())))
+        .child(button().label("RevealLeaf").on_press(move || {
+            if let Some(a) = api_ref.api::<TreeApi>() {
+                a.reveal("src/ui/tree.rs".into());
+            }
+        }))
+        .child(
+            view().h(px(260.0)).child(
+                tree()
+                    .component_ref(&api_ref)
+                    .items(sample_items())
+                    .expanded(move || Some(expanded.get()))
+                    .on_expanded_change(move |ev: &TreeExpandedChange| {
+                        expanded.set(ev.expanded.clone());
+                    })
+                    .on_highlight(move |ev: &TreeHighlight| highlight.set(ev.value.clone())),
+            ),
+        )
+}
+
+#[test]
+fn reveal_highlights_through_a_controlled_expanded_prop() -> Result<(), String> {
+    let mut app = start::<ControlledRevealProbe>();
+    app.wait_for("hi=none")?;
+    app.press("role:button[RevealLeaf]")?;
+    app.wait_for("id:tree-row:src/ui/tree.rs")?;
+    app.wait_for("hi=src/ui/tree.rs")?;
+    Ok(())
+}
+
+#[component]
 fn ComposedCounter() -> impl IntoElement {
     let count = signal(0_u32);
     view().flex_row().gap_2().child(

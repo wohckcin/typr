@@ -1101,6 +1101,8 @@ pub fn Tree(props: TreeProps, cx: Scope<TreeEvent>) -> impl IntoElement {
     let cursor: Signal<Option<Key>> = signal(None);
     let viewable_range: Stored<Option<(usize, usize)>> = stored(None);
     let pending_scroll_row: Stored<Option<usize>> = stored(None);
+    // A highlight on an item a controlled `expanded` has not shown yet; sent once the owner shows it.
+    let pending_highlight: Stored<Option<Key>> = stored(None);
 
     let scroll_to = move |row: usize, (first, last): (usize, usize)| {
         if (first..=last).contains(&row) {
@@ -1237,12 +1239,18 @@ pub fn Tree(props: TreeProps, cx: Scope<TreeEvent>) -> impl IntoElement {
                         // A handler may have just changed controlled props, so re-sync first.
                         sync();
                         let index = prim.borrow().order().iter().position(|k| *k == key);
-                        if let Some(index) = index {
-                            bring_row(index);
-                            cx.emit(TreeEvent::Highlight(TreeHighlight {
-                                value: shared(&key),
-                                index,
-                            }));
+                        match index {
+                            Some(index) => {
+                                pending_highlight.replace(None);
+                                bring_row(index);
+                                cx.emit(TreeEvent::Highlight(TreeHighlight {
+                                    value: shared(&key),
+                                    index,
+                                }));
+                            }
+                            None => {
+                                pending_highlight.replace(Some(key));
+                            }
                         }
                     }
                 }
@@ -1338,6 +1346,16 @@ pub fn Tree(props: TreeProps, cx: Scope<TreeEvent>) -> impl IntoElement {
                 let next = prim.borrow().resting_cursor(cur.as_ref());
                 if next != cursor.get_untracked() {
                     cursor.set(next);
+                }
+                if let Some(key) = pending_highlight.replace(None) {
+                    let index = prim.borrow().order().iter().position(|k| *k == key);
+                    if let Some(index) = index {
+                        bring_row(index);
+                        cx.emit(TreeEvent::Highlight(TreeHighlight {
+                            value: shared(&key),
+                            index,
+                        }));
+                    }
                 }
             });
         });
