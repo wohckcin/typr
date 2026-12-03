@@ -3,7 +3,11 @@
 use nsh_core::element::JsObject;
 use nsh_core::prelude::*;
 
-use crate::ui::{input::field, status::badge, tokens};
+use crate::ui::{
+    input::{InputValueChange, input},
+    status::badge,
+    tokens,
+};
 
 /// One row of a card's field table: the name a template uses, the value typed for it, and whether
 /// the app computes it (which makes it read-only).
@@ -66,12 +70,12 @@ pub fn field_table(
                     .gap_1()
                     .child(text(name).text_xs().text_color(tokens::muted_foreground))
                     .child(
-                        field()
+                        input()
                             .placeholder("Value")
-                            .value(move || SharedString::from(value.get()))
-                            .on_change(move |ev: &crate::ui::input::FieldInput| {
-                                value.set(ev.text.clone());
-                                edit(&edited, &ev.text);
+                            .value(move || Some(SharedString::from(value.get())))
+                            .on_value_change(move |ev: &InputValueChange| {
+                                value.set(ev.value.to_string());
+                                edit(&edited, ev.value.as_str());
                             }),
                     ),
             );

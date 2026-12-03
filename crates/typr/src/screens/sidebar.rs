@@ -14,7 +14,13 @@ use typr_core::model::{Id, Snapshot};
 use nsh_icon::Icon;
 use nsh_icon_lucide::Lucide;
 
-use crate::ui::{input::name_field, rows::list_row, size, status::badge, tokens};
+use crate::ui::{
+    input::{InputSubmit, input},
+    rows::list_row,
+    size,
+    status::badge,
+    tokens,
+};
 
 /// The prefix of the key reported when a new deck's name is entered: `new-deck:<name>`.
 pub const NEW_DECK_PREFIX: &str = "new-deck:";
@@ -392,13 +398,20 @@ fn groups_view(state: Sidebar, pick: impl Fn(&SharedString) + Clone + 'static) -
 /// rows under that owner instead of a nested one the next render disposes.
 fn new_deck_row(state: Sidebar, pick: impl Fn(&SharedString) + Clone + 'static) -> AnyElement {
     if state.is_naming() {
-        name_field("Deck name", move |name: String| {
-            state.stop_naming();
-            if deck_name(&name).is_some() {
-                pick(&SharedString::from(format!("{NEW_DECK_PREFIX}{name}")));
-            }
-        })
-        .into_element()
+        input()
+            .size(size::Size::Sm)
+            .placeholder("Deck name")
+            .auto_focus(true)
+            .on_submit(move |ev: &InputSubmit| {
+                state.stop_naming();
+                if deck_name(ev.value.as_str()).is_some() {
+                    pick(&SharedString::from(format!(
+                        "{NEW_DECK_PREFIX}{}",
+                        ev.value
+                    )));
+                }
+            })
+            .into_element()
     } else {
         list_row()
             .title("New Deck")

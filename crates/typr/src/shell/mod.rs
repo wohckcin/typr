@@ -30,7 +30,7 @@ use crate::screens::sidebar::{
     NEW_DECK_PREFIX, Sidebar, due_counts, items_from, search_chord, sidebar,
 };
 use crate::ui::{
-    input::field_reachable,
+    input::{Input, InputValueChange, input},
     overlay::{self, Toasts},
     tokens,
 };
@@ -87,7 +87,7 @@ pub fn shell_over(
     }
 
     let query = signal(String::new());
-    let search_handle = element_ref();
+    let search_handle = component_ref::<Input>();
     let selection = signal(None::<Id>);
 
     let nav = LibraryNav::new(
@@ -277,11 +277,15 @@ pub fn shell_over(
                         )
                         .child(deck_delete),
                 )
-                .child(field_reachable(
-                    search_placeholder.clone(),
-                    query,
-                    &search_handle,
-                ))
+                .child(
+                    input()
+                        .component_ref(&search_handle)
+                        .placeholder(search_placeholder.clone())
+                        .value(move || Some(SharedString::from(query.get())))
+                        .on_value_change(move |ev: &InputValueChange| {
+                            query.set(ev.value.to_string())
+                        }),
+                )
                 .child(grid(
                     tiles,
                     selection,

@@ -6,7 +6,7 @@ use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
 use typr::ui::{
     button::{ButtonState, Variant, button},
-    input::{FieldInput, field},
+    input::{InputValueChange, input},
     overlay::{Toasts, anchored, command_menu, decision, toasts},
     rows::list_row,
     select::{SelectItem, SelectValueChange, select},
@@ -36,10 +36,12 @@ fn Gallery() -> impl IntoElement {
         .gap_3()
         .p_4()
         .child(
-            field()
+            input()
                 .placeholder("Search")
-                .value(move || SharedString::from(draft.get()))
-                .on_change(move |input: &FieldInput| draft.set(input.text.clone())),
+                .value(move || Some(SharedString::from(draft.get())))
+                .on_value_change(move |input: &InputValueChange| {
+                    draft.set(input.value.to_string())
+                }),
         )
         .child(
             check()

@@ -15,7 +15,7 @@ use typr_core::store::Db;
 
 use crate::ui::{
     button::{Variant, action, button},
-    input::field,
+    input::{InputValueChange, input},
     rows::{rows, setting_row},
     segmented::segmented,
     size::Size,
@@ -133,12 +133,12 @@ fn cap_control(values: Values, accept: impl Fn() + 'static) -> impl IntoElement 
                 .gap_2()
                 .child(
                     view().w_20().child(
-                        field()
+                        input()
                             .size(Size::Sm)
                             .placeholder("20")
-                            .value(move || SharedString::from(values.cap_text.get()))
-                            .on_change(move |ev: &crate::ui::input::FieldInput| {
-                                values.cap_text.set(ev.text.clone())
+                            .value(move || Some(SharedString::from(values.cap_text.get())))
+                            .on_value_change(move |ev: &InputValueChange| {
+                                values.cap_text.set(ev.value.to_string())
                             }),
                     ),
                 )

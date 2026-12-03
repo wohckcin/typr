@@ -21,7 +21,7 @@ pub(super) struct LibraryNav {
     query: Signal<String>,
     selection: Signal<Option<Id>>,
     screen: Signal<Screen>,
-    search_handle: ElementRef,
+    search_handle: ComponentRef<crate::ui::input::Input>,
     bridge: StoreBridge,
 }
 
@@ -32,7 +32,7 @@ impl LibraryNav {
         query: Signal<String>,
         selection: Signal<Option<Id>>,
         screen: Signal<Screen>,
-        search_handle: ElementRef,
+        search_handle: ComponentRef<crate::ui::input::Input>,
         bridge: StoreBridge,
     ) -> Self {
         let nav = Self {
@@ -117,7 +117,9 @@ impl LibraryNav {
 
     /// Focuses the library search input.
     pub(super) fn focus_search(&self) {
-        self.search_handle.focus();
+        if let Some(api) = self.search_handle.api::<crate::ui::input::InputApi>() {
+            api.focus();
+        }
     }
 
     /// The selected card leaves the list when a filter stops matching it: nothing stays highlighted.
