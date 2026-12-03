@@ -14,7 +14,7 @@ use typr_core::model::{Id, Snapshot};
 use nsh_icon::Icon;
 use nsh_icon_lucide::Lucide;
 
-use crate::ui::{choice::list_row, input::name_field, size, status::badge, tokens};
+use crate::ui::{input::name_field, rows::list_row, size, status::badge, tokens};
 
 /// The prefix of the key reported when a new deck's name is entered: `new-deck:<name>`.
 pub const NEW_DECK_PREFIX: &str = "new-deck:";

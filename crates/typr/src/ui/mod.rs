@@ -6,7 +6,6 @@
 //! `tests/tokens.rs` looks for.
 
 pub mod button;
-pub mod choice;
 pub mod command;
 pub mod input;
 pub mod markdown_support;
@@ -15,11 +14,13 @@ pub mod overlay;
 pub mod prose;
 pub mod rows;
 pub mod segmented;
+pub mod select;
 pub mod size;
 pub mod source;
 pub mod status;
 pub mod surface;
 pub mod table;
+pub mod tabs;
 pub mod toggle;
 pub mod tokens;
 pub mod tree;

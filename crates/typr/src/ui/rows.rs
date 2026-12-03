@@ -4,9 +4,11 @@
 //! so every line between two rows is drawn once, by the card, and a row hidden by a search leaves
 //! neither a double line nor a stray one.
 
+use nsh_base::button as base_button;
+use nsh_core::element::Prop;
 use nsh_core::prelude::*;
 
-use super::{size::Size, tokens};
+use super::{motion, size::Size, tokens};
 
 /// The card holding `rows`, drawn by the caller as [`setting_row`]s.
 pub fn rows() -> View {
@@ -34,4 +36,95 @@ pub fn setting_row(label: &'static str, control: impl IntoElement) -> impl IntoE
         .bg(tokens::card)
         .child(text(label).text_sm().text_color(tokens::foreground))
         .child(control)
+}
+
+/// A row's props.
+#[derive(Clone, PartialEq, Props)]
+#[non_exhaustive]
+pub struct ListRowProps {
+    /// The words on the row.
+    pub title: Prop<SharedString>,
+    /// Whether it is the row in force.
+    #[prop(default)]
+    pub selected: Prop<bool>,
+    /// The glyph before the words; it decorates the title and is not announced.
+    #[prop(default)]
+    pub icon: Prop<SharedString>,
+    /// Words at the trailing edge, such as a chord.
+    #[prop(default)]
+    pub trailing: Prop<Option<SharedString>>,
+    /// No presses; the row reads dimmed.
+    #[prop(default)]
+    pub disabled: Prop<bool>,
+    /// Drawn as a bordered field rather than a bare row.
+    #[prop(default)]
+    pub outlined: Prop<bool>,
+}
+
+/// What a row reports.
+#[derive(Event)]
+pub enum ListRowEvent {
+    /// Pressed.
+    Press,
+}
+
+/// A selectable row: its own surface shows the selection, not a marker at the edge.
+///
+/// A control's props are made by the component that owns the control: a prop made in the region
+/// that renders a list is read after that region goes, and the engine logs "a prop read or written
+/// after its owner was disposed". `tests/startup.rs` holds the rule.
+#[component]
+pub fn ListRow(props: ListRowProps, cx: Scope<ListRowEvent>) -> impl IntoElement {
+    // A row is a control like any other: it says what it is, answers hover and press, and shows the
+    // keyboard's ring while the focus is on it.
+    let outlined = props.outlined.get_untracked();
+    let tone = move || {
+        if props.disabled.get() {
+            tokens::muted_foreground()
+        } else {
+            tokens::foreground()
+        }
+    };
+    let mut row = base_button();
+    if outlined {
+        row = row.border_1().border_color(tokens::border);
+    }
+    row.on_press(move || cx.emit(ListRowEvent::Press))
+        .disabled(move || props.disabled.get())
+        .selected(move || props.selected.get())
+        .w_full()
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .px_2()
+        .py_1()
+        .rounded(tokens::radius)
+        .bg(move || tokens::row_fill(props.selected.get()))
+        // Hover is a wash weaker than the selected fill, and a press deepens it; a row does not
+        // scale, because its fill is the state.
+        .transition_colors()
+        .duration(motion::INSTANT)
+        .hover(|style| style.bg(move || tokens::hover().opacity(0.6)))
+        .active(|style| style.bg(move || tokens::hover().opacity(0.9)))
+        .focus_visible(tokens::focus_ring)
+        .child(dynamic(move || {
+            let glyph = props.icon.get();
+            if glyph.is_empty() {
+                view().into_element()
+            } else {
+                view()
+                    .text_color(tone)
+                    .child(nsh_icon::icon(glyph))
+                    .into_element()
+            }
+        }))
+        .child(text(props.title).text_sm().text_color(tone))
+        .child(view().flex_1())
+        .child(dynamic(move || match props.trailing.get() {
+            Some(words) => text(words)
+                .text_xs()
+                .text_color(tokens::muted_foreground)
+                .into_element(),
+            None => view().into_element(),
+        }))
 }

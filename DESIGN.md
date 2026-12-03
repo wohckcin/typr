@@ -99,7 +99,7 @@ base element owns the keyboard model, the states it reports and what a screen re
 | Review history | `table` with four columns | `ui/table.rs` |
 | Sidebar decks | `tree`, folding through the element's own expansion | `ui/tree.rs` |
 | Settings toggles and checks | `switch` and `checkbox` | `ui/toggle.rs` |
-| Deck and view pickers | `select`, `tabs` | `ui/choice.rs` |
+| Deck and view pickers | `select`, `tabs` | `ui/select.rs`, `ui/tabs.rs` |
 | Card text fields | `input` | `ui/input.rs` |
 | Card source, embeds | `editor`, `text_view` | `ui/source.rs`, `ui/prose` |
 | Dialogs, menus, popovers, toasts | `dialog`, `menu`, `popover`, `toast` | `ui/overlay.rs`, `ui/status.rs` |
@@ -110,7 +110,7 @@ Hand-built, and why:
 | Element | Why it is not a base element |
 |---|---|
 | `Keycap` (`ui/status.rs:57`) | The base crate has `keys.rs`, which reads and binds keystrokes but draws no keycap: a chord is a bordered name with the app's radius and type. |
-| `list_row` (`ui/choice.rs`) | The base `listbox` is a selection model; a sidebar row is a label with a chosen state the app owns. |
+| `list_row` (`ui/rows.rs`) | The base `listbox` is a selection model; a sidebar row is a label with a chosen state the app owns. |
 | `badge`, `status_line` | A count and a state are text with the app's tokens, not controls. |
 
 ## Appearance, without pictures

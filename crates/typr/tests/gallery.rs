@@ -1,15 +1,16 @@
 //! The ui gallery: every component the app's screens are built from, in one place, pressed by
 //! the user's steps. A component that breaks here breaks every screen that uses it.
 
-use nsh_base::SelectItem;
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
 use typr::ui::{
     button::{ButtonState, Variant, button},
-    choice::{Choice, TabSelect, choose, list_row, tab_row},
     input::{FieldInput, field},
     overlay::{Toasts, anchored, command_menu, decision, toasts},
+    rows::list_row,
+    select::{SelectItem, SelectValueChange, select},
+    tabs::{TabSelect, tab_row},
     toggle::{CheckChange, ToggleChange, check, toggle},
 };
 
@@ -120,13 +121,15 @@ fn Gallery() -> impl IntoElement {
             text("Shipped"),
         ))
         .child(
-            choose()
-                .options(vec![
+            select()
+                .items(vec![
                     SelectItem::new("apple", "Apple"),
                     SelectItem::new("kiwi", "Kiwi"),
                 ])
-                .chosen(move || chosen.get())
-                .on_change(move |next: &Choice| chosen.set(next.value.clone())),
+                .value(move || chosen.get())
+                .placeholder("Choose")
+                .accessibility_label("Choose")
+                .on_value_change(move |next: &SelectValueChange| chosen.set(next.value.clone())),
         )
         .child(text(move || format!("renamed={}", renamed.get())))
         .child(
