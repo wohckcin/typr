@@ -45,7 +45,7 @@ if [ "$#" -gt 0 ]; then
     esac
   done
 else
-  while IFS= read -r file; do renderer+=("$file"); done < <(find crates/typr-ui/src -name '*.rs' ! -name adapter.rs | sort)
+  while IFS= read -r file; do renderer+=("$file"); done < <(find crates/typr-ui/src -name '*.rs' ! -path crates/typr-ui/src/adapter.rs | sort)
 fi
 
 # Any pixel length or colour constructor written directly in a screen (`px(..)`, `rgb(..)`, `hsla(..)`).
