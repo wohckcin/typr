@@ -75,14 +75,15 @@ binary, its screens and their screenshot tests remain a desktop concern.
 - **WHEN** the desktop crate's screenshot tests run on a supported platform
 - **THEN** every screen's screenshot is written and is not empty
 
-### Requirement: UI behaviours build without the toolkit
+### Requirement: UI behaviour comes from nsh_base
 
-The toolkit-free UI behaviours (`typr-ui-core`) MUST build without any `nsh-*` crate.
+`typr-ui` MUST only style the `nsh_base` controls it wraps. Keys, focus, roles and state stay in
+`nsh_base`.
 
-#### Scenario: The behaviour crate has no toolkit dependency
+#### Scenario: A styled component declares no keys or roles
 
-- **WHEN** `cargo tree -p typr-ui-core -e normal` is run
-- **THEN** no line names an `nsh-` crate
+- **WHEN** `scripts/check-tokens.sh` runs over `crates/typr-ui/src`
+- **THEN** no file calls `on_key_with(` or `.role(`
 
 ### Requirement: A library written before the split opens unchanged
 
