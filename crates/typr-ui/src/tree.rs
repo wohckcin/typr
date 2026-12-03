@@ -8,14 +8,21 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use nsh_core::element::{
-    JsHost, JsIn, JsKind, JsObject, JsOwned, Prop, PropEnum, PropError, Renderer, TsTypes,
-    layout_rtl,
+    JsHost, JsIn, JsKind, JsObject, JsOwned, Prop, PropError, Renderer, TsTypes, layout_rtl,
 };
 use nsh_core::keymap::{Modifiers, When};
 use nsh_core::prelude::*;
 use nsh_core::time::{Instant, now};
-use nsh_core::{AccessibilityCurrent, AccessibilityState, Checked};
+use nsh_core::{AccessibilityCurrent, AccessibilityState};
 use nsh_icon_lucide::Lucide;
+
+use typr_ui_core::{Key, TreeNode};
+pub use typr_ui_core::{
+    TreeActivation, TreeCheckStrategy, TreeCheckedChangeReason, TreeCheckedState, TreeCollection,
+    TreeCollectionNode, TreeExpandedChangeReason, TreeMode, TreePosition, TreeRow,
+    TreeValueChangeReason, create_tree_collection, toggle_tree_checked, tree_checked_states,
+    tree_data_nodes, tree_from_paths, visible_tree_rows,
+};
 
 use super::{motion, tokens};
 
@@ -29,100 +36,82 @@ pub const PENDING_ANNOUNCE_DELAY: Duration = Duration::from_secs(1);
 const TYPEAHEAD_RESET: Duration = Duration::from_millis(1000);
 const IN_VIEW: Percentage = Percentage(0.995);
 
-/// How many items can be selected at once, matching `TreeMode` in `ui-sdk`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PropEnum)]
-pub enum TreeMode {
-    /// Items cannot be selected (e.g. a navigation or action tree). Checkboxes may still be used.
-    None,
-    /// At most one item is selected at a time.
-    #[default]
-    Single,
-    /// Multiple items can be selected at a time.
-    Multiple,
-}
-
-/// Whether moving keyboard focus automatically changes selection in [`TreeMode::Single`].
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PropEnum)]
-pub enum TreeActivation {
-    /// Arrow keys only move highlight/focus; Enter, Space, or pressing selects.
-    #[default]
-    Manual,
-    /// Arrow keys and typeahead immediately select the focused item when `mode == Single`.
-    Automatic,
-}
-
-/// Which items [`TreeProps::checked`] and [`TreeCheckedChange::checked`] report when `checkable`,
-/// matching `TreeCheckStrategy` in `ui-sdk`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PropEnum)]
-pub enum TreeCheckStrategy {
-    /// Reports only checked leaf keys. A branch reads checked when all its leaves are checked.
-    #[default]
-    Leaf,
-    /// Reports the outermost fully checked keys so a checked branch stands for its whole subtree.
-    Trunk,
-    /// Reports every fully checked key, both branches and leaves.
-    Branch,
-    /// Treats each item independently with no parent/child cascading and no indeterminate state.
-    Independent,
-}
-
-/// Tri-state checkbox status for an item, matching `TreeCheckedState` in `ui-sdk`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PropEnum)]
-pub enum TreeCheckedState {
-    /// Not checked.
-    #[default]
-    Unchecked,
-    /// Fully checked.
-    Checked,
-    /// Partially checked (some, not all, descendant leaves are checked).
-    Indeterminate,
-}
-
-impl TreeCheckedState {
-    /// Converts to [`Checked`] for platform accessibility state.
-    pub fn to_checked(self) -> Checked {
-        match self {
-            Self::Unchecked => Checked::False,
-            Self::Checked => Checked::True,
-            Self::Indeterminate => Checked::Mixed,
+impl From<&TreeItemData> for TreeNode {
+    fn from(item: &TreeItemData) -> Self {
+        Self {
+            key: Key::from(item.value.as_str()),
+            label: Rc::from(item.label.as_str()),
+            branch: item.branch,
+            disabled: item.disabled,
+            children: item.children.iter().map(TreeNode::from).collect(),
         }
     }
 }
 
-/// Why expanded branches changed, matching `TreeExpandedChangeReason` in `ui-sdk`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PropEnum)]
-pub enum TreeExpandedChangeReason {
-    /// A branch row was pressed or activated with Enter.
-    #[default]
-    ItemPress,
-    /// A branch's disclosure indicator was pressed.
-    TriggerPress,
-    /// Keyboard arrow keys or `*` (`shift+8`) expanded/collapsed.
-    ListNavigation,
-    /// Changed via [`TreeApi`] or `current` auto-reveal.
-    Imperative,
+/// Converts a core node into data (without an icon); only paths-built trees come this way.
+fn item_from_node(node: &TreeNode) -> TreeItemData {
+    TreeItemData {
+        value: shared(&node.key),
+        label: shared(&node.label),
+        children: node.children.iter().map(item_from_node).collect(),
+        branch: node.branch,
+        disabled: node.disabled,
+        icon: None,
+    }
 }
 
-/// Why the tree's selection changed, matching `TreeValueChangeReason` in `ui-sdk`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PropEnum)]
-pub enum TreeValueChangeReason {
-    /// An item was pressed, or selected with Enter/Space.
-    #[default]
-    ItemPress,
-    /// Keyboard navigation or typeahead updated selection (or `Automatic` activation).
-    ListNavigation,
-    /// Changed via [`TreeApi`].
-    Imperative,
+fn shared(text: &str) -> SharedString {
+    SharedString::from(text.to_owned())
 }
 
-/// Why checked items changed, matching `TreeCheckedChangeReason` in `ui-sdk`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PropEnum)]
-pub enum TreeCheckedChangeReason {
-    /// A checkbox or Space key toggled a checked state.
-    #[default]
-    ItemPress,
-    /// Changed via [`TreeApi`].
-    Imperative,
+fn keys_of(values: &[SharedString]) -> Vec<Key> {
+    values.iter().map(|v| Key::from(v.as_str())).collect()
+}
+
+fn shared_of(keys: Vec<Key>) -> Vec<SharedString> {
+    keys.iter().map(|k| shared(k)).collect()
+}
+
+/// The core collection with its keys as [`SharedString`], the toolkit's own key type.
+#[derive(Clone, PartialEq)]
+struct SharedCollection(TreeCollection);
+
+impl SharedCollection {
+    fn has(&self, key: &str) -> bool {
+        self.0.has(key)
+    }
+
+    fn parent(&self, key: &str) -> Option<SharedString> {
+        self.0.parent(key).map(|p| shared(p))
+    }
+
+    fn children(&self, key: Option<&str>) -> Vec<SharedString> {
+        shared_of(self.0.children(key).to_vec())
+    }
+
+    fn level(&self, key: &str) -> usize {
+        self.0.level(key)
+    }
+
+    fn is_branch(&self, key: &str) -> bool {
+        self.0.is_branch(key)
+    }
+
+    fn ancestors(&self, key: &str) -> Vec<SharedString> {
+        shared_of(self.0.ancestors(key))
+    }
+
+    fn descendants(&self, key: &str) -> Vec<SharedString> {
+        shared_of(self.0.descendants(key))
+    }
+
+    fn keys(&self) -> Vec<SharedString> {
+        shared_of(self.0.keys())
+    }
+
+    fn visible(&self, expanded: &[SharedString]) -> Vec<SharedString> {
+        shared_of(self.0.visible(&keys_of(expanded)))
+    }
 }
 
 /// Controlled or uncontrolled selection value for [`Tree`] (JS: `string | string[] | null`).
@@ -275,507 +264,6 @@ impl TreeItemData {
     /// Returns `true` if this item has children or was marked as a branch.
     pub fn is_branch(&self) -> bool {
         self.branch || !self.children.is_empty()
-    }
-}
-
-/// One node of a [`TreeCollection`], matching `TreeCollectionNode` in `ui-sdk`.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct TreeCollectionNode {
-    /// Unique node key.
-    pub key: SharedString,
-    /// Parent node key, or `None` at the top level.
-    pub parent: Option<SharedString>,
-    /// Whether this node is a branch even if no child nodes are currently listed.
-    pub branch: bool,
-}
-
-impl TreeCollectionNode {
-    /// Constructs a [`TreeCollectionNode`].
-    pub fn new(key: impl Into<SharedString>, parent: Option<SharedString>, branch: bool) -> Self {
-        Self {
-            key: key.into(),
-            parent,
-            branch,
-        }
-    }
-}
-
-/// 1-based sibling position matching `TreeCollection::position` in `ui-sdk`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct TreePosition {
-    /// 1-based index among siblings (`0` when absent).
-    pub index: usize,
-    /// Total number of siblings (`0` when absent).
-    pub size: usize,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct CollectionEntry {
-    parent: Option<SharedString>,
-    children: Vec<SharedString>,
-    branch: bool,
-    index: usize,
-}
-
-/// Pure structural lookup table for a tree, matching `createTreeCollection` in `ui-sdk`.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct TreeCollection {
-    roots: Vec<SharedString>,
-    entries: HashMap<SharedString, CollectionEntry>,
-}
-
-/// Builds a [`TreeCollection`] from nodes in parent-before-child order.
-pub fn create_tree_collection(
-    nodes: impl IntoIterator<Item = TreeCollectionNode>,
-) -> TreeCollection {
-    let mut order: Vec<SharedString> = Vec::new();
-    let mut entries: HashMap<SharedString, CollectionEntry> = HashMap::new();
-    for node in nodes {
-        if entries.contains_key(&node.key) {
-            continue;
-        }
-        order.push(node.key.clone());
-        entries.insert(
-            node.key,
-            CollectionEntry {
-                parent: node.parent,
-                children: Vec::new(),
-                branch: node.branch,
-                index: 0,
-            },
-        );
-    }
-
-    let mut roots: Vec<SharedString> = Vec::new();
-    for key in &order {
-        let raw_parent = entries.get(key).and_then(|e| e.parent.clone());
-        let resolved_parent = raw_parent.filter(|p| p != key && entries.contains_key(p.as_str()));
-        if let Some(entry) = entries.get_mut(key) {
-            entry.parent = resolved_parent.clone();
-        }
-        let pos = if let Some(parent_key) = resolved_parent {
-            let parent_entry = entries.get_mut(&parent_key).expect("checked parent exists");
-            parent_entry.children.push(key.clone());
-            parent_entry.children.len()
-        } else {
-            roots.push(key.clone());
-            roots.len()
-        };
-        if let Some(entry) = entries.get_mut(key) {
-            entry.index = pos;
-        }
-    }
-
-    TreeCollection { roots, entries }
-}
-
-impl TreeCollection {
-    /// Number of nodes in the collection.
-    pub fn size(&self) -> usize {
-        self.entries.len()
-    }
-
-    /// Returns `true` if `key` exists in the collection.
-    pub fn has(&self, key: &str) -> bool {
-        self.entries.contains_key(key)
-    }
-
-    /// Returns the parent key of `key`, or `None` for top-level or missing keys.
-    pub fn parent(&self, key: &str) -> Option<&SharedString> {
-        self.entries
-            .get(key)
-            .and_then(|entry| entry.parent.as_ref())
-    }
-
-    /// Returns the direct child keys of `key`, or top-level keys when `key` is `None`.
-    pub fn children(&self, key: Option<&str>) -> &[SharedString] {
-        match key {
-            None => &self.roots,
-            Some(k) => self
-                .entries
-                .get(k)
-                .map_or(&[], |entry| entry.children.as_slice()),
-        }
-    }
-
-    /// Returns `true` if `key` has children or was marked as a branch.
-    pub fn is_branch(&self, key: &str) -> bool {
-        self.entries
-            .get(key)
-            .is_some_and(|entry| entry.branch || !entry.children.is_empty())
-    }
-
-    /// Returns the 1-based depth of `key` (`1` for top-level items).
-    pub fn level(&self, key: &str) -> usize {
-        self.ancestors(key).len() + 1
-    }
-
-    /// Returns the 1-based position of `key` among its siblings (`{ index: 0, size: 0 }` if absent).
-    pub fn position(&self, key: &str) -> TreePosition {
-        let Some(entry) = self.entries.get(key) else {
-            return TreePosition::default();
-        };
-        let size = self.children(entry.parent.as_deref()).len();
-        TreePosition {
-            index: entry.index,
-            size,
-        }
-    }
-
-    /// Returns ancestor keys from outermost root down to immediate parent.
-    pub fn ancestors(&self, key: &str) -> Vec<SharedString> {
-        let mut found = Vec::new();
-        let mut seen = HashSet::new();
-        seen.insert(key);
-        let mut cursor = self.parent(key);
-        while let Some(up) = cursor {
-            if !seen.insert(up.as_str()) {
-                break;
-            }
-            found.push(up.clone());
-            cursor = self.parent(up.as_str());
-        }
-        found.reverse();
-        found
-    }
-
-    fn walk<'a>(
-        &'a self,
-        parent: Option<&str>,
-        enter: &impl Fn(&str) -> bool,
-        seen: &mut HashSet<&'a str>,
-        into: &mut Vec<SharedString>,
-    ) {
-        for child in self.children(parent) {
-            if !seen.insert(child.as_str()) {
-                continue;
-            }
-            into.push(child.clone());
-            if enter(child.as_str()) {
-                self.walk(Some(child.as_str()), enter, seen, into);
-            }
-        }
-    }
-
-    /// Returns all descendant keys under `key` in depth-first pre-order.
-    pub fn descendants(&self, key: &str) -> Vec<SharedString> {
-        let mut out = Vec::new();
-        let mut seen = HashSet::new();
-        seen.insert(key);
-        self.walk(Some(key), &|_| true, &mut seen, &mut out);
-        out
-    }
-
-    /// Returns all keys in depth-first pre-order.
-    pub fn keys(&self) -> Vec<SharedString> {
-        let mut out = Vec::new();
-        let mut seen = HashSet::new();
-        self.walk(None, &|_| true, &mut seen, &mut out);
-        out
-    }
-
-    /// Returns visible keys in display order when branches in `expanded` are open.
-    pub fn visible(&self, expanded: &[SharedString]) -> Vec<SharedString> {
-        let open: HashSet<&str> = expanded.iter().map(SharedString::as_str).collect();
-        let mut out = Vec::new();
-        let mut seen = HashSet::new();
-        self.walk(None, &|k| open.contains(k), &mut seen, &mut out);
-        out
-    }
-}
-
-/// Converts nested [`TreeItemData`] into flat [`TreeCollectionNode`] records, parents before children.
-pub fn tree_data_nodes(items: &[TreeItemData]) -> Vec<TreeCollectionNode> {
-    fn push(
-        items: &[TreeItemData],
-        parent: Option<&SharedString>,
-        into: &mut Vec<TreeCollectionNode>,
-    ) {
-        for item in items {
-            into.push(TreeCollectionNode::new(
-                item.value.clone(),
-                parent.cloned(),
-                item.is_branch(),
-            ));
-            if !item.children.is_empty() {
-                push(&item.children, Some(&item.value), into);
-            }
-        }
-    }
-    let mut nodes = Vec::new();
-    push(items, None, &mut nodes);
-    nodes
-}
-
-/// Builds hierarchical [`TreeItemData`] from slash-separated paths, folders before files.
-///
-/// A trailing `/` marks an empty folder (`branch: true`).
-pub fn tree_from_paths(paths: &[SharedString]) -> Vec<TreeItemData> {
-    fn ensure_folder<'a>(
-        into: &'a mut Vec<TreeItemData>,
-        prefix: &str,
-        segment: &str,
-    ) -> &'a mut Vec<TreeItemData> {
-        let idx = if let Some(pos) = into.iter().position(|item| item.value.as_str() == prefix) {
-            into[pos].branch = true;
-            pos
-        } else {
-            into.push(TreeItemData::new(prefix.to_owned(), segment.to_owned()).branch(true));
-            into.len() - 1
-        };
-        &mut into[idx].children
-    }
-
-    fn folders_first(items: Vec<TreeItemData>) -> Vec<TreeItemData> {
-        let mut folders = Vec::new();
-        let mut files = Vec::new();
-        for mut item in items {
-            if item.is_branch() {
-                item.children = folders_first(item.children);
-                folders.push(item);
-            } else {
-                files.push(item);
-            }
-        }
-        folders.extend(files);
-        folders
-    }
-
-    let mut top: Vec<TreeItemData> = Vec::new();
-    for path in paths {
-        let raw = path.as_str();
-        if raw.is_empty() {
-            continue;
-        }
-        let is_folder = raw.ends_with('/');
-        let segments: Vec<&str> = raw.split('/').filter(|s| !s.is_empty()).collect();
-        if segments.is_empty() {
-            continue;
-        }
-        let mut into = &mut top;
-        let mut prefix = String::new();
-        for (idx, segment) in segments.iter().enumerate() {
-            if !prefix.is_empty() {
-                prefix.push('/');
-            }
-            prefix.push_str(segment);
-            if idx + 1 < segments.len() || is_folder {
-                into = ensure_folder(into, &prefix, segment);
-            } else if !into.iter().any(|item| item.value.as_str() == prefix) {
-                into.push(TreeItemData::new(prefix.clone(), (*segment).to_owned()));
-            }
-        }
-    }
-
-    folders_first(top)
-}
-
-/// One visible row produced by [`visible_tree_rows`], matching `TreeRow` in `ui-sdk`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct TreeRow {
-    /// Original item data.
-    pub item: TreeItemData,
-    /// Parent value, or `None` for top-level rows.
-    pub parent: Option<SharedString>,
-    /// 1-based nesting depth.
-    pub level: usize,
-    /// 0-based visible row index.
-    pub index: usize,
-}
-
-/// Returns the flat list of visible rows in display order when `expanded` branches are open.
-pub fn visible_tree_rows(items: &[TreeItemData], expanded: &[SharedString]) -> Vec<TreeRow> {
-    fn walk(
-        list: &[TreeItemData],
-        parent: Option<&SharedString>,
-        level: usize,
-        open: &HashSet<&str>,
-        into: &mut Vec<TreeRow>,
-    ) {
-        for item in list {
-            let index = into.len();
-            let expanded_here = item.is_branch() && open.contains(item.value.as_str());
-            into.push(TreeRow {
-                item: item.clone(),
-                parent: parent.cloned(),
-                level,
-                index,
-            });
-            if expanded_here && !item.children.is_empty() {
-                walk(&item.children, Some(&item.value), level + 1, open, into);
-            }
-        }
-    }
-
-    let open: HashSet<&str> = expanded.iter().map(SharedString::as_str).collect();
-    let mut rows = Vec::new();
-    walk(items, None, 1, &open, &mut rows);
-    rows
-}
-
-fn is_collection_leaf(tree: &TreeCollection, key: &str) -> bool {
-    tree.children(Some(key)).is_empty()
-}
-
-fn checked_leaves(tree: &TreeCollection, value: &[SharedString]) -> HashSet<SharedString> {
-    let mut leaves = HashSet::new();
-    for key in value {
-        if !tree.has(key.as_str()) {
-            continue;
-        }
-        if is_collection_leaf(tree, key.as_str()) {
-            leaves.insert(key.clone());
-        } else {
-            for below in tree.descendants(key.as_str()) {
-                if is_collection_leaf(tree, below.as_str()) {
-                    leaves.insert(below);
-                }
-            }
-        }
-    }
-    leaves
-}
-
-/// Computes every item's tri-state [`TreeCheckedState`] from `checked` and `strategy`, matching
-/// `treeCheckedStates` in `ui-sdk`.
-pub fn tree_checked_states(
-    tree: &TreeCollection,
-    checked: &[SharedString],
-    strategy: TreeCheckStrategy,
-) -> HashMap<SharedString, TreeCheckedState> {
-    let mut states = HashMap::new();
-    if strategy == TreeCheckStrategy::Independent {
-        for key in checked {
-            states.insert(key.clone(), TreeCheckedState::Checked);
-        }
-        return states;
-    }
-
-    let leaves = checked_leaves(tree, checked);
-    fn count(
-        tree: &TreeCollection,
-        key: &SharedString,
-        leaves: &HashSet<SharedString>,
-        states: &mut HashMap<SharedString, TreeCheckedState>,
-    ) -> (usize, usize) {
-        if is_collection_leaf(tree, key.as_str()) {
-            let is_checked = leaves.contains(key);
-            if is_checked {
-                states.insert(key.clone(), TreeCheckedState::Checked);
-            }
-            return (1, usize::from(is_checked));
-        }
-        let mut total = 0;
-        let mut checked_count = 0;
-        for child in tree.children(Some(key.as_str())) {
-            let (child_total, child_checked) = count(tree, child, leaves, states);
-            total += child_total;
-            checked_count += child_checked;
-        }
-        if checked_count > 0 {
-            let state = if checked_count == total {
-                TreeCheckedState::Checked
-            } else {
-                TreeCheckedState::Indeterminate
-            };
-            states.insert(key.clone(), state);
-        }
-        (total, checked_count)
-    }
-
-    for root in tree.children(None) {
-        count(tree, root, &leaves, &mut states);
-    }
-    states
-}
-
-/// Returns the updated `checked` list after toggling `key` according to `strategy`, matching
-/// `toggleTreeChecked` in `ui-sdk`.
-pub fn toggle_tree_checked(
-    tree: &TreeCollection,
-    checked: &[SharedString],
-    key: &str,
-    strategy: TreeCheckStrategy,
-    checkable: impl Fn(&str) -> bool,
-) -> Vec<SharedString> {
-    if !checkable(key) {
-        return checked.to_vec();
-    }
-    if strategy == TreeCheckStrategy::Independent {
-        if checked.iter().any(|existing| existing.as_str() == key) {
-            return checked
-                .iter()
-                .filter(|existing| existing.as_str() != key)
-                .cloned()
-                .collect();
-        }
-        let mut next = checked.to_vec();
-        next.push(SharedString::from(key.to_owned()));
-        return next;
-    }
-
-    let mut leaves = checked_leaves(tree, checked);
-    let below: Vec<SharedString> = if is_collection_leaf(tree, key) {
-        vec![SharedString::from(key.to_owned())]
-    } else {
-        tree.descendants(key)
-            .into_iter()
-            .filter(|node| is_collection_leaf(tree, node.as_str()))
-            .collect()
-    };
-    let depth = tree.ancestors(key).len() + 1;
-    let affected: Vec<SharedString> = below
-        .into_iter()
-        .filter(|leaf| {
-            checkable(leaf.as_str())
-                && tree
-                    .ancestors(leaf.as_str())
-                    .into_iter()
-                    .skip(depth)
-                    .all(|ancestor| checkable(ancestor.as_str()))
-        })
-        .collect();
-
-    let should_check = !affected.iter().all(|leaf| leaves.contains(leaf));
-    for leaf in affected {
-        if should_check {
-            leaves.insert(leaf);
-        } else {
-            leaves.remove(&leaf);
-        }
-    }
-
-    let leaf_vec: Vec<SharedString> = leaves.iter().cloned().collect();
-    let states = tree_checked_states(tree, &leaf_vec, TreeCheckStrategy::Leaf);
-    let keys = tree.keys();
-    match strategy {
-        TreeCheckStrategy::Leaf => keys.into_iter().filter(|k| leaves.contains(k)).collect(),
-        TreeCheckStrategy::Branch => keys
-            .into_iter()
-            .filter(|k| states.get(k) == Some(&TreeCheckedState::Checked))
-            .collect(),
-        TreeCheckStrategy::Trunk => keys
-            .into_iter()
-            .filter(|k| {
-                if states.get(k) != Some(&TreeCheckedState::Checked) {
-                    return false;
-                }
-                tree.parent(k.as_str())
-                    .is_none_or(|p| states.get(p) != Some(&TreeCheckedState::Checked))
-            })
-            .collect(),
-        TreeCheckStrategy::Independent => unreachable!(),
-    }
-}
-
-/// A row's label with its due count appended when non-zero.
-pub fn label_with_due(name: &str, due: usize) -> SharedString {
-    match due {
-        0 => SharedString::from(name.to_owned()),
-        count => SharedString::from(format!("{name} {count}")),
     }
 }
 
@@ -1031,7 +519,7 @@ struct RegisteredItem {
 
 #[derive(Clone)]
 struct TreeContext {
-    collection: Memo<TreeCollection>,
+    collection: Memo<SharedCollection>,
     active_expanded: Memo<Vec<SharedString>>,
     active_value: Memo<Vec<SharedString>>,
     checked_states: Memo<HashMap<SharedString, TreeCheckedState>>,
@@ -1585,7 +1073,8 @@ pub fn Tree(props: TreeProps, cx: Scope<TreeEvent>) -> impl IntoElement {
             if paths.is_empty() {
                 Vec::new()
             } else {
-                tree_from_paths(&paths)
+                let keys = keys_of(&paths);
+                tree_from_paths(&keys).iter().map(item_from_node).collect()
             }
         }
     });
@@ -1611,7 +1100,8 @@ pub fn Tree(props: TreeProps, cx: Scope<TreeEvent>) -> impl IntoElement {
         computed(move || {
             let items = data_items.get();
             if !items.is_empty() {
-                create_tree_collection(tree_data_nodes(&items))
+                let nodes: Vec<TreeNode> = items.iter().map(TreeNode::from).collect();
+                SharedCollection(create_tree_collection(tree_data_nodes(&nodes)))
             } else {
                 version.get();
                 let nodes: Vec<TreeCollectionNode> = registry
@@ -1619,13 +1109,13 @@ pub fn Tree(props: TreeProps, cx: Scope<TreeEvent>) -> impl IntoElement {
                     .iter()
                     .map(|entry| {
                         TreeCollectionNode::new(
-                            entry.value.clone(),
-                            entry.parent.clone(),
+                            Key::from(entry.value.as_str()),
+                            entry.parent.as_ref().map(|p| Key::from(p.as_str())),
                             entry.branch.try_get().unwrap_or(false),
                         )
                     })
                     .collect();
-                create_tree_collection(nodes)
+                SharedCollection(create_tree_collection(nodes))
             }
         })
     };
@@ -1676,7 +1166,11 @@ pub fn Tree(props: TreeProps, cx: Scope<TreeEvent>) -> impl IntoElement {
         let col = collection.get();
         let checked = active_checked.get();
         let strategy = props.check_strategy.get();
-        let mut states = tree_checked_states(&col, &checked, strategy);
+        let mut states: HashMap<SharedString, TreeCheckedState> =
+            tree_checked_states(&col.0, &keys_of(&checked), strategy)
+                .into_iter()
+                .map(|(key, state)| (shared(&key), state))
+                .collect();
         for key in checked {
             if !col.has(key.as_str()) {
                 states.insert(key, TreeCheckedState::Checked);
@@ -2111,8 +1605,10 @@ pub fn Tree(props: TreeProps, cx: Scope<TreeEvent>) -> impl IntoElement {
             let col = collection.get_untracked();
             let current = active_checked.get_untracked();
             let strategy = props.check_strategy.get_untracked();
-            let next = toggle_tree_checked(&col, &current, key, strategy, |k| !item_disabled(k));
-            apply_checked(next, reason)
+            let next = toggle_tree_checked(&col.0, &keys_of(&current), key, strategy, |k| {
+                !item_disabled(k)
+            });
+            apply_checked(shared_of(next), reason)
         })
     };
 
@@ -2419,7 +1915,7 @@ pub fn Tree(props: TreeProps, cx: Scope<TreeEvent>) -> impl IntoElement {
                             false,
                             TreeExpandedChangeReason::ListNavigation,
                         );
-                    } else if let Some(parent) = col.parent(key.as_str()).cloned() {
+                    } else if let Some(parent) = col.parent(key.as_str()) {
                         let focusable_disabled = props.focusable_when_disabled.get_untracked();
                         if focusable_disabled || !item_disabled(parent.as_str()) {
                             anchor.set(Some(parent.clone()));
@@ -2484,9 +1980,9 @@ pub fn Tree(props: TreeProps, cx: Scope<TreeEvent>) -> impl IntoElement {
                         return;
                     };
                     let col = collection.get_untracked();
-                    let parent = col.parent(key.as_str()).map(SharedString::as_str);
+                    let parent = col.parent(key.as_str());
                     let siblings: Vec<SharedString> = col
-                        .children(parent)
+                        .children(parent.as_deref())
                         .iter()
                         .filter(|s| col.is_branch(s.as_str()) && !item_disabled(s.as_str()))
                         .cloned()
@@ -2775,8 +2271,10 @@ pub fn Tree(props: TreeProps, cx: Scope<TreeEvent>) -> impl IntoElement {
         return root_view.child(props.children).into_element();
     }
 
-    let visible_rows =
-        computed(move || visible_tree_rows(&data_items.get(), &active_expanded.get()));
+    let visible_rows = computed(move || {
+        let nodes: Vec<TreeNode> = data_items.get().iter().map(TreeNode::from).collect();
+        visible_tree_rows(&nodes, &keys_of(&active_expanded.get()))
+    });
     let render_item = props.render_item;
 
     let rows = virtual_list(
@@ -2788,7 +2286,10 @@ pub fn Tree(props: TreeProps, cx: Scope<TreeEvent>) -> impl IntoElement {
             let item_state = {
                 let ctx = ctx.clone();
                 computed(move || match row_data.get() {
-                    Some(row) => ctx.item_state(row.item.value.as_str(), Some(&row.item)),
+                    Some(row) => {
+                        let data = data_lookup.with(|map| map.get(&*row.item.key).cloned());
+                        ctx.item_state(&row.item.key, data.as_ref())
+                    }
                     None => TreeItemState::default(),
                 })
             };
@@ -2811,11 +2312,7 @@ pub fn Tree(props: TreeProps, cx: Scope<TreeEvent>) -> impl IntoElement {
         },
     )
     .keys(move || {
-        visible_rows.with(|rows| {
-            rows.iter()
-                .map(|r| r.item.value.clone())
-                .collect::<Vec<_>>()
-        })
+        visible_rows.with(|rows| rows.iter().map(|r| shared(&r.item.key)).collect::<Vec<_>>())
     })
     .viewport(ListViewport::Parent)
     .viewability(Viewability {
@@ -3221,181 +2718,4 @@ pub fn TreeItemCheckbox(props: TreeItemCheckboxProps) -> impl IntoElement {
             })
             .into_element()
         })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn s(value: &str) -> SharedString {
-        SharedString::from(value.to_owned())
-    }
-
-    fn sample_items() -> Vec<TreeItemData> {
-        vec![
-            TreeItemData::new("src", "src")
-                .child(TreeItemData::new("src/lib.rs", "lib.rs"))
-                .child(
-                    TreeItemData::new("src/ui", "ui")
-                        .child(TreeItemData::new("src/ui/tree.rs", "tree.rs"))
-                        .child(TreeItemData::new("src/ui/button.rs", "button.rs")),
-                ),
-            TreeItemData::new("docs", "docs")
-                .child(TreeItemData::new("docs/guide.md", "guide.md"))
-                .child(TreeItemData::new("docs/old.md", "old.md").disabled(true)),
-            TreeItemData::new("README.md", "README.md"),
-        ]
-    }
-
-    #[test]
-    fn tree_from_paths_groups_folders_before_files_and_supports_empty_folders() {
-        let items = tree_from_paths(&[
-            s("README.md"),
-            s("src/ui/tree.rs"),
-            s("src/lib.rs"),
-            s("empty/"),
-            s("src/ui/tree.rs"),
-        ]);
-        assert_eq!(items.len(), 3);
-        assert_eq!(items[0].value, "src");
-        assert!(items[0].is_branch());
-        assert_eq!(items[1].value, "empty");
-        assert!(items[1].is_branch());
-        assert!(items[1].children.is_empty());
-        assert_eq!(items[2].value, "README.md");
-        assert!(!items[2].is_branch());
-
-        assert_eq!(items[0].children.len(), 2);
-        assert_eq!(items[0].children[0].value, "src/ui");
-        assert_eq!(items[0].children[1].value, "src/lib.rs");
-        assert_eq!(items[0].children[0].children.len(), 1);
-    }
-
-    #[test]
-    fn collection_computes_levels_positions_ancestors_descendants_and_visible() {
-        let mut nodes = tree_data_nodes(&sample_items());
-        nodes.push(TreeCollectionNode::new("orphan", Some(s("missing")), false));
-        nodes.push(TreeCollectionNode::new("src", Some(s("other")), false));
-        let col = create_tree_collection(nodes);
-
-        assert_eq!(col.size(), 10);
-        assert_eq!(col.level("src"), 1);
-        assert_eq!(col.level("src/ui/tree.rs"), 3);
-        assert_eq!(col.parent("orphan"), None);
-        assert_eq!(col.position("docs"), TreePosition { index: 2, size: 4 });
-        assert_eq!(col.ancestors("src/ui/tree.rs"), vec![s("src"), s("src/ui")]);
-        assert_eq!(
-            col.descendants("src"),
-            vec![
-                s("src/lib.rs"),
-                s("src/ui"),
-                s("src/ui/tree.rs"),
-                s("src/ui/button.rs")
-            ]
-        );
-        assert!(col.is_branch("src/ui"));
-        assert!(!col.is_branch("README.md"));
-
-        assert_eq!(
-            col.visible(&[]),
-            vec![s("src"), s("docs"), s("README.md"), s("orphan")]
-        );
-        assert_eq!(
-            col.visible(&[s("src")]),
-            vec![
-                s("src"),
-                s("src/lib.rs"),
-                s("src/ui"),
-                s("docs"),
-                s("README.md"),
-                s("orphan")
-            ]
-        );
-        // Collapsed ancestor hides expanded child branch.
-        assert_eq!(
-            col.visible(&[s("src/ui")]),
-            vec![s("src"), s("docs"), s("README.md"), s("orphan")]
-        );
-    }
-
-    #[test]
-    fn visible_tree_rows_tracks_level_parent_and_index() {
-        let rows = visible_tree_rows(&sample_items(), &[s("src")]);
-        assert_eq!(rows.len(), 5);
-        assert_eq!(rows[0].item.value, "src");
-        assert_eq!((rows[0].level, rows[0].index), (1, 0));
-        assert_eq!(rows[1].item.value, "src/lib.rs");
-        assert_eq!(rows[1].parent, Some(s("src")));
-        assert_eq!((rows[1].level, rows[1].index), (2, 1));
-        assert_eq!(rows[4].item.value, "README.md");
-        assert_eq!((rows[4].level, rows[4].index), (1, 4));
-    }
-
-    #[test]
-    fn checked_states_and_toggling_honor_all_strategies_and_shielded_leaves() {
-        let col = create_tree_collection(tree_data_nodes(&sample_items()));
-
-        // Leaf strategy with partial check makes ancestors indeterminate.
-        let checked = vec![s("src/ui/tree.rs")];
-        let states = tree_checked_states(&col, &checked, TreeCheckStrategy::Leaf);
-        assert_eq!(
-            states.get("src/ui/tree.rs"),
-            Some(&TreeCheckedState::Checked)
-        );
-        assert_eq!(states.get("src/ui"), Some(&TreeCheckedState::Indeterminate));
-        assert_eq!(states.get("src"), Some(&TreeCheckedState::Indeterminate));
-
-        // Toggling `src/ui` checks both of its leaves; checking `src/lib.rs` then completes `src`.
-        let next = toggle_tree_checked(&col, &checked, "src/ui", TreeCheckStrategy::Leaf, |_| true);
-        assert_eq!(next, vec![s("src/ui/tree.rs"), s("src/ui/button.rs")]);
-
-        let full_src =
-            toggle_tree_checked(&col, &next, "src/lib.rs", TreeCheckStrategy::Trunk, |_| {
-                true
-            });
-        assert_eq!(full_src, vec![s("src")]);
-
-        let as_branches = toggle_tree_checked(
-            &col,
-            &[s("src")],
-            "README.md",
-            TreeCheckStrategy::Branch,
-            |_| true,
-        );
-        assert_eq!(
-            as_branches,
-            vec![
-                s("src"),
-                s("src/lib.rs"),
-                s("src/ui"),
-                s("src/ui/tree.rs"),
-                s("src/ui/button.rs"),
-                s("README.md")
-            ]
-        );
-
-        // Shielded disabled leaf inside `docs` stays untouched when toggling `docs`.
-        let docs_checked = toggle_tree_checked(&col, &[], "docs", TreeCheckStrategy::Leaf, |k| {
-            k != "docs/old.md"
-        });
-        assert_eq!(docs_checked, vec![s("docs/guide.md")]);
-        // Pressing `docs` again unchecks `docs/guide.md` because every checkable leaf is checked.
-        let docs_unchecked =
-            toggle_tree_checked(&col, &docs_checked, "docs", TreeCheckStrategy::Leaf, |k| {
-                k != "docs/old.md"
-            });
-        assert!(docs_unchecked.is_empty());
-
-        // Independent strategy does not cascade.
-        let indep = toggle_tree_checked(
-            &col,
-            &[s("src")],
-            "src/ui",
-            TreeCheckStrategy::Independent,
-            |_| true,
-        );
-        assert_eq!(indep, vec![s("src"), s("src/ui")]);
-        let indep_states = tree_checked_states(&col, &indep, TreeCheckStrategy::Independent);
-        assert_eq!(indep_states.get("src/lib.rs"), None);
-    }
 }

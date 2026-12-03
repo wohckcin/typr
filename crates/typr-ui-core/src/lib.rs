@@ -2,5 +2,12 @@
 //! components drive. Built without features it depends on nothing, so it tests without a window.
 
 pub mod change;
+pub mod tree_collection;
 
 pub use change::{Change, Controllable, Key, Outcome};
+pub use tree_collection::{
+    TreeActivation, TreeCheckStrategy, TreeCheckedChangeReason, TreeCheckedState, TreeCollection,
+    TreeCollectionNode, TreeExpandedChangeReason, TreeMode, TreeNode, TreePosition, TreeRow,
+    TreeValueChangeReason, create_tree_collection, toggle_tree_checked, tree_checked_states,
+    tree_data_nodes, tree_from_paths, visible_tree_rows,
+};

@@ -105,6 +105,14 @@ pub struct Sidebar {
     naming: Signal<bool>,
 }
 
+/// A row's label with its due count appended when non-zero.
+fn label_with_due(name: &str, due: usize) -> SharedString {
+    match due {
+        0 => SharedString::from(name.to_owned()),
+        count => SharedString::from(format!("{name} {count}")),
+    }
+}
+
 impl Sidebar {
     /// A sidebar over `items`, with the library open or closed.
     pub fn new(items: Vec<Item>, library_open: bool) -> Self {
@@ -193,7 +201,7 @@ impl Sidebar {
                 let words = if item.disabled {
                     SharedString::from(format!("{} (coming soon)", item.label))
                 } else {
-                    crate::ui::tree::label_with_due(&item.label, item.due)
+                    label_with_due(&item.label, item.due)
                 };
                 let mut node = crate::ui::tree::TreeItemData::new(item.key.clone(), words)
                     .disabled(item.disabled);
