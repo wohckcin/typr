@@ -32,6 +32,10 @@ impl<T: PartialEq> Controllable<T> {
         &self.value
     }
 
+    pub fn is_controlled(&self) -> bool {
+        self.controlled
+    }
+
     /// Follows the parent's latest value; `None` keeps the current one and goes uncontrolled.
     pub fn sync(&mut self, controlled: Option<T>) {
         self.controlled = controlled.is_some();

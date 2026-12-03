@@ -9,6 +9,7 @@ use nsh_base::command as base_command;
 pub use nsh_base::{CommandEntry, CommandGroup, CommandItem};
 use nsh_core::element::{JsObject, Prop, PropEnum, Renderer, StyleRefinement};
 use nsh_core::prelude::*;
+use typr_ui_core::{CommandPrimitive, Filter, Key, filter_any};
 
 use super::{status::keycap, tokens};
 
@@ -144,110 +145,37 @@ pub struct CommandProps {
     pub render_group: Prop<Option<Renderer<CommandGroup>>>,
 }
 
-fn is_word_boundary(ch: char) -> bool {
-    ch.is_whitespace() || matches!(ch, '-' | '_' | '/' | '.')
-}
-
-/// Scores how well `candidate` (already lowercased) matches `query` (already lowercased) as an
-/// ordered subsequence, returning `None` when not all query characters appear in order.
-fn fuzzy_score(candidate: &str, query: &str) -> Option<i32> {
-    let query_chars: Vec<char> = query.chars().collect();
-    if query_chars.is_empty() {
-        return Some(0);
-    }
-    let cand_chars: Vec<char> = candidate.chars().collect();
-    let mut qi = 0_usize;
-    let mut score = 0_i32;
-    let mut prev_match: Option<usize> = None;
-
-    for (ci, &ch) in cand_chars.iter().enumerate() {
-        if qi < query_chars.len() && ch == query_chars[qi] {
-            score += 4;
-            if ci == 0 || is_word_boundary(cand_chars[ci - 1]) {
-                score += 10;
-            }
-            if prev_match == Some(ci.saturating_sub(1)) && prev_match.is_some() {
-                score += 8;
-            } else if let Some(prev) = prev_match {
-                let gap = ci.saturating_sub(prev + 1);
-                score -= i32::try_from(gap).unwrap_or(i32::MAX).min(6);
-            }
-            prev_match = Some(ci);
-            qi += 1;
+impl From<CommandFilter> for Filter {
+    fn from(filter: CommandFilter) -> Self {
+        match filter {
+            CommandFilter::Fuzzy => Filter::Fuzzy,
+            CommandFilter::Contains => Filter::Contains,
+            CommandFilter::StartsWith => Filter::StartsWith,
+            CommandFilter::None => Filter::None,
         }
     }
-
-    if qi == query_chars.len() {
-        let len_penalty = i32::try_from(cand_chars.len()).unwrap_or(i32::MAX);
-        Some(score - len_penalty)
-    } else {
-        None
-    }
 }
 
-/// Filters and (for [`CommandFilter::Fuzzy`]) ranks `items` against `query`.
+/// Filters and (for [`CommandFilter::Fuzzy`]) ranks `items` against `query` by label and keywords.
 pub fn filter_items(items: &[CommandItem], query: &str, filter: CommandFilter) -> Vec<CommandItem> {
-    let trimmed = query.trim().to_lowercase();
-    if trimmed.is_empty() || filter == CommandFilter::None {
-        return items.to_vec();
+    fn texts(item: &CommandItem) -> Vec<&str> {
+        std::iter::once(item.label.as_str())
+            .chain(item.keywords.iter().map(|kw| kw.as_str()))
+            .collect()
     }
-
-    match filter {
-        CommandFilter::None => items.to_vec(),
-        CommandFilter::Contains => items
-            .iter()
-            .filter(|item| {
-                item.label.to_lowercase().contains(&trimmed)
-                    || item
-                        .keywords
-                        .iter()
-                        .any(|kw| kw.to_lowercase().contains(&trimmed))
-            })
-            .cloned()
-            .collect(),
-        CommandFilter::StartsWith => items
-            .iter()
-            .filter(|item| {
-                item.label.to_lowercase().starts_with(&trimmed)
-                    || item
-                        .keywords
-                        .iter()
-                        .any(|kw| kw.to_lowercase().starts_with(&trimmed))
-            })
-            .cloned()
-            .collect(),
-        CommandFilter::Fuzzy => {
-            let mut scored: Vec<(i32, usize, &CommandItem)> = items
-                .iter()
-                .enumerate()
-                .filter_map(|(index, item)| {
-                    let label_score =
-                        fuzzy_score(&item.label.to_lowercase(), &trimmed).map(|s| s + 20);
-                    let keyword_score = item
-                        .keywords
-                        .iter()
-                        .filter_map(|kw| fuzzy_score(&kw.to_lowercase(), &trimmed))
-                        .max();
-                    let best = match (label_score, keyword_score) {
-                        (Some(a), Some(b)) => Some(a.max(b)),
-                        (Some(a), None) | (None, Some(a)) => Some(a),
-                        (None, None) => None,
-                    }?;
-                    Some((best, index, item))
-                })
-                .collect();
-            scored.sort_by(|(score_a, idx_a, _), (score_b, idx_b, _)| {
-                score_b.cmp(score_a).then_with(|| idx_a.cmp(idx_b))
-            });
-            scored
-                .into_iter()
-                .map(|(_, _, item)| item.clone())
-                .collect()
-        }
-    }
+    filter_any(items, texts, query, filter.into())
+        .into_iter()
+        .cloned()
+        .collect()
 }
 
-fn announce_pending(pending: Prop<Option<SharedString>>, announcement: Prop<SharedString>) {
+fn key_of(value: &SharedString) -> Key {
+    Key::from(value.as_str())
+}
+
+type Prim = Rc<RefCell<CommandPrimitive>>;
+
+fn announce_pending(pending: Prop<Option<SharedString>>, prim: Prim, sync: Rc<dyn Fn()>) {
     let alive = Rc::new(Cell::new(true));
     let timer: Rc<RefCell<Option<Spawned<()>>>> = Rc::new(RefCell::new(None));
     {
@@ -261,15 +189,17 @@ fn announce_pending(pending: Prop<Option<SharedString>>, announcement: Prop<Shar
             }
             if is_pending {
                 let alive = alive.clone();
+                let prim = prim.clone();
+                let sync = sync.clone();
                 let timer_done = timer.clone();
                 let handle = set_timeout(PENDING_ANNOUNCE_DELAY, move || {
                     *timer_done.borrow_mut() = None;
-                    if !alive.get() || !pending.with_untracked(Option::is_some) {
+                    if !alive.get() {
                         return;
                     }
-                    let msg = announcement.get_untracked();
-                    if !msg.is_empty() {
-                        announce_for_accessibility(msg.as_str());
+                    sync();
+                    if let Some(msg) = prim.borrow().announcement() {
+                        announce_for_accessibility(msg);
                     }
                 });
                 *timer.borrow_mut() = Some(handle);
@@ -306,10 +236,42 @@ fn default_item_row(entry: &CommandEntry) -> AnyElement {
 /// props and events.
 #[component]
 pub fn Command(props: CommandProps, cx: Scope<CommandEvent>) -> impl IntoElement {
-    announce_pending(props.pending, props.pending_announcement);
+    let version = signal(0_u64);
+    let prim: Prim = Rc::new(RefCell::new(CommandPrimitive::new(
+        None,
+        None,
+        Rc::from(
+            props
+                .default_query
+                .get_untracked()
+                .unwrap_or_default()
+                .as_str(),
+        ),
+    )));
+    // Props are the controlled values; the primitive holds the rest.
+    let sync: Rc<dyn Fn()> = {
+        let prim = prim.clone();
+        Rc::new(move || {
+            prim.borrow_mut().sync(
+                props.value.get_untracked().as_ref().map(key_of),
+                props.query.get_untracked().map(|q| Rc::from(q.as_str())),
+                props.pending.get_untracked().as_ref().map(key_of),
+                Rc::from(props.pending_announcement.get_untracked().as_str()),
+            );
+        })
+    };
+    announce_pending(props.pending, prim.clone(), sync.clone());
 
-    let own_query = signal(props.default_query.get_untracked().unwrap_or_default());
-    let active_query = computed(move || props.query.get().unwrap_or_else(|| own_query.get()));
+    let active_query = {
+        let prim = prim.clone();
+        let sync = sync.clone();
+        computed(move || {
+            version.get();
+            props.query.get();
+            sync();
+            SharedString::from(prim.borrow().query().to_string())
+        })
+    };
 
     let visible_items = computed(move || {
         let q = active_query.get();
@@ -407,75 +369,41 @@ pub fn Command(props: CommandProps, cx: Scope<CommandEvent>) -> impl IntoElement
                     .into_element()
             }
         })
-        .on_select(move |id: &SharedString| {
-            if props.pending.with_untracked(|p| p.as_ref() != Some(id)) {
-                cx.emit(CommandEvent::Action(CommandAction { value: id.clone() }));
+        .on_select({
+            let prim = prim.clone();
+            let sync = sync.clone();
+            move |id: &SharedString| {
+                sync();
+                if prim.borrow().can_run(&key_of(id)) {
+                    cx.emit(CommandEvent::Action(CommandAction { value: id.clone() }));
+                }
             }
         })
-        .on_highlight_change(move |highlighted: &Option<SharedString>| {
-            cx.emit(CommandEvent::ValueChange(CommandValueChange {
-                value: highlighted.clone(),
-            }));
+        .on_highlight_change({
+            let prim = prim.clone();
+            let sync = sync.clone();
+            move |highlighted: &Option<SharedString>| {
+                sync();
+                let change = prim
+                    .borrow_mut()
+                    .highlight(highlighted.as_ref().map(key_of));
+                if change.is_some() {
+                    cx.emit(CommandEvent::ValueChange(CommandValueChange {
+                        value: highlighted.clone(),
+                    }));
+                }
+            }
         })
         .on_query_change(move |query: &SharedString| {
-            if props.query.get_untracked().is_none() {
-                own_query.set(query.clone());
+            sync();
+            let change = prim.borrow_mut().type_query(Rc::from(query.as_str()));
+            version.update(|v| *v += 1);
+            if change.is_some() {
+                cx.emit(CommandEvent::QueryChange(CommandQueryChange {
+                    query: query.clone(),
+                }));
             }
-            cx.emit(CommandEvent::QueryChange(CommandQueryChange {
-                query: query.clone(),
-            }));
         })
         .on_cancel(move || cx.emit(CommandEvent::Cancel))
         .flex_1()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn sample_items() -> Vec<CommandItem> {
-        vec![
-            CommandItem::new("open", "Open File").keywords(["browse"]),
-            CommandItem::new("save", "Save Card").keywords(["commit"]),
-            CommandItem::new("settings", "Settings").keywords(["preferences", "config"]),
-            CommandItem::new("set-tag", "Set Tag"),
-        ]
-    }
-
-    #[test]
-    fn fuzzy_matches_subsequence_ranks_tighter_matches_and_keywords() {
-        let items = sample_items();
-
-        let empty = filter_items(&items, "  ", CommandFilter::Fuzzy);
-        assert_eq!(empty.len(), items.len());
-        assert_eq!(empty[0].id, "open");
-
-        let set = filter_items(&items, "set", CommandFilter::Fuzzy);
-        let set_ids: Vec<&str> = set.iter().map(|i| i.id.as_str()).collect();
-        assert_eq!(set_ids, ["set-tag", "settings"]);
-
-        let subseq = filter_items(&items, "opfl", CommandFilter::Fuzzy);
-        assert_eq!(subseq.len(), 1);
-        assert_eq!(subseq[0].id, "open");
-
-        let kw = filter_items(&items, "pref", CommandFilter::Fuzzy);
-        assert_eq!(kw.len(), 1);
-        assert_eq!(kw[0].id, "settings");
-    }
-
-    #[test]
-    fn contains_starts_with_and_none_filter_modes() {
-        let items = sample_items();
-
-        let contains = filter_items(&items, "card", CommandFilter::Contains);
-        assert_eq!(contains.len(), 1);
-        assert_eq!(contains[0].id, "save");
-
-        let starts = filter_items(&items, "set", CommandFilter::StartsWith);
-        let starts_ids: Vec<&str> = starts.iter().map(|i| i.id.as_str()).collect();
-        assert_eq!(starts_ids, ["settings", "set-tag"]);
-
-        let none = filter_items(&items, "nomatch", CommandFilter::None);
-        assert_eq!(none.len(), items.len());
-    }
 }

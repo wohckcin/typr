@@ -5,8 +5,12 @@ pub use nsh_base::{OpenChangeReason, SelectEntry, SelectGroup, SelectItem, Selec
 use nsh_core::element::{JsObject, Prop, PropEnum, Renderer, StyleRefinement};
 use nsh_core::prelude::*;
 use nsh_icon_lucide::Lucide;
+use typr_ui_core::{Filter, Key, SelectPrimitive, filter};
 
 use super::{motion, size::Size, tokens};
+
+use std::cell::RefCell;
+use std::rc::Rc;
 
 /// How typing in the search field narrows the option list, matching `SelectOptions["filter"]` in
 /// `ui-sdk`.
@@ -197,21 +201,19 @@ pub struct SelectProps {
     pub empty: Prop<Option<Slot>>,
 }
 
-/// Filters `items` against `query` according to `filter`.
-pub fn filter_items(items: &[SelectItem], query: &str, filter: SelectFilter) -> Vec<SelectItem> {
-    let trimmed = query.trim().to_lowercase();
-    if trimmed.is_empty() {
-        return items.to_vec();
+impl From<SelectFilter> for Filter {
+    fn from(filter: SelectFilter) -> Self {
+        match filter {
+            SelectFilter::Contains => Filter::Contains,
+            SelectFilter::StartsWith => Filter::StartsWith,
+        }
     }
-    items
-        .iter()
-        .filter(|item| {
-            let title = item.title.to_lowercase();
-            match filter {
-                SelectFilter::Contains => title.contains(&trimmed),
-                SelectFilter::StartsWith => title.starts_with(&trimmed),
-            }
-        })
+}
+
+/// Filters `items` against `query` according to `filter`.
+pub fn filter_items(items: &[SelectItem], query: &str, mode: SelectFilter) -> Vec<SelectItem> {
+    filter(items, |item| item.title.as_str(), query, mode.into())
+        .into_iter()
         .cloned()
         .collect()
 }
@@ -222,26 +224,23 @@ pub fn resolve_value_state(
     empty_items: &[SelectItem],
     value: Option<SharedString>,
 ) -> SelectValueState {
-    match value {
-        None => SelectValueState {
-            value: None,
-            label: SharedString::default(),
-            placeholder: true,
-        },
-        Some(raw) => {
-            let label = items
-                .iter()
-                .chain(empty_items.iter())
-                .find(|item| item.value == raw)
-                .map(|item| item.title.clone())
-                .unwrap_or_else(|| raw.clone());
-            SelectValueState {
-                value: Some(raw),
-                label,
-                placeholder: false,
-            }
-        }
+    let options = items
+        .iter()
+        .chain(empty_items)
+        .map(|item| (item.value.as_str(), item.title.as_str()));
+    let resolved = typr_ui_core::resolve_value_state(options, value.as_ref().map(key_of));
+    SelectValueState {
+        value: resolved
+            .value
+            .as_ref()
+            .map(|v| SharedString::from(v.to_string())),
+        label: SharedString::from(resolved.label.to_string()),
+        placeholder: resolved.placeholder,
     }
+}
+
+fn key_of(value: &SharedString) -> Key {
+    Key::from(value.as_str())
 }
 
 fn default_item_row(entry: &SelectEntry, active_value: Memo<Option<SharedString>>) -> AnyElement {
@@ -358,59 +357,101 @@ fn build_trigger(
         .into_element()
 }
 
+fn default_query(prop: Prop<Option<SharedString>>) -> Rc<str> {
+    Rc::from(prop.get_untracked().unwrap_or_default().as_str())
+}
+
 /// One value from a list; the closed trigger shows the selected item's title or placeholder.
 #[component]
 pub fn Select(props: SelectProps, cx: Scope<SelectEvent>) -> impl IntoElement {
     let sized = props.size.get_untracked();
 
-    let own_value = signal(props.default_value.get_untracked());
-    let active_value = computed(move || match props.value.get() {
-        SelectValue::Uncontrolled => own_value.get(),
-        SelectValue::Controlled(v) => v,
-    });
-
-    let own_open = signal(props.default_open.get_untracked());
-    let is_open = computed(move || {
-        if props.disabled.get() || props.read_only.get() {
-            false
-        } else {
-            props.open.get().unwrap_or_else(|| own_open.get())
-        }
-    });
-
-    let own_query = signal(props.default_query.get_untracked().unwrap_or_default());
-    let active_query = computed(move || props.query.get().unwrap_or_else(|| own_query.get()));
+    let version = signal(0_u64);
+    let prim = Rc::new(RefCell::new(SelectPrimitive::new(
+        props.default_value.get_untracked().as_ref().map(key_of),
+        props.default_open.get_untracked(),
+        default_query(props.default_query),
+    )));
+    // Props are the controlled values; the primitive holds the rest.
+    let sync: Rc<dyn Fn()> = {
+        let prim = prim.clone();
+        Rc::new(move || {
+            let value = match props.value.get_untracked() {
+                SelectValue::Uncontrolled => None,
+                SelectValue::Controlled(v) => Some(v.as_ref().map(key_of)),
+            };
+            prim.borrow_mut().sync(
+                value,
+                props.open.get_untracked(),
+                props.query.get_untracked().map(|q| Rc::from(q.as_str())),
+                props.disabled.get_untracked(),
+                props.read_only.get_untracked(),
+            );
+        })
+    };
+    let active_value = {
+        let (prim, sync) = (prim.clone(), sync.clone());
+        computed(move || {
+            version.get();
+            props.value.get();
+            sync();
+            prim.borrow()
+                .value()
+                .map(|k| SharedString::from(k.to_string()))
+        })
+    };
+    let is_open = {
+        let (prim, sync) = (prim.clone(), sync.clone());
+        computed(move || {
+            version.get();
+            props.open.get();
+            props.disabled.get();
+            props.read_only.get();
+            sync();
+            prim.borrow().is_open()
+        })
+    };
+    let active_query = {
+        let (prim, sync) = (prim.clone(), sync.clone());
+        computed(move || {
+            version.get();
+            props.query.get();
+            sync();
+            SharedString::from(prim.borrow().query().to_string())
+        })
+    };
 
     // Keep uncontrolled openings starting at `default_query` and clear transient search queries on
     // close, matching ui-sdk's query reset behavior.
     let was_open = stored(false);
-    effect(move || {
-        let now_open = is_open.get();
-        let prev = was_open.replace(now_open);
-        if prev == now_open {
-            return;
-        }
-        untracked(|| {
-            if now_open {
-                if props.query.get_untracked().is_none() {
-                    let initial = props.default_query.get_untracked().unwrap_or_default();
-                    own_query.set(initial);
-                }
-            } else if props.query.get_untracked().is_none() {
-                let reset = props.default_query.get_untracked().unwrap_or_default();
-                if own_query.get_untracked() != reset {
-                    own_query.set(reset.clone());
-                    cx.emit(SelectEvent::QueryChange(SelectQueryChange { query: reset }));
-                }
-            } else if let Some(q) = props.query.get_untracked()
-                && !q.is_empty()
-            {
-                cx.emit(SelectEvent::QueryChange(SelectQueryChange {
-                    query: SharedString::default(),
-                }));
+    {
+        let (prim, sync) = (prim.clone(), sync.clone());
+        effect(move || {
+            let now_open = is_open.get();
+            let prev = was_open.replace(now_open);
+            if prev == now_open {
+                return;
             }
+            untracked(|| {
+                sync();
+                if now_open {
+                    prim.borrow_mut()
+                        .start_query(default_query(props.default_query));
+                    version.update(|v| *v += 1);
+                    return;
+                }
+                let change = prim
+                    .borrow_mut()
+                    .reset_query(default_query(props.default_query));
+                version.update(|v| *v += 1);
+                if let Some(change) = change {
+                    cx.emit(SelectEvent::QueryChange(SelectQueryChange {
+                        query: SharedString::from(change.value.to_string()),
+                    }));
+                }
+            });
         });
-    });
+    }
 
     // Only apply empty_items / filtering while the popup is open and searchable so the closed
     // trigger's accessibility value and typeahead always see the full `items`.
@@ -563,31 +604,35 @@ pub fn Select(props: SelectProps, cx: Scope<SelectEvent>) -> impl IntoElement {
             };
             view().px_2().py_2().child(content).into_element()
         }))
-        .on_change(move |next: &Option<SharedString>| {
-            if props.disabled.get_untracked() || props.read_only.get_untracked() {
-                return;
+        .on_change({
+            let (prim, sync) = (prim.clone(), sync.clone());
+            move |next: &Option<SharedString>| {
+                sync();
+                let change = prim.borrow_mut().change_value(next.as_ref().map(key_of));
+                if change.is_some() {
+                    version.update(|v| *v += 1);
+                    cx.emit(SelectEvent::ValueChange(SelectValueChange {
+                        value: next.clone(),
+                    }));
+                }
             }
-            if props.value.get_untracked() == SelectValue::Uncontrolled {
-                own_value.set(next.clone());
-            }
-            cx.emit(SelectEvent::ValueChange(SelectValueChange {
-                value: next.clone(),
-            }));
         })
-        .on_open_change(move |event: &nsh_base::SelectEvent| {
-            let nsh_base::SelectEvent::OpenChange(next, reason) = event else {
-                return;
-            };
-            if props.disabled.get_untracked() || props.read_only.get_untracked() {
-                return;
+        .on_open_change({
+            let (prim, sync) = (prim.clone(), sync.clone());
+            move |event: &nsh_base::SelectEvent| {
+                let nsh_base::SelectEvent::OpenChange(next, reason) = event else {
+                    return;
+                };
+                sync();
+                let change = prim.borrow_mut().change_open(*next, *reason);
+                if let Some(change) = change {
+                    version.update(|v| *v += 1);
+                    cx.emit(SelectEvent::OpenChange(SelectOpenChange {
+                        open: change.value,
+                        reason: change.reason,
+                    }));
+                }
             }
-            if props.open.get_untracked().is_none() {
-                own_open.set(*next);
-            }
-            cx.emit(SelectEvent::OpenChange(SelectOpenChange {
-                open: *next,
-                reason: *reason,
-            }));
         })
         .on_open(move || {
             cx.emit(SelectEvent::OpenChangeComplete(SelectOpenChangeComplete {
@@ -600,12 +645,14 @@ pub fn Select(props: SelectProps, cx: Scope<SelectEvent>) -> impl IntoElement {
             }));
         })
         .on_query_change(move |query: &SharedString| {
-            if props.query.get_untracked().is_none() {
-                own_query.set(query.clone());
+            sync();
+            let change = prim.borrow_mut().type_query(Rc::from(query.as_str()));
+            version.update(|v| *v += 1);
+            if change.is_some() {
+                cx.emit(SelectEvent::QueryChange(SelectQueryChange {
+                    query: query.clone(),
+                }));
             }
-            cx.emit(SelectEvent::QueryChange(SelectQueryChange {
-                query: query.clone(),
-            }));
         })
         .on_cancel(move || cx.emit(SelectEvent::Cancel));
 
@@ -633,22 +680,6 @@ mod tests {
             SelectItem::new("apricot", "Apricot"),
             SelectItem::new("pineapple", "Pineapple"),
         ]
-    }
-
-    #[test]
-    fn filter_items_supports_contains_starts_with_and_empty_queries() {
-        let items = sample_items();
-
-        let empty = filter_items(&items, "   ", SelectFilter::StartsWith);
-        assert_eq!(empty.len(), 3);
-
-        let contains = filter_items(&items, "APPLE", SelectFilter::Contains);
-        let contains_values: Vec<&str> = contains.iter().map(|i| i.value.as_str()).collect();
-        assert_eq!(contains_values, ["apple", "pineapple"]);
-
-        let starts = filter_items(&items, "AP", SelectFilter::StartsWith);
-        let starts_values: Vec<&str> = starts.iter().map(|i| i.value.as_str()).collect();
-        assert_eq!(starts_values, ["apple", "apricot"]);
     }
 
     #[test]

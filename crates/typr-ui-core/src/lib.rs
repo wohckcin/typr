@@ -3,9 +3,12 @@
 
 pub mod attrs;
 pub mod change;
+pub mod command;
 pub mod roving_focus;
+pub mod select;
 pub mod selection;
 pub mod tabs;
+pub mod text_match;
 pub mod toggle;
 pub mod tree;
 pub mod tree_collection;
@@ -13,11 +16,20 @@ pub mod typeahead;
 
 pub use attrs::{Attrs, KeyIntent, Role};
 pub use change::{Change, Controllable, Key, Outcome};
+pub use command::{
+    CommandPrimitive, CommandQueryChange, CommandQueryChangeReason, CommandValueChange,
+    CommandValueChangeReason,
+};
 pub use roving_focus::{Move, step};
+pub use select::{
+    ResolvedValue, SelectPrimitive, SelectQueryChange, SelectQueryChangeReason, SelectValueChange,
+    SelectValueChangeReason, resolve_value_state,
+};
 pub use tabs::{
     TabsChange, TabsDirection, TabsOrientation, TabsPrimitive, TabsValueChangeReason,
     direction_between, first_enabled_value,
 };
+pub use text_match::{Filter, filter, filter_any, fuzzy_score};
 pub use toggle::{
     ToggleGroupOrientation, ToggleGroupPrimitive, ToggleGroupValueChangeReason,
     TogglePressedChangeReason, TogglePrimitive, next_group_value, normalize_group_value,
