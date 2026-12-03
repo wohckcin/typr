@@ -3,8 +3,12 @@
 //! Screens place [`button`] with its props and hear its press; they never style a `nsh_base`
 //! button.
 
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::time::Duration;
+
 use nsh_base::button as base_button;
-use nsh_core::element::Prop;
+use nsh_core::element::{JsObject, Prop, PropEnum, Renderer};
 use nsh_core::prelude::*;
 
 use super::{
@@ -12,6 +16,12 @@ use super::{
     size::Size,
     tokens,
 };
+
+/// What a pending button announces once it has been running for [`PENDING_ANNOUNCE_DELAY`].
+pub const DEFAULT_PENDING_ANNOUNCEMENT: &str = "Loading";
+
+/// How long a press must remain pending before screen readers announce it.
+pub const PENDING_ANNOUNCE_DELAY: Duration = Duration::from_secs(1);
 
 /// What a button is for. The variant sets its colours.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PropEnum)]
@@ -93,6 +103,18 @@ impl Variant {
     }
 }
 
+/// The state passed to [`ButtonProps::render`], matching `ButtonState` in `ui-sdk`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, JsObject)]
+#[non_exhaustive]
+pub struct ButtonState {
+    /// Whether the button is disabled. A running press shows in [`Self::pending`] instead.
+    pub disabled: bool,
+    /// Whether the press action is still running. Presses do nothing meanwhile.
+    pub pending: bool,
+    /// Why the last press failed, if any.
+    pub error: Option<SharedString>,
+}
+
 /// A button's props.
 #[derive(Clone, PartialEq, Props)]
 #[non_exhaustive]
@@ -100,36 +122,106 @@ pub struct ButtonProps {
     /// What it is for: the variant sets its colours.
     #[prop(default)]
     pub variant: Prop<Variant>,
+    /// How large it is: height, padding, text and radius together.
+    #[prop(default)]
+    pub size: Prop<Size>,
     /// The words on it.
+    #[prop(default)]
     pub label: Prop<SharedString>,
     /// The name a screen reader says, when the visible mark is not the name: an icon-only control
     /// says itself while it draws a glyph.
     #[prop(default)]
     pub accessible: Prop<Option<SharedString>>,
-    /// Whether a press does nothing. Every caller passes it: a defaulted prop is read after the
-    /// scope that built it has gone, and the engine then panics on a disposed owner.
-    pub disabled: Prop<bool>,
-    /// How large it is: height, padding, text and radius together.
+    /// Whether presses do nothing and the button leaves Tab order.
     #[prop(default)]
-    pub size: Prop<Size>,
+    pub disabled: Prop<bool>,
+    /// Keeps a disabled button in Tab order while still refusing presses.
+    #[prop(default)]
+    pub focusable_when_disabled: Prop<bool>,
+    /// Whether the button's action is still running. Keeps focus, sets `busy`, and ignores
+    /// presses meanwhile.
+    #[prop(default)]
+    pub pending: Prop<bool>,
+    /// Why the last press failed, passed through to [`Self::render`].
+    #[prop(default)]
+    pub error: Prop<Option<SharedString>>,
+    /// What screen readers hear once [`Self::pending`] has held for [`PENDING_ANNOUNCE_DELAY`].
+    /// An empty string announces nothing.
+    #[prop(default = DEFAULT_PENDING_ANNOUNCEMENT.into())]
+    pub pending_announcement: Prop<SharedString>,
+    /// Custom content driven by the button's current [`ButtonState`].
+    pub render: Prop<Option<Renderer<ButtonState>>>,
 }
 
 /// What a button reports.
 #[derive(Event)]
 pub enum ButtonEvent {
-    /// Pressed.
+    /// Pressed while neither disabled nor pending.
     Press,
+}
+
+fn announce_pending(pending: Prop<bool>, announcement: Prop<SharedString>) {
+    let alive = Rc::new(Cell::new(true));
+    let timer: Rc<RefCell<Option<Spawned<()>>>> = Rc::new(RefCell::new(None));
+    {
+        let alive = alive.clone();
+        let timer = timer.clone();
+        effect(move || {
+            let is_pending = pending.get();
+            let prev = timer.borrow_mut().take();
+            if let Some(handle) = prev {
+                handle.cancel();
+            }
+            if is_pending {
+                let alive = alive.clone();
+                let timer_done = timer.clone();
+                let handle = set_timeout(PENDING_ANNOUNCE_DELAY, move || {
+                    *timer_done.borrow_mut() = None;
+                    if !alive.get() || !pending.get_untracked() {
+                        return;
+                    }
+                    let msg = announcement.get_untracked();
+                    if !msg.is_empty() {
+                        announce_for_accessibility(msg.as_str());
+                    }
+                });
+                *timer.borrow_mut() = Some(handle);
+            }
+        });
+    }
+    cleanup(move || {
+        alive.set(false);
+        let prev = timer.borrow_mut().take();
+        if let Some(handle) = prev {
+            handle.cancel();
+        }
+    });
 }
 
 /// A button, filled with the variant's colours and sized from the scale.
 #[component]
 pub fn Button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl IntoElement {
+    announce_pending(props.pending, props.pending_announcement);
+
     let variant = props.variant.get_untracked();
-    let (fill, text_color) = variant.colors();
     let sized = props.size.get_untracked();
+    let (fill, text_color) = variant.colors();
+
+    // NSH's `disabled(true)` removes a view from Tab order, so `focusable_when_disabled` and
+    // `pending` keep `disabled(false)` on the base button while refusing presses and dimming
+    // visually, matching ui-sdk.
+    let natively_disabled = move || props.disabled.get() && !props.focusable_when_disabled.get();
+    let blocked = computed(move || props.disabled.get() || props.pending.get());
+    let has_render = computed(move || props.render.with(Option::is_some));
+
     base_button()
-        .disabled(move || props.disabled.get())
-        .on_press(move || cx.emit(ButtonEvent::Press))
+        .disabled(natively_disabled)
+        .busy(move || props.pending.get())
+        .on_press(move || {
+            if !props.disabled.get_untracked() && !props.pending.get_untracked() {
+                cx.emit(ButtonEvent::Press);
+            }
+        })
         .accessibility_label(move || props.accessible.get())
         .min_h(sized.min_height())
         .px(sized.pad_x())
@@ -138,24 +230,56 @@ pub fn Button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl IntoElement {
         .justify_center()
         .rounded(sized.radius())
         .bg(move || fill)
+        .text_color(move || text_color)
         .border_1()
         .border_color(tokens::border)
         .transition_colors()
         .transition_transform()
         .duration(motion::INSTANT)
-        .hover(move |style| style.bg(move || resolve(variant.fill(State::Hover))))
+        .hover(move |style| {
+            style.bg(move || {
+                resolve(if blocked.get() {
+                    variant.fill(State::Rest)
+                } else {
+                    variant.fill(State::Hover)
+                })
+            })
+        })
         .active(move |style| {
+            let style = style.bg(move || {
+                resolve(if blocked.get() {
+                    variant.fill(State::Rest)
+                } else {
+                    variant.fill(State::Press)
+                })
+            });
             if reduce_motion() {
-                style.bg(move || resolve(variant.fill(State::Press)))
-            } else {
                 style
-                    .bg(move || resolve(variant.fill(State::Press)))
-                    .scale(PRESS_SCALE)
+            } else {
+                style.scale(move || if blocked.get() { 1.0 } else { PRESS_SCALE })
             }
         })
         .focus_visible(tokens::focus_ring)
+        .opacity(move || if blocked.get() { 0.5_f32 } else { 1.0_f32 })
         .disabled_style(|style| style.opacity(0.5))
-        .child(sized.text(props.label).text_color(move || text_color))
+        .child(dynamic(move || {
+            if has_render.get() {
+                let render = props.render.get()?;
+                let state = ButtonState {
+                    disabled: props.disabled.get(),
+                    pending: props.pending.get(),
+                    error: props.error.get(),
+                };
+                Some(render.render("content", state).into_element())
+            } else {
+                Some(
+                    sized
+                        .text(props.label)
+                        .text_color(move || text_color)
+                        .into_element(),
+                )
+            }
+        }))
 }
 
 /// A press target drawn as its own children, for a card that is more than a label: a grid tile
@@ -201,31 +325,7 @@ pub fn Tile(props: TileProps, cx: Scope<TileEvent>) -> impl IntoElement {
         .child(props.children)
 }
 
-/// A button for work in flight: while `busy`, it is disabled and its label says so.
-///
-/// The label reads "Working…" in place of `idle`, so the button keeps its size and the user sees
-/// why a second press does nothing.
-pub fn busy_button(
-    variant: Variant,
-    idle: &'static str,
-    busy: impl Fn() -> bool + Copy + 'static,
-    on_press: impl Fn() + 'static,
-) -> impl IntoElement {
-    button()
-        .variant(variant)
-        .label(move || -> SharedString {
-            if busy() {
-                "Working…".into()
-            } else {
-                idle.into()
-            }
-        })
-        .disabled(busy)
-        .on_press(on_press)
-}
-
-/// A button that is always enabled. It passes `disabled` because a defaulted prop panics (see
-/// [`ButtonProps::disabled`]).
+/// A button that is always enabled.
 pub fn action(
     variant: Variant,
     label: impl Into<SharedString>,
@@ -234,7 +334,6 @@ pub fn action(
     button()
         .variant(variant)
         .label(label.into())
-        .disabled(|| false)
         .on_press(on_press)
 }
 
@@ -269,5 +368,13 @@ mod tests {
                 "{variant:?} keeps hover and press apart"
             );
         }
+    }
+
+    #[test]
+    fn state_default_matches_ui_sdk() {
+        let state = ButtonState::default();
+        assert!(!state.disabled);
+        assert!(!state.pending);
+        assert_eq!(state.error, None);
     }
 }

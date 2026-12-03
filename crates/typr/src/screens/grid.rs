@@ -263,7 +263,6 @@ fn tile_cell(
                                     .size(Size::Sm)
                                     .label("Delete")
                                     .accessible(delete_accessible)
-                                    .disabled(|| false)
                                     .on_press(delete_press),
                             ),
                     ),

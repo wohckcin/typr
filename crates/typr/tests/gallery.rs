@@ -6,7 +6,7 @@ use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
 use typr::ui::{
-    button::{Variant, busy_button, button},
+    button::{ButtonState, Variant, button},
     choice::{Choice, TabSelect, choose, list_row, tab_row},
     input::{FieldInput, field},
     overlay::{Toasts, anchored, command_menu, decision, toasts},
@@ -28,6 +28,7 @@ fn Gallery() -> impl IntoElement {
     let ticked = signal(false);
     let sound = signal(false);
     let saving = signal(false);
+    let save_runs = signal(0_u32);
     let commands: typr::ui::overlay::Commands =
         vec![("Rename", Box::new(move || renamed.set(true)))];
     view()
@@ -87,7 +88,6 @@ fn Gallery() -> impl IntoElement {
             button()
                 .variant(Variant::Primary)
                 .label("Open")
-                .disabled(|| false)
                 .on_press(move || open.set(true)),
         )
         .child(decision(open, move || {
@@ -95,7 +95,6 @@ fn Gallery() -> impl IntoElement {
                 button()
                     .variant(Variant::Default)
                     .label("Close")
-                    .disabled(|| false)
                     .on_press(move || open.set(false)),
             )
         }))
@@ -103,7 +102,6 @@ fn Gallery() -> impl IntoElement {
             button()
                 .variant(Variant::Destructive)
                 .label("Notify")
-                .disabled(|| false)
                 .on_press(move || results.push("Saved".into())),
         )
         .child(toasts(&results))
@@ -111,7 +109,6 @@ fn Gallery() -> impl IntoElement {
             button()
                 .variant(Variant::Ghost)
                 .label("More")
-                .disabled(|| false)
                 .on_press(|| {}),
             commands,
         ))
@@ -119,7 +116,6 @@ fn Gallery() -> impl IntoElement {
             button()
                 .variant(Variant::Ghost)
                 .label("Details")
-                .disabled(|| false)
                 .on_press(|| {}),
             text("Shipped"),
         ))
@@ -140,12 +136,23 @@ fn Gallery() -> impl IntoElement {
                 .disabled(|| true)
                 .on_press(|| {}),
         )
-        .child(busy_button(
-            Variant::Primary,
-            "Save",
-            move || saving.get(),
-            move || saving.set(true),
-        ))
+        .child(
+            button()
+                .variant(Variant::Primary)
+                .pending(saving)
+                .on_press(move || {
+                    saving.set(true);
+                    save_runs.update(|n| *n += 1);
+                    spawn(async move {
+                        timer(std::time::Duration::from_millis(250)).await;
+                        saving.try_set(false);
+                    });
+                })
+                .render(|state: &ButtonState| {
+                    text(if state.pending { "Working…" } else { "Save" })
+                }),
+        )
+        .child(text(move || format!("save_runs={}", save_runs.get())))
 }
 
 fn start() -> Headless {
@@ -232,6 +239,15 @@ fn a_busy_button_says_it_is_working_and_cannot_be_pressed() -> Result<(), String
     app.wait_for("role:button[Save]")?;
     app.press("role:button[Save]")?;
     app.wait_for("role:button[Working…]")?;
-    assert!(!app.screen().enabled("role:button[Working…]")?);
+    assert!(
+        app.screen()
+            .accessibility_state("role:button[Working…]")?
+            .busy
+    );
+    app.press("role:button[Working…]")?;
+    app.wait_for("text:/save_runs=1/")?;
+    app.wait_for("role:button[Save]")?;
+    assert!(!app.screen().accessibility_state("role:button[Save]")?.busy);
+    app.wait_for("text:/save_runs=1/")?;
     Ok(())
 }

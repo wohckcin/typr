@@ -147,7 +147,6 @@ fn cap_control(values: Values, accept: impl Fn() + 'static) -> impl IntoElement 
                         .variant(Variant::Default)
                         .size(Size::Sm)
                         .label("Apply")
-                        .disabled(|| false)
                         .on_press(accept),
                 ),
         )
@@ -187,7 +186,6 @@ fn path_control(label: &'static str, path: PathBuf) -> impl IntoElement {
                 .label(move || -> SharedString {
                     format!("Show {label} in the file manager").into()
                 })
-                .disabled(|| false)
                 .on_press(move || {
                     let path = reveal.clone();
                     spawn(async move {
