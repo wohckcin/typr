@@ -6,10 +6,22 @@
 //! the user types, and the palette runs the first command a typed query narrows to.
 
 use crate::keymap::{Chord, Command, Key, Mods, Surface, bindings_of, chord_of};
+use crate::ui::command::{CommandAction, command};
+use crate::ui::tokens;
 use nsh_core::keymap::{Key as NshKey, Keystroke, Modifiers};
 use nsh_core::prelude::*;
 
-pub use crate::ui::command::{CommandItem, Mode};
+pub use crate::ui::command::CommandItem;
+
+/// What the list is for: the palette runs the highlighted command, the shortcut panel only shows
+/// the bindings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// A command palette: Return runs the highlighted item.
+    Palette,
+    /// The shortcut panel: the rows are the bindings, and nothing runs from here.
+    Panel,
+}
 
 /// The key a shifted character is typed on: NSH names `?` as `shift+/`, so a table chord that
 /// holds `?` must be written that way or `on_key` refuses it.
@@ -126,6 +138,32 @@ pub fn panel(
     on_run: impl Fn(&SharedString) + Clone + 'static,
     on_cancel: impl Fn() + Clone + 'static,
 ) -> impl IntoElement {
-    let items = items(surface);
-    crate::ui::command::command(items, "Run a command", mode, on_run, on_cancel)
+    let runnable = mode == Mode::Palette;
+    let label = match mode {
+        Mode::Palette => "Commands",
+        Mode::Panel => "Keyboard shortcuts",
+    };
+    let mut palette = command()
+        .items(items(surface))
+        .auto_focus(true)
+        .placeholder("Run a command")
+        .accessibility_label(label)
+        .on_action(move |action: &CommandAction| {
+            if runnable {
+                on_run(&action.value);
+            }
+        })
+        .on_cancel(on_cancel);
+    // The panel and the palette are one list; the panel says which it is, because the rows look
+    // alike and only the palette runs anything on Return.
+    if mode == Mode::Panel {
+        palette = palette.header(
+            view().child(
+                text("Keyboard shortcuts")
+                    .text_sm()
+                    .text_color(tokens::muted_foreground),
+            ),
+        );
+    }
+    palette
 }

@@ -368,7 +368,7 @@ pub fn shell_over(
                 let cancel = close.clone();
                 crate::screens::keymap::panel(
                     Surface::Library,
-                    crate::ui::command::Mode::Palette,
+                    crate::screens::keymap::Mode::Palette,
                     move |id: &SharedString| {
                         if let Some(command) = Key::from_name(id) {
                             run(command);
@@ -386,7 +386,7 @@ pub fn shell_over(
                 let cancel = close.clone();
                 crate::screens::keymap::panel(
                     Surface::Library,
-                    crate::ui::command::Mode::Panel,
+                    crate::screens::keymap::Mode::Panel,
                     move |_: &SharedString| dismiss(),
                     move || cancel(),
                 )

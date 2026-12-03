@@ -5,8 +5,7 @@ use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
 use typr::keymap::{Command, Surface, bindings_of};
-use typr::screens::keymap::{items, keystroke_of, keystroke_of_chord, panel};
-use typr::ui::command::Mode;
+use typr::screens::keymap::{Mode, items, keystroke_of, keystroke_of_chord, panel};
 
 #[test]
 fn every_binding_is_a_keystroke_nsh_parses() {
