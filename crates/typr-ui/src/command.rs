@@ -384,6 +384,7 @@ pub fn Command(props: CommandProps, cx: Scope<CommandEvent>) -> impl IntoElement
             let sync = sync.clone();
             move |highlighted: &Option<SharedString>| {
                 sync();
+                // Skipping repeats relies on nsh_base reporting every highlight move.
                 let change = prim
                     .borrow_mut()
                     .highlight(highlighted.as_ref().map(key_of));

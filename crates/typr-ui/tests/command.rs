@@ -11,7 +11,7 @@ use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
 use typr_ui::command::{
     CommandAction, CommandEntry, CommandFilter, CommandItem, CommandQueryChange, CommandStatus,
-    DEFAULT_PENDING_ANNOUNCEMENT, PENDING_ANNOUNCE_DELAY, command,
+    CommandValueChange, DEFAULT_PENDING_ANNOUNCEMENT, PENDING_ANNOUNCE_DELAY, command,
 };
 
 fn manual_app<C: nsh_core::element::Component>() -> Headless
@@ -441,5 +441,43 @@ fn header_footer_and_render_item_customize_command_chrome() -> Result<(), String
     app.wait_for("Palette Header")?;
     app.wait_for("Palette Footer")?;
     app.wait_for("text:custom:Alpha")?;
+    Ok(())
+}
+
+#[component]
+fn ControlledHighlightProbe() -> impl IntoElement {
+    typr_ui::tokens::install();
+    let changes = signal(0_u32);
+    let items = vec![
+        CommandItem::new("open", "Open File"),
+        CommandItem::new("save", "Save Card"),
+    ];
+    view()
+        .flex_1()
+        .gap_2()
+        .child(text(move || format!("changes={}", changes.get())))
+        .child(
+            command()
+                .items(items)
+                .value(|| Some(SharedString::from("open")))
+                .auto_focus(true)
+                .on_value_change(move |_: &CommandValueChange| changes.update(|n| *n += 1)),
+        )
+}
+
+#[test]
+fn returning_the_highlight_to_the_controlled_value_emits_no_change() -> Result<(), String> {
+    let mut app =
+        Headless::start(EngineConfig::new(Root::of::<ControlledHighlightProbe>())).unwrap();
+    app.wait_for("changes=0")?;
+
+    // Away from the controlled value is a change; back to it is not.
+    app.press_key("tab")?;
+    app.press_key("down")?;
+    app.wait_for("changes=1")?;
+    app.press_key("up")?;
+    // Away again counts once more: had the return emitted, this would read 3.
+    app.press_key("down")?;
+    app.wait_for("changes=2")?;
     Ok(())
 }

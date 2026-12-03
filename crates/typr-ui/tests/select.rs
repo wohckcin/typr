@@ -411,3 +411,41 @@ fn custom_renderers_and_trigger_slot_render() -> Result<(), String> {
     app.wait_for("text:item:Alpha")?;
     Ok(())
 }
+
+#[component]
+fn RepickProbe() -> impl IntoElement {
+    typr_ui::tokens::install();
+    let changes = signal(0_u32);
+    let items = vec![
+        SelectItem::new("kiwi", "Kiwi"),
+        SelectItem::new("mango", "Mango"),
+    ];
+    view()
+        .flex_1()
+        .gap_3()
+        .p_4()
+        .child(text(move || format!("changes={}", changes.get())))
+        .child(
+            select()
+                .items(items)
+                .default_value(Some("kiwi".into()))
+                .accessibility_label("Repick")
+                .on_value_change(move |_: &SelectValueChange| changes.update(|n| *n += 1)),
+        )
+}
+
+#[test]
+fn picking_the_selected_option_emits_no_value_change() -> Result<(), String> {
+    let mut app = start::<RepickProbe>();
+    app.wait_for("changes=0")?;
+
+    app.press("role:combobox[Repick]")?;
+    app.press("role:option[Kiwi]")?;
+    app.wait_for("changes=0")?;
+
+    // A real change still counts, so the zero above is not a dead counter.
+    app.press("role:combobox[Repick]")?;
+    app.press("role:option[Mango]")?;
+    app.wait_for("changes=1")?;
+    Ok(())
+}
