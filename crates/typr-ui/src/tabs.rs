@@ -6,53 +6,31 @@ use std::rc::Rc;
 
 use nsh_base::{tab as base_tab, tabs as base_tabs};
 use nsh_core::element::{
-    JsHost, JsIn, JsKind, JsObject, JsOwned, Prop, PropEnum, PropError, Renderer, StyleRefinement,
-    TsTypes,
+    JsHost, JsIn, JsKind, JsObject, JsOwned, Prop, PropError, Renderer, StyleRefinement, TsTypes,
 };
 use nsh_core::geometry::Axis;
 use nsh_core::prelude::*;
 
+use typr_ui_core::{Key, TabsPrimitive};
+
+use super::adapter::apply_attrs;
 use super::{motion, tokens};
 
-/// Which axis the tab strip runs along, determining arrow key navigation and layout.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PropEnum)]
-pub enum TabsOrientation {
-    /// Arranged horizontally; Left and Right arrow keys move between tabs.
-    #[default]
-    Horizontal,
-    /// Arranged vertically; Up and Down arrow keys move between tabs.
-    Vertical,
+fn key_of(value: &SharedString) -> Key {
+    Key::from(value.as_str())
 }
 
-impl TabsOrientation {
-    fn axis(self) -> Axis {
-        match self {
-            TabsOrientation::Horizontal => Axis::Horizontal,
-            TabsOrientation::Vertical => Axis::Vertical,
-        }
+fn shared(key: &Key) -> SharedString {
+    SharedString::from(key.to_string())
+}
+
+pub use typr_ui_core::{TabsDirection, TabsOrientation, TabsValueChangeReason};
+
+fn axis(orientation: TabsOrientation) -> Axis {
+    match orientation {
+        TabsOrientation::Horizontal => Axis::Horizontal,
+        TabsOrientation::Vertical => Axis::Vertical,
     }
-}
-
-/// Which direction selection moved along the tab strip.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PropEnum)]
-pub enum TabsDirection {
-    /// Initial selection, cleared selection, or unchanged position.
-    #[default]
-    None,
-    /// Moved to a later tab in strip order.
-    Forward,
-    /// Moved to an earlier tab in strip order.
-    Backward,
-}
-
-/// Why the active tab value changed, matching `TabsValueChangeReason` in `ui-sdk`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PropEnum)]
-pub enum TabsValueChangeReason {
-    /// User pressed or arrow-navigated to a tab.
-    #[default]
-    ItemPress,
-    /// Caller changed selection via [`TabsApi::set_value`] or [`TabsApi::select`].
-    Imperative,
 }
 
 /// Controlled or uncontrolled value prop for [`Tabs`] (JS: `string | null`).
@@ -194,9 +172,16 @@ struct TabsContext {
     next_id: Rc<Cell<u64>>,
     version: Signal<u64>,
     select: Rc<dyn Fn(Option<SharedString>, TabsValueChangeReason) -> bool>,
+    prim: Rc<RefCell<TabsPrimitive>>,
 }
 
 impl TabsContext {
+    /// Whether the tab `value` is the selected one; tracks the selection.
+    fn is_selected(&self, value: &SharedString) -> bool {
+        self.active_value.get();
+        self.prim.borrow().tab_attrs(&key_of(value)).selected == Some(true)
+    }
+
     fn register(&self, value: SharedString, disabled: Memo<bool>) -> u64 {
         let id = self.next_id.get();
         self.next_id.set(id + 1);
@@ -215,37 +200,6 @@ impl TabsContext {
             self.version.try_set(v + 1);
         }
     }
-}
-
-/// Computes the direction of travel from `previous` to `next` in strip `order`.
-pub fn direction_between(
-    order: &[SharedString],
-    previous: Option<&SharedString>,
-    next: Option<&SharedString>,
-) -> TabsDirection {
-    let (Some(prev), Some(next)) = (previous, next) else {
-        return TabsDirection::None;
-    };
-    let Some(prev_idx) = order.iter().position(|v| v == prev) else {
-        return TabsDirection::None;
-    };
-    let Some(next_idx) = order.iter().position(|v| v == next) else {
-        return TabsDirection::None;
-    };
-    if next_idx > prev_idx {
-        TabsDirection::Forward
-    } else if next_idx < prev_idx {
-        TabsDirection::Backward
-    } else {
-        TabsDirection::None
-    }
-}
-
-/// Returns the first tab value whose `disabled` flag is `false`.
-pub fn first_enabled_value(tabs: &[(SharedString, bool)]) -> Option<SharedString> {
-    tabs.iter()
-        .find(|(_, disabled)| !*disabled)
-        .map(|(value, _)| value.clone())
 }
 
 /// Props for [`Tabs`].
@@ -270,72 +224,59 @@ pub struct TabsProps {
 #[component(methods = TabsApi)]
 pub fn Tabs(props: TabsProps, cx: Scope<TabsEvent>) -> impl IntoElement {
     let orientation = props.orientation.get_untracked();
-    let own_value = signal(props.default_value.get_untracked());
-    let user_cleared = stored(false);
     let direction = signal(TabsDirection::None);
     let registry: Rc<RefCell<Vec<RegisteredTab>>> = Rc::new(RefCell::new(Vec::new()));
     let version = signal(0_u64);
+    let prim = Rc::new(RefCell::new(TabsPrimitive::new(
+        None,
+        props.default_value.get_untracked().as_ref().map(key_of),
+        Vec::new(),
+    )));
 
-    let active_value = computed(move || match props.value.get() {
-        TabsValue::Uncontrolled => own_value.get(),
-        TabsValue::Controlled(v) => v,
-    });
-
-    // Auto-select the first enabled registered tab when uncontrolled and no initial value was set,
-    // without emitting `ValueChange` (matching `ui-sdk` initial selection behavior).
-    {
+    // Syncs the primitive from props and the registered tabs; `controlled` is the props' value.
+    let sync = {
         let registry = registry.clone();
-        effect(move || {
-            version.get();
-            let is_uncontrolled = props.value.get() == TabsValue::Uncontrolled;
-            let tabs_snapshot: Vec<(SharedString, bool)> = registry
+        let prim = prim.clone();
+        move |controlled: TabsValue| {
+            let tabs = registry
                 .borrow()
                 .iter()
-                .map(|entry| {
-                    (
-                        entry.value.clone(),
-                        entry.disabled.try_get().unwrap_or(true),
-                    )
-                })
+                .map(|t| (key_of(&t.value), t.disabled.try_get().unwrap_or(true)))
                 .collect();
-            untracked(|| {
-                if !is_uncontrolled || own_value.get_untracked().is_some() || user_cleared.get() {
-                    return;
-                }
-                if let Some(first) = first_enabled_value(&tabs_snapshot) {
-                    own_value.set(Some(first));
-                }
-            });
-        });
-    }
+            let value = match controlled {
+                TabsValue::Uncontrolled => None,
+                TabsValue::Controlled(v) => Some(v.as_ref().map(key_of)),
+            };
+            prim.borrow_mut().sync(value, tabs);
+        }
+    };
+
+    // The primitive owns the selection (including the silent first-enabled default once tabs
+    // register); this recomputes whenever props, the registry or a selection changes.
+    let active_value = {
+        let prim = prim.clone();
+        let sync = sync.clone();
+        computed(move || {
+            version.get();
+            sync(props.value.get());
+            prim.borrow().value().map(shared)
+        })
+    };
 
     let select: Rc<dyn Fn(Option<SharedString>, TabsValueChangeReason) -> bool> = {
-        let registry = registry.clone();
+        let prim = prim.clone();
         Rc::new(move |next, reason| {
-            if let Some(target) = next.as_ref()
-                && registry
-                    .borrow()
-                    .iter()
-                    .any(|t| t.value == *target && t.disabled.try_get().unwrap_or(false))
-            {
+            sync(props.value.get_untracked());
+            let change = prim.borrow_mut().select(next.as_ref().map(key_of), reason);
+            let Some(change) = change else {
                 return false;
-            }
-            let prev = active_value.get_untracked();
-            if prev == next {
-                return false;
-            }
-            let order: Vec<SharedString> =
-                registry.borrow().iter().map(|t| t.value.clone()).collect();
-            let travel = direction_between(&order, prev.as_ref(), next.as_ref());
-            user_cleared.replace(next.is_none());
-            if props.value.get_untracked() == TabsValue::Uncontrolled {
-                own_value.set(next.clone());
-            }
-            direction.set(travel);
+            };
+            direction.set(change.direction);
+            version.update(|v| *v += 1);
             cx.emit(TabsEvent::ValueChange(TabsValueChange {
                 value: next,
-                reason,
-                direction: travel,
+                reason: change.reason,
+                direction: change.direction,
             }));
             true
         })
@@ -354,6 +295,7 @@ pub fn Tabs(props: TabsProps, cx: Scope<TabsEvent>) -> impl IntoElement {
         next_id: Rc::new(Cell::new(1)),
         version,
         select,
+        prim,
     });
 
     let root = view().gap_2();
@@ -382,7 +324,7 @@ pub fn TabsList(props: TabsListProps) -> impl IntoElement {
         .unwrap_or(TabsOrientation::Horizontal);
 
     let list = base_tabs()
-        .orientation(Some(orientation.axis()))
+        .orientation(Some(axis(orientation)))
         .accessibility_label(move || props.accessibility_label.get())
         .gap_1()
         .p_1()
@@ -455,12 +397,8 @@ pub fn TabsTab(props: TabsTabProps) -> impl IntoElement {
 
     let selected = {
         let value = value.clone();
-        let active_value = ctx.as_ref().map(|c| c.active_value);
-        computed(move || {
-            active_value
-                .and_then(|v| v.get())
-                .is_some_and(|v| v == value)
-        })
+        let ctx = ctx.clone();
+        computed(move || ctx.as_ref().is_some_and(|c| c.is_selected(&value)))
     };
     let select = ctx.map(|c| c.select);
     let press_value = props.value.get_untracked();
@@ -538,15 +476,21 @@ pub struct TabsPanelProps {
 /// Content panel associated with a [`TabsTab`] of matching `value`.
 #[component]
 pub fn TabsPanel(props: TabsPanelProps) -> impl IntoElement {
-    let active_value = use_context::<TabsContext>().map(|c| c.active_value);
-    let selected = computed(move || {
-        active_value
-            .and_then(|v| v.get())
-            .is_some_and(|v| v == props.value.get())
-    });
+    let ctx = use_context::<TabsContext>();
+    let selected = {
+        let ctx = ctx.clone();
+        computed(move || {
+            ctx.as_ref()
+                .is_some_and(|c| c.is_selected(&props.value.get()))
+        })
+    };
+    let attrs = move || {
+        ctx.as_ref()
+            .map(|c| c.prim.borrow().panel_attrs(&key_of(&props.value.get())))
+            .unwrap_or_default()
+    };
 
-    view()
-        .role(AccessibilityRole::TabPanel)
+    apply_attrs(view(), attrs)
         .optional_label(props.accessibility_label)
         .accessibility_elements_hidden(move || !selected.get())
         .style_when(move || !selected.get(), |s| s.hidden())
@@ -554,56 +498,4 @@ pub fn TabsPanel(props: TabsPanelProps) -> impl IntoElement {
             move || selected.get() || props.keep_mounted.get(),
             move || props.children,
         ))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn direction_between_tracks_forward_backward_and_missing() {
-        let order: Vec<SharedString> = vec!["a".into(), "b".into(), "c".into()];
-        let a: SharedString = "a".into();
-        let b: SharedString = "b".into();
-        let c: SharedString = "c".into();
-        let z: SharedString = "z".into();
-
-        assert_eq!(
-            direction_between(&order, Some(&a), Some(&c)),
-            TabsDirection::Forward
-        );
-        assert_eq!(
-            direction_between(&order, Some(&c), Some(&b)),
-            TabsDirection::Backward
-        );
-        assert_eq!(
-            direction_between(&order, Some(&b), Some(&b)),
-            TabsDirection::None
-        );
-        assert_eq!(
-            direction_between(&order, None, Some(&a)),
-            TabsDirection::None
-        );
-        assert_eq!(
-            direction_between(&order, Some(&a), None),
-            TabsDirection::None
-        );
-        assert_eq!(
-            direction_between(&order, Some(&a), Some(&z)),
-            TabsDirection::None
-        );
-    }
-
-    #[test]
-    fn first_enabled_value_skips_disabled_tabs() {
-        let tabs = vec![
-            ("first".into(), true),
-            ("second".into(), false),
-            ("third".into(), false),
-        ];
-        assert_eq!(first_enabled_value(&tabs), Some("second".into()));
-
-        let all_disabled = vec![("one".into(), true), ("two".into(), true)];
-        assert_eq!(first_enabled_value(&all_disabled), None);
-    }
 }

@@ -6,50 +6,21 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use nsh_base::{toggle as base_toggle, toggle_group as base_toggle_group};
-use nsh_core::element::{JsObject, Prop, PropEnum, Renderer};
+use nsh_core::element::{JsObject, Prop, Renderer};
 use nsh_core::geometry::Axis;
 use nsh_core::prelude::*;
+use typr_ui_core::{Change, Key, ToggleGroupPrimitive, TogglePrimitive};
 
 use super::{motion, size::Size, tokens};
 
-/// Why a standalone or grouped [`Toggle`] wants to change its pressed state, matching
-/// `TogglePressedChangeReason` in `ui-sdk`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PropEnum)]
-pub enum TogglePressedChangeReason {
-    /// Pressed by pointer, keyboard, or assistive technology.
-    #[default]
-    Press,
-    /// Changed programmatically via [`ToggleApi::set_pressed`] or [`ToggleApi::toggle`].
-    Imperative,
-}
+pub use typr_ui_core::{
+    ToggleGroupOrientation, ToggleGroupValueChangeReason, TogglePressedChangeReason,
+};
 
-/// Why a [`ToggleGroup`]'s pressed value list changed, matching `ToggleGroupValueChangeReason` in
-/// `ui-sdk`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PropEnum)]
-pub enum ToggleGroupValueChangeReason {
-    /// A toggle inside the group was pressed.
-    #[default]
-    ItemPress,
-    /// Changed programmatically via [`ToggleGroupApi::set_value`] or [`ToggleGroupApi::toggle`].
-    Imperative,
-}
-
-/// Axis along which a [`ToggleGroup`] arranges its toggles and moves arrow-key focus.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PropEnum)]
-pub enum ToggleGroupOrientation {
-    /// Arranged in a row; Left and Right arrow keys step between toggles.
-    #[default]
-    Horizontal,
-    /// Arranged in a column; Up and Down arrow keys step between toggles.
-    Vertical,
-}
-
-impl ToggleGroupOrientation {
-    fn axis(self) -> Axis {
-        match self {
-            ToggleGroupOrientation::Horizontal => Axis::Horizontal,
-            ToggleGroupOrientation::Vertical => Axis::Vertical,
-        }
+fn axis(orientation: ToggleGroupOrientation) -> Axis {
+    match orientation {
+        ToggleGroupOrientation::Horizontal => Axis::Horizontal,
+        ToggleGroupOrientation::Vertical => Axis::Vertical,
     }
 }
 
@@ -124,6 +95,8 @@ impl ToggleApi {
     }
 }
 
+type GroupStep<'a> = dyn Fn(&mut ToggleGroupPrimitive, &[Key]) -> Option<Change<Vec<Key>, ToggleGroupValueChangeReason>>
+    + 'a;
 type GroupToggleKeyFn = Rc<dyn Fn(&SharedString, ToggleGroupValueChangeReason) -> bool>;
 type GroupKeyPressFn = Rc<dyn Fn(&SharedString, bool, TogglePressedChangeReason) -> bool>;
 type GroupKeyApplyFn = Rc<dyn Fn(&SharedString, bool, ToggleGroupValueChangeReason) -> bool>;
@@ -132,7 +105,7 @@ type GroupKeyApplyFn = Rc<dyn Fn(&SharedString, bool, ToggleGroupValueChangeReas
 /// `ui-sdk`.
 pub struct ToggleGroupApi {
     get_value: Rc<dyn Fn() -> Vec<SharedString>>,
-    set_value: Rc<dyn Fn(Vec<SharedString>, ToggleGroupValueChangeReason) -> bool>,
+    set_value: Rc<dyn Fn(Vec<SharedString>) -> bool>,
     toggle_key: GroupToggleKeyFn,
 }
 
@@ -151,7 +124,7 @@ impl ToggleGroupApi {
     /// unchanged.
     pub fn set_value(&self, value: Vec<String>) -> bool {
         let next: Vec<SharedString> = value.into_iter().map(SharedString::from).collect();
-        (self.set_value)(next, ToggleGroupValueChangeReason::Imperative)
+        (self.set_value)(next)
     }
 
     /// Returns whether `value` is currently pressed in the group.
@@ -200,69 +173,14 @@ impl ToggleGroupContext {
     }
 }
 
-/// Deduplicates `value`, limits to one item when `!multiple`, and orders known values by `order`.
-pub fn normalize_group_value(
-    value: &[SharedString],
-    multiple: bool,
-    order: &[SharedString],
-) -> Vec<SharedString> {
-    let mut deduped: Vec<SharedString> = Vec::new();
-    for item in value {
-        if !deduped.contains(item) {
-            deduped.push(item.clone());
-        }
-    }
-    if !multiple {
-        deduped.truncate(1);
-        return deduped;
-    }
-    let mut sorted = Vec::with_capacity(deduped.len());
-    for ordered in order {
-        if deduped.contains(ordered) && !sorted.contains(ordered) {
-            sorted.push(ordered.clone());
-        }
-    }
-    for extra in deduped {
-        if !sorted.contains(&extra) {
-            sorted.push(extra);
-        }
-    }
-    sorted
+fn keys_of(values: &[SharedString]) -> Vec<Key> {
+    values.iter().map(|v| Key::from(v.as_str())).collect()
 }
 
-/// Computes the next pressed values when toggling `key` to `pressed`, or `None` when refused or
-/// unchanged.
-pub fn next_group_value(
-    current: &[SharedString],
-    key: &SharedString,
-    pressed: bool,
-    multiple: bool,
-    deselectable: bool,
-    order: &[SharedString],
-) -> Option<Vec<SharedString>> {
-    let next = if multiple {
-        let mut raw: Vec<SharedString> = current
-            .iter()
-            .filter(|existing| *existing != key)
-            .cloned()
-            .collect();
-        if pressed {
-            raw.push(key.clone());
-        }
-        normalize_group_value(&raw, true, order)
-    } else if pressed {
-        vec![key.clone()]
-    } else if !deselectable && current.contains(key) {
-        return None;
-    } else {
-        current
-            .iter()
-            .filter(|existing| *existing != key)
-            .cloned()
-            .collect()
-    };
-
-    if next == current { None } else { Some(next) }
+fn shared_of(keys: &[Key]) -> Vec<SharedString> {
+    keys.iter()
+        .map(|k| SharedString::from(k.to_string()))
+        .collect()
 }
 
 /// Props for [`Toggle`].
@@ -330,6 +248,11 @@ pub fn Toggle(props: ToggleProps, cx: Scope<ToggleEvent>) -> impl IntoElement {
         cleanup(move || group.unregister(id));
     }
 
+    let prim = Rc::new(RefCell::new(TogglePrimitive::new(
+        props.pressed.get_untracked(),
+        props.default_pressed.get_untracked(),
+        false,
+    )));
     let own_pressed = signal(props.default_pressed.get_untracked());
     let active_pressed = {
         let group = group.clone();
@@ -348,6 +271,7 @@ pub fn Toggle(props: ToggleProps, cx: Scope<ToggleEvent>) -> impl IntoElement {
 
     let apply_pressed: Rc<dyn Fn(bool, TogglePressedChangeReason) -> bool> = {
         let group = group.clone();
+        let prim = prim.clone();
         Rc::new(move |next, reason| {
             if effective_disabled.get_untracked() {
                 return false;
@@ -363,15 +287,20 @@ pub fn Toggle(props: ToggleProps, cx: Scope<ToggleEvent>) -> impl IntoElement {
                 }));
                 return true;
             }
-            if active_pressed.get_untracked() == next {
+            let (change, stored) = {
+                let mut p = prim.borrow_mut();
+                p.sync(props.pressed.get_untracked(), false);
+                (p.request(next, reason), p.pressed())
+            };
+            if own_pressed.get_untracked() != stored {
+                own_pressed.set(stored);
+            }
+            let Some(change) = change else {
                 return false;
-            }
-            if props.pressed.get_untracked().is_none() {
-                own_pressed.set(next);
-            }
+            };
             cx.emit(ToggleEvent::PressedChange(TogglePressedChange {
-                pressed: next,
-                reason,
+                pressed: change.value,
+                reason: change.reason,
             }));
             true
         })
@@ -537,51 +466,64 @@ pub fn ToggleGroup(props: ToggleGroupProps, cx: Scope<ToggleGroupEvent>) -> impl
     let orientation = props.orientation.get_untracked();
     let registry: Rc<RefCell<Vec<RegisteredToggle>>> = Rc::new(RefCell::new(Vec::new()));
     let group_disabled = computed(move || props.disabled.get());
-    let own_value = signal(normalize_group_value(
-        &props.default_value.get_untracked(),
+    let prim = Rc::new(RefCell::new(ToggleGroupPrimitive::new(
+        props.value.get_untracked().as_deref().map(keys_of),
+        keys_of(&props.default_value.get_untracked()),
         props.multiple.get_untracked(),
-        &[],
-    ));
+        props.deselectable.get_untracked(),
+        props.disabled.get_untracked(),
+    )));
+    let own_value = signal(shared_of(prim.borrow().value()));
 
-    let active_value = computed(move || {
-        props
-            .value
-            .get()
-            .unwrap_or_else(|| own_value.get())
-            .into_iter()
-            .collect::<Vec<_>>()
-    });
+    let active_value = computed(move || props.value.get().unwrap_or_else(|| own_value.get()));
 
-    let apply_value: Rc<dyn Fn(Vec<SharedString>, ToggleGroupValueChangeReason) -> bool> = {
+    // Runs `step` on the primitive after syncing it from props, mirrors an uncontrolled result
+    // into `own_value`, and emits the change it reports.
+    let drive = {
         let registry = registry.clone();
-        Rc::new(move |raw, reason| {
-            if props.disabled.get_untracked() {
+        let prim = prim.clone();
+        move |step: &GroupStep| -> bool {
+            let order: Vec<Key> = registry
+                .borrow()
+                .iter()
+                .map(|t| Key::from(t.value.as_str()))
+                .collect();
+            let (change, stored) = {
+                let mut p = prim.borrow_mut();
+                p.sync(
+                    props.value.get_untracked().as_deref().map(keys_of),
+                    props.multiple.get_untracked(),
+                    props.deselectable.get_untracked(),
+                    props.disabled.get_untracked(),
+                );
+                (step(&mut p, &order), shared_of(p.value()))
+            };
+            if own_value.get_untracked() != stored {
+                own_value.set(stored);
+            }
+            let Some(change) = change else {
                 return false;
-            }
-            let order: Vec<SharedString> =
-                registry.borrow().iter().map(|t| t.value.clone()).collect();
-            let normalized = normalize_group_value(&raw, props.multiple.get_untracked(), &order);
-            if active_value.get_untracked() == normalized {
-                return false;
-            }
-            if props.value.get_untracked().is_none() {
-                own_value.set(normalized.clone());
-            }
+            };
             cx.emit(ToggleGroupEvent::ValueChange(ToggleGroupValueChange {
-                value: normalized,
-                reason,
+                value: shared_of(&change.value),
+                reason: change.reason,
             }));
             true
+        }
+    };
+
+    let apply_value: Rc<dyn Fn(Vec<SharedString>) -> bool> = {
+        let drive = drive.clone();
+        Rc::new(move |raw| {
+            let value = keys_of(&raw);
+            drive(&|p, order| p.set(value.clone(), order))
         })
     };
 
     let apply_key_change: GroupKeyApplyFn = {
         let registry = registry.clone();
-        let apply_value = apply_value.clone();
+        let drive = drive.clone();
         Rc::new(move |key, pressed, reason| {
-            if props.disabled.get_untracked() {
-                return false;
-            }
             let item_disabled = registry
                 .borrow()
                 .iter()
@@ -590,20 +532,8 @@ pub fn ToggleGroup(props: ToggleGroupProps, cx: Scope<ToggleGroupEvent>) -> impl
             if item_disabled {
                 return false;
             }
-            let order: Vec<SharedString> =
-                registry.borrow().iter().map(|t| t.value.clone()).collect();
-            let current = active_value.get_untracked();
-            let Some(next) = next_group_value(
-                &current,
-                key,
-                pressed,
-                props.multiple.get_untracked(),
-                props.deselectable.get_untracked(),
-                &order,
-            ) else {
-                return false;
-            };
-            apply_value(next, reason)
+            let item = Key::from(key.as_str());
+            drive(&|p, order| p.request(&item, pressed, order, reason))
         })
     };
 
@@ -636,7 +566,7 @@ pub fn ToggleGroup(props: ToggleGroupProps, cx: Scope<ToggleGroupEvent>) -> impl
     });
 
     let group = base_toggle_group()
-        .axis(Some(orientation.axis()))
+        .axis(Some(axis(orientation)))
         .disabled(move || props.disabled.get())
         .gap_1()
         .p_1()
@@ -649,67 +579,4 @@ pub fn ToggleGroup(props: ToggleGroupProps, cx: Scope<ToggleGroupEvent>) -> impl
     };
 
     group.child(props.children)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn normalize_group_value_deduplicates_orders_and_truncates_single_mode() {
-        let order: Vec<SharedString> = vec!["bold".into(), "italic".into(), "underline".into()];
-        let raw: Vec<SharedString> = vec![
-            "underline".into(),
-            "bold".into(),
-            "underline".into(),
-            "extra".into(),
-        ];
-
-        assert_eq!(
-            normalize_group_value(&raw, true, &order),
-            vec![
-                SharedString::from("bold"),
-                "underline".into(),
-                "extra".into()
-            ]
-        );
-        assert_eq!(
-            normalize_group_value(&raw, false, &order),
-            vec![SharedString::from("underline")]
-        );
-    }
-
-    #[test]
-    fn next_group_value_respects_single_deselectable_and_multiple_modes() {
-        let order: Vec<SharedString> = vec!["a".into(), "b".into(), "c".into()];
-        let a: SharedString = "a".into();
-        let b: SharedString = "b".into();
-        let c: SharedString = "c".into();
-
-        // Single mode switches directly to b.
-        assert_eq!(
-            next_group_value(std::slice::from_ref(&a), &b, true, false, false, &order),
-            Some(vec![b.clone()])
-        );
-        // Single mode with deselectable=false refuses unpressing active toggle.
-        assert_eq!(
-            next_group_value(std::slice::from_ref(&a), &a, false, false, false, &order),
-            None
-        );
-        // Single mode with deselectable=true clears active toggle.
-        assert_eq!(
-            next_group_value(std::slice::from_ref(&a), &a, false, false, true, &order),
-            Some(Vec::new())
-        );
-        // No-op when pressing already pressed toggle.
-        assert_eq!(
-            next_group_value(std::slice::from_ref(&a), &a, true, false, true, &order),
-            None
-        );
-        // Multiple mode keeps document strip order.
-        assert_eq!(
-            next_group_value(std::slice::from_ref(&c), &a, true, true, true, &order),
-            Some(vec![a, c])
-        );
-    }
 }

@@ -5,6 +5,8 @@ pub mod attrs;
 pub mod change;
 pub mod roving_focus;
 pub mod selection;
+pub mod tabs;
+pub mod toggle;
 pub mod tree;
 pub mod tree_collection;
 pub mod typeahead;
@@ -12,6 +14,14 @@ pub mod typeahead;
 pub use attrs::{Attrs, KeyIntent, Role};
 pub use change::{Change, Controllable, Key, Outcome};
 pub use roving_focus::{Move, step};
+pub use tabs::{
+    TabsChange, TabsDirection, TabsOrientation, TabsPrimitive, TabsValueChangeReason,
+    first_enabled_value,
+};
+pub use toggle::{
+    ToggleGroupOrientation, ToggleGroupPrimitive, ToggleGroupValueChangeReason,
+    TogglePressedChangeReason, TogglePrimitive, normalize_group_value,
+};
 pub use tree::{Modifiers, TreeChange, TreeIntent, TreeOptions, TreePrimitive};
 pub use tree_collection::{
     TreeActivation, TreeCheckStrategy, TreeCheckedChangeReason, TreeCheckedState, TreeCollection,
