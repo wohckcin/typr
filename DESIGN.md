@@ -1,7 +1,7 @@
 # Design
 
 Motion inventory for every screen (Design Guides, "Motion inventory"). Tokens are from
-`crates/typr/src/ui/motion.rs`. Each line names the tool and the token, or says no motion and why, and
+`crates/typr-ui/src/motion.rs`. Each line names the tool and the token, or says no motion and why, and
 what reduced motion does.
 
 Two kinds of line exist. "Plays" lines are in the running app; they were checked on the macOS host and
@@ -88,7 +88,7 @@ explains. The line is revisited if the sidebar measures its rows for another rea
 
 ## Elements
 
-A surface `nsh/base` already ships is built from it, wrapped in `crates/typr/src/ui` so a screen imports
+A surface `nsh/base` already ships is built from it, wrapped in `crates/typr-ui/src` so a screen imports
 the app's module and not the base crate (`tests/tokens.rs` refuses `use nsh_base::` in a screen). The
 base element owns the keyboard model, the states it reports and what a screen reader hears.
 

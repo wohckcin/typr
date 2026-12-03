@@ -8,12 +8,14 @@ Status: the port from Rune to Native Shell is merged; what the app promises live
 
 ## Layout
 
-Two crates in one workspace, so the backend can be tested and reused without a graphics stack:
+Four crates in one workspace, so the backend and the UI behaviours can be tested and reused without a graphics stack:
 
 | Crate | What it is | Normal dependencies |
 |---|---|---|
-| `crates/typr-core` | scheduling, sessions, sides, templates, the SQLite library | `rusqlite`, `thiserror`, `unicode-normalization`, `serde`, `zip` |
-| `crates/typr` | the screens, the `ui` layer and the app's root | `nsh-core`, `nsh-base`, `nsh-platform-macos` or `nsh-platform-linux`, `log`, `typr-core` |
+| `crates/typr-core` | scheduling, sessions, sides, templates, the SQLite library | `rusqlite`, `thiserror`, `unicode-normalization`, `serde`, `serde_json`, `zip` |
+| `crates/typr-ui-core` | toolkit-free UI behaviours and primitives | none; `nsh-core` only behind the optional `nsh` feature |
+| `crates/typr-ui` | the NSH components, tokens and `theme.json` | `typr-ui-core`, `nsh-core`, `nsh-base`, `nsh-icon`, `nsh-icon-lucide`, `tracing` |
+| `crates/typr` | the screens, the shell and the app's root | `typr-core`, `typr-ui`, `nsh-core`, `nsh-base`, `nsh-icon`, `nsh-icon-lucide`, `nsh-platform-macos` or `nsh-platform-linux`, `tracing`, `thiserror`, `time` |
 
 The backend resolves no directories and reads no time zone: `Db::open` takes a path and every
 study-day query takes an offset, both supplied by the app in `crates/typr/src/paths.rs`.
