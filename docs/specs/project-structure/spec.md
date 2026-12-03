@@ -70,6 +70,11 @@ binary, its screens and their screenshot tests remain a desktop concern.
 - **WHEN** the whole workspace's dependency graph is inspected
 - **THEN** the `nsh-*` crates are reached only through the desktop crates (`typr`, `typr-ui`)
 
+#### Scenario: The app still draws after the move
+
+- **WHEN** the desktop crate's screenshot tests run on a supported platform
+- **THEN** every screen's screenshot is written and is not empty
+
 ### Requirement: UI behaviours build without the toolkit
 
 The toolkit-free UI behaviours (`typr-ui-core`) MUST build without any `nsh-*` crate.
@@ -78,11 +83,6 @@ The toolkit-free UI behaviours (`typr-ui-core`) MUST build without any `nsh-*` c
 
 - **WHEN** `cargo tree -p typr-ui-core -e normal` is run
 - **THEN** no line names an `nsh-` crate
-
-#### Scenario: The app still draws after the move
-
-- **WHEN** the desktop crate's screenshot tests run on a supported platform
-- **THEN** every screen's screenshot is written and is not empty
 
 ### Requirement: A library written before the split opens unchanged
 
