@@ -1120,7 +1120,7 @@ impl TreeContext {
         } else {
             TreeCheckedState::Unchecked
         };
-        let level = tree.level(value).max(1) as u32;
+        let level = u32::try_from(tree.level(value).max(1)).unwrap_or(u32::MAX);
         let current = self.current.get().as_deref() == Some(value);
         let loading = self.loading.get().iter().any(|v| v.as_str() == value);
         let failed = self.failed.get().iter().any(|v| v.as_str() == value);
@@ -1781,7 +1781,12 @@ pub fn Tree(props: TreeProps, cx: Scope<TreeEvent>) -> impl IntoElement {
             return;
         }
         let align = if row < first { 0.0 } else { 1.0 };
-        list_ref.scroll_to_index(row as u32, Percentage(align), px(0.0), false);
+        list_ref.scroll_to_index(
+            u32::try_from(row).unwrap_or(u32::MAX),
+            Percentage(align),
+            px(0.0),
+            false,
+        );
     };
 
     let bring_row = move |row: usize| {
