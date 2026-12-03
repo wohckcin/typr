@@ -38,6 +38,15 @@ fn planted(source: &str) -> (tempfile::TempDir, PathBuf) {
     (dir, file)
 }
 
+fn planted_renderer(source: &str) -> (tempfile::TempDir, PathBuf) {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let src = dir.path().join("typr-ui/src");
+    std::fs::create_dir_all(&src).expect("the renderer dir");
+    let file = src.join("widget.rs");
+    std::fs::write(&file, source).expect("the widget");
+    (dir, file)
+}
+
 #[test]
 fn every_screen_draws_with_the_tokens() {
     let result = check(&[]);
@@ -110,4 +119,25 @@ fn a_missing_screen_is_reported_rather_than_skipped() {
     let result = check(&[&file]);
     assert!(!result.ok, "a missing file passed the check");
     assert!(result.report.contains("missing"), "{}", result.report);
+}
+
+#[test]
+fn a_component_binding_keys_is_refused() {
+    let (_dir, file) = planted_renderer("fn view() {\n    on_key_with(\"escape\", o, f);\n}\n");
+    let result = check(&[&file]);
+    assert!(!result.ok, "the check let a key binding through");
+    assert!(result.report.contains("widget.rs"), "{}", result.report);
+    assert!(
+        result.report.contains("handles keys or roles"),
+        "{}",
+        result.report
+    );
+}
+
+#[test]
+fn a_component_setting_a_role_is_refused() {
+    let (_dir, file) =
+        planted_renderer("fn view() {\n    el.role(|| AccessibilityRole::Switch);\n}\n");
+    let result = check(&[&file]);
+    assert!(!result.ok, "the check let a role through");
 }

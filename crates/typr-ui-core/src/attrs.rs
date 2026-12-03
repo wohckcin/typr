@@ -41,4 +41,9 @@ pub trait KeyIntent: Copy {
     fn repeats(self) -> bool;
     /// Belongs to the focused part, so it wins over the focused control's own press.
     fn focus_key(self) -> bool;
+
+    /// Whether the key applies while a text field is being edited.
+    fn while_editing(self) -> bool {
+        false
+    }
 }

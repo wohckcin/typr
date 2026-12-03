@@ -1,8 +1,13 @@
 //! Checkbox: controlled by a signal, drawn in the app's colours and sizes.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use nsh_base::checkbox;
 use nsh_core::element::{JsObject, Prop};
 use nsh_core::prelude::*;
+
+use typr_ui_core::CheckboxPrimitive;
 
 use super::tokens;
 
@@ -35,9 +40,24 @@ pub enum CheckEvent {
 /// A checkbox bound to `checked`; a press writes the new value back.
 #[component]
 pub fn Check(props: CheckProps, cx: Scope<CheckEvent>) -> impl IntoElement {
+    let prim = Rc::new(RefCell::new(CheckboxPrimitive::new(
+        props.checked.get_untracked(),
+    )));
     checkbox()
         .checked(move || props.checked.get())
-        .on_change(move |next: &bool| cx.emit(CheckEvent::Change(CheckChange { checked: *next })))
+        .on_change(move |_: &bool| {
+            // Drop the borrow before emitting: a handler may re-enter.
+            let change = {
+                let mut p = prim.borrow_mut();
+                p.sync(props.checked.get_untracked());
+                p.press()
+            };
+            if let Some(change) = change {
+                cx.emit(CheckEvent::Change(CheckChange {
+                    checked: change.value,
+                }));
+            }
+        })
         .flex_row()
         .items_center()
         .gap_2()

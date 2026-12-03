@@ -34,8 +34,18 @@ screens=(
   crates/typr/src/screens/trash.rs
 )
 
+# The renderer layer: files whose path has `typr-ui/src/`, other than the adapter, declare no keys or roles.
+renderer=()
 if [ "$#" -gt 0 ]; then
   screens=("$@")
+  for file in "$@"; do
+    case "$file" in
+      */typr-ui/src/adapter.rs) ;;
+      */typr-ui/src/*) renderer+=("$file") ;;
+    esac
+  done
+else
+  while IFS= read -r file; do renderer+=("$file"); done < <(find crates/typr-ui/src -name '*.rs' ! -name adapter.rs | sort)
 fi
 
 # Any pixel length or colour constructor written directly in a screen (`px(..)`, `rgb(..)`, `hsla(..)`).
@@ -61,6 +71,17 @@ for file in "${screens[@]}"; do
       printf '%s\n' "$hits" | sed "s|^|  $file:|" >&2
       status=1
     fi
+  fi
+done
+
+# Key bindings and roles go through `crates/typr-ui/src/adapter.rs`, from the core primitive's keymap and attrs.
+bound='on_key_with\(|\.role\('
+for file in "${renderer[@]}"; do
+  [ -f "$file" ] || continue
+  if hits=$(grep -nE "$bound" "$file"); then
+    echo "check-tokens: $file handles keys or roles; declare them on the core primitive" >&2
+    printf '%s\n' "$hits" | sed "s|^|  $file:|" >&2
+    status=1
   fi
 done
 

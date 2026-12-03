@@ -3,10 +3,13 @@
 
 pub mod attrs;
 pub mod change;
+pub mod checkbox;
 pub mod command;
+pub mod input;
 pub mod roving_focus;
 pub mod select;
 pub mod selection;
+pub mod switch;
 pub mod tabs;
 pub mod text_match;
 pub mod toggle;
@@ -16,15 +19,18 @@ pub mod typeahead;
 
 pub use attrs::{Attrs, KeyIntent, Role};
 pub use change::{Change, Controllable, Key, Outcome};
+pub use checkbox::CheckboxPrimitive;
 pub use command::{
     CommandPrimitive, CommandQueryChange, CommandQueryChangeReason, CommandValueChange,
     CommandValueChangeReason,
 };
+pub use input::{InputIntent, InputPrimitive, InputValueChangeReason, can_clear};
 pub use roving_focus::{Move, step};
 pub use select::{
     ResolvedValue, SelectPrimitive, SelectQueryChange, SelectQueryChangeReason, SelectValueChange,
     SelectValueChangeReason, resolve_value_state,
 };
+pub use switch::SwitchPrimitive;
 pub use tabs::{
     TabsChange, TabsDirection, TabsOrientation, TabsPrimitive, TabsValueChangeReason,
     direction_between, first_enabled_value,

@@ -4,26 +4,17 @@
 use std::rc::Rc;
 
 use nsh_base::{button as base_button, input as base_input};
-use nsh_core::element::{JsObject, Prop, PropEnum};
-use nsh_core::keymap::When;
+use std::cell::RefCell;
+
+use nsh_core::element::{JsObject, Prop};
 use nsh_core::prelude::*;
 use nsh_icon_lucide::Lucide;
+use typr_ui_core::{Change, InputPrimitive, can_clear as core_can_clear};
 
+pub use typr_ui_core::InputValueChangeReason;
+
+use super::adapter::bind_keys;
 use super::{motion, size::Size, tokens};
-
-/// Why a text field's value changed, matching `InputValueChangeReason` in `ui-sdk`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PropEnum)]
-pub enum InputValueChangeReason {
-    /// Typed or pasted by the user.
-    #[default]
-    InputChange,
-    /// Cleared via the inline clear button or Escape key.
-    ClearPress,
-    /// Restored to `default_value` via [`InputApi::reset`].
-    Reset,
-    /// Changed programmatically via [`InputApi::set_value`] or [`InputApi::clear`].
-    Imperative,
-}
 
 /// Snapshot of an input's state, matching `InputState` in `ui-sdk`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, JsObject)]
@@ -172,6 +163,11 @@ pub struct InputProps {
     pub trailing: Prop<Option<Slot>>,
 }
 
+/// Runs a step on the primitive and reports whether it changed the value.
+type Drive = Rc<
+    dyn Fn(&dyn Fn(&mut InputPrimitive) -> Option<Change<Rc<str>, InputValueChangeReason>>) -> bool,
+>;
+
 /// Computes an [`InputState`] snapshot from the current value and lock flags.
 pub fn input_state(value: &str, disabled: bool, read_only: bool, required: bool) -> InputState {
     InputState {
@@ -184,7 +180,7 @@ pub fn input_state(value: &str, disabled: bool, read_only: bool, required: bool)
 
 /// Reports whether an input group's clear control should be visible and active.
 pub fn can_clear(value: &str, clearable: bool, disabled: bool, read_only: bool) -> bool {
-    clearable && !value.is_empty() && !disabled && !read_only
+    core_can_clear(value, clearable, disabled, read_only)
 }
 
 /// A text field with `ui-sdk` controlled/uncontrolled value, clearable/Escape behavior, group
@@ -208,44 +204,64 @@ pub fn Input(props: InputProps, cx: Scope<InputEvent>) -> impl IntoElement {
         })
     });
 
-    let apply_value: Rc<dyn Fn(SharedString, InputValueChangeReason) -> bool> =
-        Rc::new(move |next, reason| {
-            if props.disabled.get_untracked() || props.read_only.get_untracked() {
+    let prim = Rc::new(RefCell::new(InputPrimitive::new(
+        props.value.get_untracked().map(|v| Rc::from(v.as_str())),
+        Rc::from(props.default_value.get_untracked().as_str()),
+        props.clearable.get_untracked(),
+        props.disabled.get_untracked(),
+        props.read_only.get_untracked(),
+    )));
+
+    // Runs `step` on the primitive synced to the props, stores an accepted change when
+    // uncontrolled, and reports it. The borrow is dropped before anything is emitted.
+    let drive: Drive = {
+        let prim = prim.clone();
+        Rc::new(move |step| {
+            let change = {
+                let mut p = prim.borrow_mut();
+                p.sync(
+                    props.value.get_untracked().map(|v| Rc::from(v.as_str())),
+                    props.clearable.get_untracked(),
+                    props.disabled.get_untracked(),
+                    props.read_only.get_untracked(),
+                );
+                step(&mut p)
+            };
+            let Some(change) = change else {
                 return false;
-            }
-            if active_value.get_untracked() == next {
-                return false;
-            }
+            };
+            let next = SharedString::from(change.value.to_string());
             if props.value.get_untracked().is_none() {
                 own_value.set(next.clone());
             }
             cx.emit(InputEvent::ValueChange(InputValueChange {
                 value: next,
-                reason,
+                reason: change.reason,
             }));
             true
-        });
+        })
+    };
+    let apply_value: Rc<dyn Fn(SharedString, InputValueChangeReason) -> bool> = {
+        let drive = drive.clone();
+        Rc::new(move |next, reason| {
+            let next: Rc<str> = Rc::from(next.as_str());
+            drive(&|p| p.request(next.clone(), reason))
+        })
+    };
 
     // Escape empties a filled clearable field while focused so enclosing dialogs stay open until
     // the field is empty, matching `inputGroup`'s `escapeKey` in `ui-sdk`.
     {
-        let apply_value = apply_value.clone();
+        let drive = drive.clone();
         effect(move || {
             if !(focused.get() && show_clear.get()) {
                 return;
             }
-            let apply_value = apply_value.clone();
-            on_key_with(
-                "escape",
-                KeyOptions {
-                    when: When::Always,
-                    repeat: false,
-                    ..Default::default()
-                },
-                move |_| {
-                    apply_value(SharedString::default(), InputValueChangeReason::ClearPress);
-                },
-            );
+            let drive = drive.clone();
+            let keymap = prim.borrow().keymap();
+            bind_keys(keymap, move |_| {
+                drive(&|p| p.escape());
+            });
         });
     }
 

@@ -17,7 +17,11 @@ pub fn bind_keys<I: KeyIntent + 'static>(
     for &(keystroke, intent) in keymap {
         let on = on.clone();
         let options = KeyOptions {
-            when: When::NotEditing,
+            when: if intent.while_editing() {
+                When::Always
+            } else {
+                When::NotEditing
+            },
             repeat: intent.repeats(),
             for_focus: intent.focus_key(),
             ..Default::default()

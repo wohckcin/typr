@@ -1,9 +1,14 @@
 //! Switch: controlled by a signal, drawn in the app's colours and sizes, sliding on the base
 //! motion token.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use nsh_base::switch as base_switch;
 use nsh_core::element::{JsObject, Prop};
 use nsh_core::prelude::*;
+
+use typr_ui_core::SwitchPrimitive;
 
 use super::{motion, tokens};
 
@@ -36,9 +41,20 @@ pub enum SwitchEvent {
 /// A switch bound to `on`; the thumb slides on the base motion token.
 #[component]
 pub fn Switch(props: SwitchProps, cx: Scope<SwitchEvent>) -> impl IntoElement {
+    let prim = Rc::new(RefCell::new(SwitchPrimitive::new(props.on.get_untracked())));
     base_switch()
         .checked(move || props.on.get())
-        .on_change(move |next: &bool| cx.emit(SwitchEvent::Change(SwitchChange { on: *next })))
+        .on_change(move |_: &bool| {
+            // Drop the borrow before emitting: a handler may re-enter.
+            let change = {
+                let mut p = prim.borrow_mut();
+                p.sync(props.on.get_untracked());
+                p.press()
+            };
+            if let Some(change) = change {
+                cx.emit(SwitchEvent::Change(SwitchChange { on: change.value }));
+            }
+        })
         .flex_row()
         .items_center()
         .gap_3()
