@@ -16,7 +16,7 @@ use nsh_core::time::{Instant, now};
 use nsh_core::{AccessibilityCurrent, AccessibilityState};
 use nsh_icon_lucide::Lucide;
 
-use typr_ui_core::{Key, TreeNode};
+pub use typr_ui_core::{Key, TreeNode};
 pub use typr_ui_core::{
     TreeActivation, TreeCheckStrategy, TreeCheckedChangeReason, TreeCheckedState, TreeCollection,
     TreeCollectionNode, TreeExpandedChangeReason, TreeMode, TreePosition, TreeRow,

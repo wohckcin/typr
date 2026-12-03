@@ -61,7 +61,7 @@ pub enum TreeCheckedState {
 
 #[cfg(feature = "nsh")]
 impl TreeCheckedState {
-    /// Converts to [`Checked`] for platform accessibility state.
+    /// Converts to [`nsh_core::Checked`] for platform accessibility state.
     pub fn to_checked(self) -> nsh_core::Checked {
         match self {
             Self::Unchecked => nsh_core::Checked::False,
@@ -109,6 +109,7 @@ pub enum TreeCheckedChangeReason {
     /// Changed via `TreeApi`.
     Imperative,
 }
+
 /// One node of a [`TreeCollection`], matching `TreeCollectionNode` in `ui-sdk`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
@@ -476,6 +477,7 @@ pub fn visible_tree_rows(items: &[TreeNode], expanded: &[Key]) -> Vec<TreeRow> {
     walk(items, None, 1, &open, &mut rows);
     rows
 }
+
 fn is_collection_leaf(tree: &TreeCollection, key: &str) -> bool {
     tree.children(Some(key)).is_empty()
 }
