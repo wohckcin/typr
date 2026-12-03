@@ -62,7 +62,7 @@ explains. The line is revisited if the sidebar measures its rows for another rea
 
 | Change | Motion | Reduced motion | Kind |
 |---|---|---|---|
-| Switch toggles | thumb slides, `BASE` (in `ui::toggle`) | instant | plays |
+| Switch toggles | thumb slides, `BASE` (in `ui::switch`) | instant | plays |
 | Section change | none: sections are read top to bottom, not swapped | n/a | no motion |
 | Save confirmed | none beyond the control's own state | n/a | no motion |
 
@@ -98,7 +98,7 @@ base element owns the keyboard model, the states it reports and what a screen re
 | Shortcut panel | the same `command`, with the run action hidden and the field kept, because `keymap-panel` requires a panel filtered by typing | `ui/command.rs`, `Mode::Panel` |
 | Review history | `table` with four columns | `ui/table.rs` |
 | Sidebar decks | `tree`, folding through the element's own expansion | `ui/tree.rs` |
-| Settings toggles and checks | `switch` and `checkbox` | `ui/toggle.rs` |
+| Settings toggles and checks | `switch` and `checkbox` | `ui/switch.rs`, `ui/checkbox.rs` |
 | Deck and view pickers | `select`, `tabs` | `ui/select.rs`, `ui/tabs.rs` |
 | Card text fields | `input` | `ui/input.rs` |
 | Card source, embeds | `editor`, `text_view` | `ui/source.rs`, `ui/prose` |

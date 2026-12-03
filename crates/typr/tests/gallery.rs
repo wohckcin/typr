@@ -6,12 +6,13 @@ use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
 use typr::ui::{
     button::{ButtonState, Variant, button},
+    checkbox::{CheckChange, check},
     input::{InputValueChange, input},
     overlay::{Toasts, anchored, command_menu, decision, toasts},
     rows::list_row,
     select::{SelectItem, SelectValueChange, select},
+    switch::{SwitchChange, switch},
     tabs::{TabsValueChange, tabs, tabs_list, tabs_tab},
-    toggle::{CheckChange, ToggleChange, check, toggle},
 };
 
 #[component]
@@ -48,10 +49,10 @@ fn Gallery() -> impl IntoElement {
                 .on_change(move |next: &CheckChange| ticked.set(next.checked)),
         )
         .child(
-            toggle()
+            switch()
                 .label("Sound")
                 .on(move || sound.get())
-                .on_change(move |next: &ToggleChange| sound.set(next.on)),
+                .on_change(move |next: &SwitchChange| sound.set(next.on)),
         )
         .child(text(move || {
             format!(
