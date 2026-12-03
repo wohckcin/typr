@@ -10,16 +10,14 @@ use typr::ui::{
     overlay::{Toasts, anchored, command_menu, decision, toasts},
     rows::list_row,
     select::{SelectItem, SelectValueChange, select},
-    tabs::{TabSelect, tab_row},
+    tabs::{TabsValueChange, tabs, tabs_list, tabs_tab},
     toggle::{CheckChange, ToggleChange, check, toggle},
 };
-
-const TABS: &[&str] = &["Notes", "History"];
 
 #[component]
 fn Gallery() -> impl IntoElement {
     typr::ui::tokens::install();
-    let tab = signal(0_usize);
+    let tab = signal(SharedString::from("notes"));
     let row = signal(0_usize);
     let open = signal(false);
     let results = Toasts::new();
@@ -64,14 +62,18 @@ fn Gallery() -> impl IntoElement {
             )
         }))
         .child(
-            tab_row()
-                .labels(
-                    TABS.iter()
-                        .map(|label| SharedString::from(*label))
-                        .collect::<Vec<_>>(),
-                )
-                .selected(move || tab.get())
-                .on_select(move |select: &TabSelect| tab.set(select.index)),
+            tabs()
+                .value(move || Some(tab.get()))
+                .on_value_change(move |ev: &TabsValueChange| {
+                    if let Some(next) = ev.value.clone() {
+                        tab.set(next);
+                    }
+                })
+                .child(
+                    tabs_list()
+                        .child(tabs_tab().value("notes").label("Notes"))
+                        .child(tabs_tab().value("history").label("History")),
+                ),
         )
         .child(text(move || format!("tab={}", tab.get())))
         .child(
@@ -167,9 +169,9 @@ fn start() -> Headless {
 #[test]
 fn choosing_a_tab_selects_its_section() -> Result<(), String> {
     let mut app = start();
-    app.wait_for("text:/tab=0/")?;
+    app.wait_for("text:/tab=notes/")?;
     app.press("role:tab[History]")?;
-    app.wait_for("text:/tab=1/")?;
+    app.wait_for("text:/tab=history/")?;
     Ok(())
 }
 
