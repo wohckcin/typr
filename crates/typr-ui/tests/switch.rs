@@ -1,12 +1,9 @@
-//! A checkbox and a switch change the signal they are bound to when pressed.
+//! A checkbox and a switch report the value they ask for; the app writes it back.
 
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
-use typr_ui::{
-    checkbox::{CheckChange, check},
-    switch::{SwitchChange, switch},
-};
+use typr_ui::{checkbox::check, switch::switch};
 
 #[component]
 fn Probe() -> impl IntoElement {
@@ -19,13 +16,13 @@ fn Probe() -> impl IntoElement {
             check()
                 .label("Remember")
                 .checked(move || box_on.get())
-                .on_change(move |next: &CheckChange| box_on.set(next.checked)),
+                .on_change(move |next: &bool| box_on.set(*next)),
         )
         .child(
             switch()
                 .label("Sound")
-                .on(move || switch_on.get())
-                .on_change(move |next: &SwitchChange| switch_on.set(next.on)),
+                .checked(move || switch_on.get())
+                .on_change(move |next: &bool| switch_on.set(*next)),
         )
         .child(text(move || {
             format!("box={} switch={}", box_on.get(), switch_on.get())
@@ -42,6 +39,8 @@ fn pressing_the_checkbox_checks_it() -> Result<(), String> {
     app.wait_for("text:/box=false/")?;
     app.press("role:checkbox[Remember]")?;
     app.wait_for("text:/box=true/")?;
+    app.press("role:checkbox[Remember]")?;
+    app.wait_for("text:/box=false/")?;
     Ok(())
 }
 

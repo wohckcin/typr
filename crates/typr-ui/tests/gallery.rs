@@ -6,19 +6,19 @@ use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
 use typr_ui::{
     button::{ButtonState, Variant, button},
-    checkbox::{CheckChange, check},
+    checkbox::check,
     input::{InputValueChange, input},
     overlay::{Toasts, anchored, command_menu, decision, toasts},
     rows::list_row,
-    select::{SelectItem, SelectValueChange, select},
-    switch::{SwitchChange, switch},
-    tabs::{TabsValueChange, tabs, tabs_list, tabs_tab},
+    select::{SelectItem, select},
+    switch::switch,
+    tabs::{tab, tabs},
 };
 
 #[component]
 fn Gallery() -> impl IntoElement {
     typr_ui::tokens::install();
-    let tab = signal(SharedString::from("notes"));
+    let section = signal(SharedString::from("notes"));
     let row = signal(0_usize);
     let open = signal(false);
     let results = Toasts::new();
@@ -46,13 +46,13 @@ fn Gallery() -> impl IntoElement {
             check()
                 .label("Remember")
                 .checked(move || ticked.get())
-                .on_change(move |next: &CheckChange| ticked.set(next.checked)),
+                .on_change(move |next: &bool| ticked.set(*next)),
         )
         .child(
             switch()
                 .label("Sound")
-                .on(move || sound.get())
-                .on_change(move |next: &SwitchChange| sound.set(next.on)),
+                .checked(move || sound.get())
+                .on_change(move |next: &bool| sound.set(*next)),
         )
         .child(text(move || {
             format!(
@@ -64,19 +64,20 @@ fn Gallery() -> impl IntoElement {
         }))
         .child(
             tabs()
-                .value(move || Some(tab.get()))
-                .on_value_change(move |ev: &TabsValueChange| {
-                    if let Some(next) = ev.value.clone() {
-                        tab.set(next);
-                    }
-                })
                 .child(
-                    tabs_list()
-                        .child(tabs_tab().value("notes").label("Notes"))
-                        .child(tabs_tab().value("history").label("History")),
+                    tab()
+                        .label("Notes")
+                        .selected(move || section.get() == "notes")
+                        .on_press(move || section.set("notes".into())),
+                )
+                .child(
+                    tab()
+                        .label("History")
+                        .selected(move || section.get() == "history")
+                        .on_press(move || section.set("history".into())),
                 ),
         )
-        .child(text(move || format!("tab={}", tab.get())))
+        .child(text(move || format!("tab={}", section.get())))
         .child(
             list_row()
                 .title("First row")
@@ -134,7 +135,7 @@ fn Gallery() -> impl IntoElement {
                 .value(move || chosen.get())
                 .placeholder("Choose")
                 .accessibility_label("Choose")
-                .on_value_change(move |next: &SelectValueChange| chosen.set(next.value.clone())),
+                .on_change(move |next: &Option<SharedString>| chosen.set(next.clone())),
         )
         .child(text(move || format!("renamed={}", renamed.get())))
         .child(
