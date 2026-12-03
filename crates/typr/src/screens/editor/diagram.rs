@@ -8,7 +8,7 @@ use typr_core::model::MaskRect;
 use super::events::{Cover, Diagram, EditorEvent, GroupMerge, MaskAdded, MaskGroup};
 use crate::ui::{
     button::{Variant, action},
-    prose::prose,
+    text_view::text_view,
     tokens,
 };
 
@@ -112,7 +112,7 @@ pub fn diagram_pane(diagram: Diagram, cx: Scope<EditorEvent>) -> impl IntoElemen
                         .text_xs()
                         .text_color(tokens::muted_foreground),
                 )
-                .child(prose().source(move || SharedString::from(format!("![]({image})"))))
+                .child(text_view().source(move || SharedString::from(format!("![]({image})"))))
                 .child(dynamic(move || {
                     let dims = size.get();
                     let selected = picked.get();

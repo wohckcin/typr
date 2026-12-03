@@ -4,20 +4,23 @@
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
-use typr_ui::{
+use typr::ui::{
     button::{ButtonState, Variant, button},
-    checkbox::check,
+    checkbox::checkbox,
+    dialog::dialog,
     input::{InputValueChange, input},
-    overlay::{Toasts, anchored, command_menu, decision, toasts},
+    menu::menu,
+    popover::popover,
     rows::list_row,
     select::{SelectItem, select},
     switch::switch,
     tabs::{tab, tabs},
+    toast::{Toasts, toast_stack},
 };
 
 #[component]
 fn Gallery() -> impl IntoElement {
-    typr_ui::tokens::install();
+    typr::ui::tokens::install();
     let section = signal(SharedString::from("notes"));
     let row = signal(0_usize);
     let open = signal(false);
@@ -29,8 +32,7 @@ fn Gallery() -> impl IntoElement {
     let sound = signal(false);
     let saving = signal(false);
     let save_runs = signal(0_u32);
-    let commands: typr_ui::overlay::Commands =
-        vec![("Rename", Box::new(move || renamed.set(true)))];
+    let commands: typr::ui::menu::Commands = vec![("Rename", Box::new(move || renamed.set(true)))];
     view()
         .gap_3()
         .p_4()
@@ -43,7 +45,7 @@ fn Gallery() -> impl IntoElement {
                 }),
         )
         .child(
-            check()
+            checkbox()
                 .label("Remember")
                 .checked(move || ticked.get())
                 .on_change(move |next: &bool| ticked.set(*next)),
@@ -97,7 +99,7 @@ fn Gallery() -> impl IntoElement {
                 .label("Open")
                 .on_press(move || open.set(true)),
         )
-        .child(decision(open, move || {
+        .child(dialog(open, move || {
             view().gap_2().child(text("Confirm the change?")).child(
                 button()
                     .variant(Variant::Default)
@@ -111,15 +113,15 @@ fn Gallery() -> impl IntoElement {
                 .label("Notify")
                 .on_press(move || results.push("Saved".into())),
         )
-        .child(toasts(&results))
-        .child(command_menu(
+        .child(toast_stack(&results))
+        .child(menu(
             button()
                 .variant(Variant::Ghost)
                 .label("More")
                 .on_press(|| {}),
             commands,
         ))
-        .child(anchored(
+        .child(popover(
             button()
                 .variant(Variant::Ghost)
                 .label("Details")

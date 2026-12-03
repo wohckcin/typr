@@ -14,7 +14,7 @@ use typr::screens::editor as card_editor;
 use typr::screens::history::{Record, history};
 use typr::screens::settings::{LibraryInfo, Values, settings};
 use typr::screens::study::study;
-use typr::ui::overlay::Toasts;
+use typr::ui::toast::Toasts;
 use typr_core::model::{CardSummary, Deck, Snapshot};
 use typr_core::session::{Entry, Queue, Session};
 

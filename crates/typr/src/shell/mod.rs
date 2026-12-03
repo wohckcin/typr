@@ -30,8 +30,9 @@ use crate::screens::sidebar::{
     NEW_DECK_PREFIX, Sidebar, due_counts, items_from, search_chord, sidebar,
 };
 use crate::ui::{
+    dialog,
     input::{Input, InputValueChange, input},
-    overlay::{self, Toasts},
+    toast::Toasts,
     tokens,
 };
 
@@ -363,7 +364,7 @@ pub fn shell_over(
                 Screen::Library => untracked(&library_view),
             }
         })))
-        .child(overlay::decision(palette_open, {
+        .child(dialog::dialog(palette_open, {
             let run = run.clone();
             let close = close.clone();
             move || {
@@ -383,7 +384,7 @@ pub fn shell_over(
                 )
             }
         }))
-        .child(overlay::decision(panel_open, {
+        .child(dialog::dialog(panel_open, {
             let close = close.clone();
             move || {
                 let dismiss = close.clone();

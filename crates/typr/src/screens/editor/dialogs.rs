@@ -5,7 +5,7 @@ use nsh_core::prelude::*;
 
 use crate::ui::{
     button::{Variant, action},
-    overlay::decision,
+    dialog::dialog,
     tokens,
 };
 
@@ -40,7 +40,7 @@ pub fn clear_question(
     let clear = on_clear;
     let asked = keep;
     let confirmed = clear;
-    decision(open, move || {
+    dialog(open, move || {
         let asked = asked;
         let confirmed = confirmed.clone();
         view()
@@ -75,7 +75,7 @@ pub fn leave_decision(
 ) -> impl IntoElement {
     let save = on_answer.clone();
     let discard = on_answer;
-    decision(open, move || {
+    dialog(open, move || {
         let stay = open;
         let save = save.clone();
         let discard = discard.clone();

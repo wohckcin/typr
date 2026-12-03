@@ -12,10 +12,11 @@ pub use typr_core::schedule::{Schedule, schedule_of};
 
 use crate::ui::{
     button::{Variant, action, button},
-    prose::prose,
     size::Size,
     status::badge,
-    surface, tokens,
+    surface,
+    text_view::text_view,
+    tokens,
 };
 
 /// The width a tile is given: the window less the page's padding, shared across its columns.
@@ -221,7 +222,7 @@ fn tile_cell(
                             .child(
                                 view()
                                     .gap_2()
-                                    .child(prose().source(preview))
+                                    .child(text_view().source(preview))
                                     .child(dynamic(move || {
                                         if !tile.with(|t| t.as_ref().is_some_and(|t| t.pinned)) {
                                             return view().into_element();

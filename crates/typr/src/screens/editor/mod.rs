@@ -18,9 +18,9 @@ use crate::screens::keymap::keystroke_of;
 
 use crate::ui::{
     button::{Variant, action, button},
-    prose::prose,
-    source::{self, source_with},
+    editor::{self as source_editor, editor_handle, insert_at_caret},
     status::badge,
+    text_view::text_view,
     tokens,
 };
 
@@ -227,7 +227,7 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
             }))
             .into_element();
     }
-    let source_handle = source::source_handle();
+    let source_handle = editor_handle();
     let asking = signal(false);
     // Discarding is the one answer that lets the stored draft go.
     let draft = signal(
@@ -352,7 +352,7 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
                     view()
                         .flex_1()
                         .gap_2()
-                        .child(source_with(
+                        .child(source_editor::editor(
                             draft,
                             move |text: &str| {
                                 cx.emit(EditorEvent::Draft(CardText {
@@ -416,7 +416,7 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
                                                 .unwrap_or("image"),
                                             &name,
                                         );
-                                        if !source::insert_at_caret(&source_handle, &reference) {
+                                        if !insert_at_caret(&source_handle, &reference) {
                                             draft.update(|text| {
                                                 *text = format!("{text}\n{reference}")
                                             });
@@ -471,7 +471,7 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
                             for side in sides_of {
                                 let drawn = resolve_images(&preview_of(&side), root.as_path());
                                 column = column.child(
-                                    prose().source(move || SharedString::from(drawn.clone())),
+                                    text_view().source(move || SharedString::from(drawn.clone())),
                                 );
                             }
                             column.into_element()

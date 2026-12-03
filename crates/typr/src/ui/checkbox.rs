@@ -1,7 +1,7 @@
 //! Checkbox: nsh_base's checkbox drawn in the app's colours and sizes. The app owns `checked` and
 //! follows `Change`.
 
-use nsh_base::checkbox;
+use nsh_base::checkbox as base_checkbox;
 use nsh_core::element::Prop;
 use nsh_core::prelude::*;
 
@@ -28,8 +28,8 @@ pub enum CheckEvent {
 
 /// A checkbox bound to `checked`.
 #[component]
-pub fn Check(props: CheckProps, cx: Scope<CheckEvent>) -> impl IntoElement {
-    checkbox()
+pub fn Checkbox(props: CheckProps, cx: Scope<CheckEvent>) -> impl IntoElement {
+    base_checkbox()
         .checked(props.checked)
         .on_change(move |next: &bool| cx.emit(CheckEvent::Change(*next)))
         .flex_row()

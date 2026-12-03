@@ -7,7 +7,7 @@
 use nsh_core::prelude::*;
 use typr_core::content::embed::{INFO, MISSING, embeds, expand};
 
-use crate::ui::prose::{CodeBlock, prose, prose_with_blocks};
+use crate::ui::text_view::{CodeBlock, text_view, text_view_with_blocks};
 use crate::ui::{surface, tokens};
 
 /// The name and body of every card the embeds may name.
@@ -26,7 +26,7 @@ pub fn embedded(markdown: &str, cards: Cards, this: String) -> impl IntoElement 
     let source = expand(markdown, |name| body_of(&cards, name).map(str::to_owned));
     let render_cards = cards.clone();
     let render_this = this.clone();
-    prose_with_blocks(source.into(), move |block: &CodeBlock| {
+    text_view_with_blocks(source.into(), move |block: &CodeBlock| {
         let name = block.code.trim().to_owned();
         match block.language.as_deref() {
             Some(INFO) if name == render_this => surface::surface()
@@ -49,7 +49,7 @@ pub fn embedded(markdown: &str, cards: Cards, this: String) -> impl IntoElement 
                         .into_element();
                 }
                 surface::surface()
-                    .child(prose().source(move || SharedString::from(body.clone())))
+                    .child(text_view().source(move || SharedString::from(body.clone())))
                     .into_element()
             }
             Some(MISSING) => surface::surface()

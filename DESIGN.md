@@ -1,7 +1,7 @@
 # Design
 
 Motion inventory for every screen (Design Guides, "Motion inventory"). Tokens are from
-`crates/typr-ui/src/motion.rs`. Each line names the tool and the token, or says no motion and why, and
+`crates/typr/src/ui/motion.rs`. Each line names the tool and the token, or says no motion and why, and
 what reduced motion does.
 
 Two kinds of line exist. "Plays" lines are in the running app; they were checked on the macOS host and
@@ -88,7 +88,7 @@ explains. The line is revisited if the sidebar measures its rows for another rea
 
 ## Elements
 
-A surface `nsh/base` already ships is built from it, wrapped in `crates/typr-ui/src` so a screen imports
+A surface `nsh/base` already ships is built from it, wrapped in `crates/typr/src/ui` so a screen imports
 the app's module and not the base crate (`tests/tokens.rs` refuses `use nsh_base::` in a screen). The
 base element owns the keyboard model, the states it reports and what a screen reader hears.
 
@@ -101,8 +101,8 @@ base element owns the keyboard model, the states it reports and what a screen re
 | Settings toggles and checks | `switch` and `checkbox` | `ui/switch.rs`, `ui/checkbox.rs` |
 | Deck and view pickers | `select`, `tabs` | `ui/select.rs`, `ui/tabs.rs` |
 | Card text fields | `input` | `ui/input.rs` |
-| Card source, embeds | `editor`, `text_view` | `ui/source.rs`, `ui/prose` |
-| Dialogs, menus, popovers, toasts | `dialog`, `menu`, `popover`, `toast` | `ui/overlay.rs`, `ui/status.rs` |
+| Card source, embeds | `editor`, `text_view` | `ui/editor.rs`, `ui/text_view` |
+| Dialogs, menus, popovers, toasts | `dialog`, `menu`, `popover`, `toast` | `ui/dialog.rs`, `ui/menu.rs`, `ui/popover.rs`, `ui/toast.rs`, `ui/status.rs` |
 | Buttons and tiles | `button` under the app's props | `ui/button.rs` |
 
 Hand-built, and why:

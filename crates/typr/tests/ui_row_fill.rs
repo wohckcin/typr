@@ -7,10 +7,10 @@ use nsh_testing::Headless;
 
 #[component]
 fn Probe() -> impl IntoElement {
-    typr_ui::tokens::install();
+    typr::ui::tokens::install();
     view().child(text(|| {
-        let selected = typr_ui::tokens::row_fill(true);
-        let plain = typr_ui::tokens::row_fill(false);
+        let selected = typr::ui::tokens::row_fill(true);
+        let plain = typr::ui::tokens::row_fill(false);
         format!(
             "differs={} selected_opaque={}",
             selected != plain,

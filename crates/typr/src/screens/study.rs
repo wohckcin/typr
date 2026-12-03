@@ -12,8 +12,8 @@ use typr_core::time::{Clock, SystemClock};
 use crate::screens::keymap::keystroke_of;
 use crate::ui::{
     button::{Variant, action},
-    prose::prose,
     status::badge,
+    text_view::text_view,
     tokens,
 };
 
@@ -191,7 +191,7 @@ fn study_view(
             });
             let mut column = view().gap_3();
             for line in lines {
-                column = column.child(prose().source(move || SharedString::from(line.clone())));
+                column = column.child(text_view().source(move || SharedString::from(line.clone())));
             }
             column.into_element()
         }))

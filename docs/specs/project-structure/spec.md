@@ -62,13 +62,13 @@ its caller. The backend MUST NOT read the machine's timezone itself.
 
 ### Requirement: The desktop crates are the only consumers of the toolkit
 
-Toolkit and windowing dependencies MUST appear only in the desktop crates (`typr`, `typr-ui`). The
+Toolkit and windowing dependencies MUST appear only in the desktop crate (`typr`). The
 binary, its screens and their screenshot tests remain a desktop concern.
 
 #### Scenario: Toolkit crates appear once
 
 - **WHEN** the whole workspace's dependency graph is inspected
-- **THEN** the `nsh-*` crates are reached only through the desktop crates (`typr`, `typr-ui`)
+- **THEN** the `nsh-*` crates are reached only through the desktop crate (`typr`)
 
 #### Scenario: The app still draws after the move
 
@@ -77,12 +77,12 @@ binary, its screens and their screenshot tests remain a desktop concern.
 
 ### Requirement: UI behaviour comes from nsh_base
 
-`typr-ui` MUST only style the `nsh_base` controls it wraps. Keys, focus, roles and state stay in
+The app's `ui` layer (`crates/typr/src/ui`) MUST only style the `nsh_base` controls it wraps. Keys, focus, roles and state stay in
 `nsh_base`.
 
 #### Scenario: A styled component declares no keys or roles
 
-- **WHEN** `scripts/check-tokens.sh` runs over `crates/typr-ui/src`
+- **WHEN** `scripts/check-tokens.sh` runs over `crates/typr/src/ui`
 - **THEN** no file calls `on_key_with(` or `.role(`
 
 ### Requirement: A library written before the split opens unchanged

@@ -17,9 +17,9 @@ use crate::ui::{
     button::{Variant, action, button},
     input::{InputValueChange, input},
     rows::{rows, setting_row},
-    segmented::segmented,
     size::Size,
     status::badge,
+    toggle::{toggle, toggle_group},
     tokens,
 };
 
@@ -226,12 +226,17 @@ pub fn settings(
         (
             "Theme",
             Rc::new(move || {
-                segmented(
-                    Theme::ALL.map(|theme| (theme.label(), theme)).to_vec(),
-                    move || values.theme.get(),
-                    move |theme| values.theme.set(theme),
-                )
-                .into_element()
+                let mut group = toggle_group();
+                for theme in Theme::ALL {
+                    // A press on the chosen theme asks to unpress it; a choice of one keeps it.
+                    group = group.child(
+                        toggle()
+                            .label(theme.label())
+                            .pressed(move || values.theme.get() == theme)
+                            .on_change(move |_: &bool| values.theme.set(theme)),
+                    );
+                }
+                group.into_element()
             }),
         ),
     ];

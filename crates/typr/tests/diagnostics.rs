@@ -7,7 +7,7 @@ use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
 use typr::screens::diagnostics::{SlowCommand, diagnostics, stoppage_message};
-use typr::ui::overlay::Toasts;
+use typr::ui::toast::Toasts;
 
 #[component]
 fn Probe() -> impl IntoElement {

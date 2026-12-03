@@ -1,6 +1,6 @@
 //! Markdown content: a card's text, rendered as the app draws prose.
 
-use nsh_base::text_view;
+use nsh_base::text_view as base_text_view;
 
 mod extensions;
 use nsh_core::element::Prop;
@@ -11,15 +11,15 @@ use super::tokens;
 /// A prose block's props.
 #[derive(Clone, PartialEq, Props)]
 #[non_exhaustive]
-pub struct ProseProps {
+pub struct TextViewProps {
     /// The markdown it draws.
     pub source: Prop<SharedString>,
 }
 
 /// The markdown `source` drawn as prose, in the foreground colour, at the body size.
 #[component]
-pub fn Prose(props: ProseProps) -> impl IntoElement {
-    text_view()
+pub fn TextView(props: TextViewProps) -> impl IntoElement {
+    base_text_view()
         .markdown(move || Some(props.source.get()))
         .extensions(extensions::extensions())
         .render_custom(extensions::render)
@@ -30,12 +30,12 @@ pub fn Prose(props: ProseProps) -> impl IntoElement {
 pub use nsh_base::text_view::CodeBlock;
 
 /// Markdown whose fenced blocks are drawn by `block`, for content that carries app blocks such as
-/// card embeds. Every other part of the markdown is drawn as [`prose`] draws it.
-pub fn prose_with_blocks(
+/// card embeds. Every other part of the markdown is drawn as [`text_view`] draws it.
+pub fn text_view_with_blocks(
     source: SharedString,
     block: impl Fn(&CodeBlock) -> AnyElement + 'static,
 ) -> impl IntoElement {
-    text_view()
+    base_text_view()
         .markdown(move || Some(source.clone()))
         .extensions(extensions::extensions())
         .render_custom(extensions::render)

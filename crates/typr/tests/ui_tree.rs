@@ -6,7 +6,7 @@ use nsh_core::platform::Os;
 use nsh_core::prelude::*;
 use nsh_engine::EngineConfig;
 use nsh_testing::Headless;
-use typr_ui::tree::{TreeExpandedChange, TreeItemData, TreeValueChange, tree};
+use typr::ui::tree::{TreeExpandedChange, TreeItemData, TreeValueChange, tree};
 
 fn start<C: Component<Props = ()>>() -> Headless {
     let mut config = EngineConfig {
@@ -21,7 +21,7 @@ fn start<C: Component<Props = ()>>() -> Headless {
 
 #[component]
 fn Probe() -> impl IntoElement {
-    typr_ui::tokens::install();
+    typr::ui::tokens::install();
     let selected = signal(None::<SharedString>);
     let expanded = signal(vec![SharedString::from("src")]);
     view()

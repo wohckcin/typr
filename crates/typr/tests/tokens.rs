@@ -40,7 +40,7 @@ fn planted(source: &str) -> (tempfile::TempDir, PathBuf) {
 
 fn planted_renderer(source: &str) -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let src = dir.path().join("typr-ui/src");
+    let src = dir.path().join("typr/src/ui");
     std::fs::create_dir_all(&src).expect("the renderer dir");
     let file = src.join("widget.rs");
     std::fs::write(&file, source).expect("the widget");

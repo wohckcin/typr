@@ -1,13 +1,13 @@
 //! The markdown source editor: a card's text, written in the monospaced code editor.
 
-use nsh_base::editor;
+use nsh_base::editor as base_editor;
 use nsh_base::editor::{Editor, EditorApi};
 use nsh_core::prelude::*;
 
 use super::tokens;
 
 /// A handle on a source editor, so a screen can type into it at its caret.
-pub fn source_handle() -> ComponentRef<Editor> {
+pub fn editor_handle() -> ComponentRef<Editor> {
     component_ref()
 }
 
@@ -25,12 +25,12 @@ pub fn insert_at_caret(handle: &ComponentRef<Editor>, text: &str) -> bool {
 
 /// A markdown source that reports each edit, for a draft that must be written down as it is typed.
 /// `handle`, when given, is where the editor is reached so a reference can be typed at its caret.
-pub fn source_with(
+pub fn editor(
     value: Signal<String>,
     on_change: impl Fn(&str) + 'static,
     handle: Option<&ComponentRef<Editor>>,
 ) -> impl IntoElement {
-    let source = editor()
+    let source = base_editor()
         .value(move || Some(value.get().into()))
         .language("markdown")
         .accessibility_label("Card source")

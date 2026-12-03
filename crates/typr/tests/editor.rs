@@ -593,7 +593,7 @@ fn an_empty_card_offers_the_diagram_switch_and_a_written_one_does_not() -> Resul
 fn CaretProbe() -> impl IntoElement {
     typr::ui::tokens::install();
     let value = signal("xyz".to_owned());
-    let handle = typr::ui::source::source_handle();
+    let handle = typr::ui::editor::editor_handle();
     view()
         .flex_1()
         .gap_2()
@@ -602,10 +602,10 @@ fn CaretProbe() -> impl IntoElement {
             typr::ui::button::button()
                 .label("Insert")
                 .on_press(move || {
-                    typr::ui::source::insert_at_caret(&handle, "!");
+                    typr::ui::editor::insert_at_caret(&handle, "!");
                 }),
         )
-        .child(typr::ui::source::source_with(value, |_| {}, Some(&handle)))
+        .child(typr::ui::editor::editor(value, |_| {}, Some(&handle)))
 }
 
 #[test]

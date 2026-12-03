@@ -4,11 +4,11 @@
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
-use typr_ui::select::{SelectItem, select};
+use typr::ui::select::{SelectItem, select};
 
 #[component]
 fn Probe() -> impl IntoElement {
-    typr_ui::tokens::install();
+    typr::ui::tokens::install();
     let chosen = signal(None::<SharedString>);
     view()
         .gap_3()

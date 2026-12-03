@@ -1,6 +1,8 @@
 # UI crates: `nsh_base` owns behaviour, `typr-ui` owns the look
 
-Date: 2026-12-03 · Status: accepted. Replaces the `typr-ui-core` design of the same day.
+Date: 2026-12-03 · Status: accepted. Replaces the `typr-ui-core` design of the same day. The crate
+layout is superseded by [2026-12-04-ui-module-design.md](2026-12-04-ui-module-design.md): the layer
+is now `crates/typr/src/ui`; the rules below still hold.
 
 ## Why
 

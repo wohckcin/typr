@@ -8,18 +8,17 @@ Status: the port from Rune to Native Shell is merged; what the app promises live
 
 ## Layout
 
-Four crates in one workspace, so the backend and the UI behaviours can be tested and reused without a graphics stack:
+Two crates in one workspace, so the backend can be tested and reused without a graphics stack:
 
 | Crate | What it is | Normal dependencies |
 |---|---|---|
 | `crates/typr-core` | scheduling, sessions, sides, templates, the SQLite library | `rusqlite`, `thiserror`, `unicode-normalization`, `serde`, `serde_json`, `zip` |
-| `crates/typr-ui` | the app's look over `nsh_base` controls: styled components, tokens and `theme.json` | `nsh-core`, `nsh-base`, `nsh-icon`, `nsh-icon-lucide`, `tracing` |
-| `crates/typr` | the screens, the shell and the app's root | `typr-core`, `typr-ui`, `nsh-core`, `nsh-base`, `nsh-icon`, `nsh-icon-lucide`, `nsh-platform-macos` or `nsh-platform-linux`, `tracing`, `thiserror`, `time` |
+| `crates/typr` | the screens, the shell, the app's root and its `ui` layer (`src/ui/`: styled components over `nsh_base` controls, tokens; `theme.json`) | `typr-core`, `nsh-core`, `nsh-base`, `nsh-icon`, `nsh-icon-lucide`, `nsh-platform-macos` or `nsh-platform-linux`, `tracing`, `thiserror`, `time` |
 
 The backend resolves no directories and reads no time zone: `Db::open` takes a path and every
 study-day query takes an offset, both supplied by the app in `crates/typr/src/paths.rs`.
 
-Screens are drawn only from `crates/typr-ui/src`, and only with the theme's tokens: `tests/tokens.rs`
+Screens are drawn only from `crates/typr/src/ui`, and only with the theme's tokens: `tests/tokens.rs`
 fails on a spacing, type, radius or colour literal, or on a `nsh_base` control used directly.
 
 ## Development workflow

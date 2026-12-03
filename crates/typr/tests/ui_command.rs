@@ -6,7 +6,7 @@ use std::time::Duration;
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
-use typr_ui::command::{CommandAction, CommandItem, command};
+use typr::ui::command::{CommandAction, CommandItem, command};
 
 fn start<C: nsh_core::element::Component>() -> Headless
 where
@@ -17,7 +17,7 @@ where
 
 #[component]
 fn PaletteProbe() -> impl IntoElement {
-    typr_ui::tokens::install();
+    typr::ui::tokens::install();
     let ran = signal(SharedString::from("none"));
     let cancels = signal(0_u32);
     let items = vec![

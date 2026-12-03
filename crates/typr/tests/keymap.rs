@@ -59,7 +59,7 @@ fn PaletteProbe() -> impl IntoElement {
     view()
         // The indicator comes first: a row list of cards after it is drawn into its own subtree.
         .child(text(move || format!("ran={}", ran.get())))
-        .child(typr::ui::overlay::decision(open, {
+        .child(typr::ui::dialog::dialog(open, {
             move || {
                 panel(
                     Surface::Library,
@@ -72,7 +72,7 @@ fn PaletteProbe() -> impl IntoElement {
                 )
             }
         }))
-        .child(typr::ui::overlay::decision(panel_open, move || {
+        .child(typr::ui::dialog::dialog(panel_open, move || {
             panel(
                 Surface::Library,
                 Mode::Panel,

@@ -4,7 +4,7 @@
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
-use typr_ui::markdown_support::SUPPORTED;
+use typr::ui::markdown_support::SUPPORTED;
 
 /// Draws `source` through the app's prose, then checks the screen for `shown` and never for `hidden`.
 macro_rules! draws {
@@ -13,8 +13,8 @@ macro_rules! draws {
         fn $name() -> Result<(), String> {
             #[component]
             fn Probe() -> impl IntoElement {
-                typr_ui::tokens::install();
-                typr_ui::prose::prose().source($source)
+                typr::ui::tokens::install();
+                typr::ui::text_view::text_view().source($source)
             }
             let mut app = Headless::start(EngineConfig::new(Root::of::<Probe>())).unwrap();
             app.wait_for(&format!("text:/{}/", $shown))?;
@@ -50,8 +50,8 @@ draws!(a_link_is_drawn, "[t](https://e.com)", "t", "](");
 fn an_image_is_drawn() -> Result<(), String> {
     #[component]
     fn Probe() -> impl IntoElement {
-        typr_ui::tokens::install();
-        typr_ui::prose::prose().source("before ![alt](x.png) after")
+        typr::ui::tokens::install();
+        typr::ui::text_view::text_view().source("before ![alt](x.png) after")
     }
     let mut app = Headless::start(EngineConfig::new(Root::of::<Probe>())).unwrap();
     app.wait_for("text:/before/")?;
@@ -71,8 +71,8 @@ draws!(inline_math_is_drawn, "a $E=mc^2$", "a", "$");
 fn display_math_is_drawn() -> Result<(), String> {
     #[component]
     fn Probe() -> impl IntoElement {
-        typr_ui::tokens::install();
-        typr_ui::prose::prose().source("above\n\n$$\\int x$$")
+        typr::ui::tokens::install();
+        typr::ui::text_view::text_view().source("above\n\n$$\\int x$$")
     }
     let mut app = Headless::start(EngineConfig::new(Root::of::<Probe>())).unwrap();
     app.wait_for("text:/above/")?;
@@ -108,8 +108,8 @@ draws!(
 fn latex_is_read_as_math() -> Result<(), String> {
     #[component]
     fn Probe() -> impl IntoElement {
-        typr_ui::tokens::install();
-        typr_ui::prose::prose().source("about \\(x\\)")
+        typr::ui::tokens::install();
+        typr::ui::text_view::text_view().source("about \\(x\\)")
     }
     let mut app = Headless::start(EngineConfig::new(Root::of::<Probe>())).unwrap();
     app.wait_for("text:/about/")?;

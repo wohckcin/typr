@@ -6,9 +6,10 @@ use nsh_core::prelude::*;
 
 use crate::ui::{
     button::{Variant, action},
-    overlay::{Toasts, toasts},
     status::badge,
-    surface, tokens,
+    surface,
+    toast::{Toasts, toast_stack},
+    tokens,
 };
 
 /// A command the app recorded as slow.
@@ -84,5 +85,5 @@ pub fn diagnostics(
                 .child(action(Variant::Default, "Import", on_import))
                 .child(action(Variant::Default, "Export", on_export)),
         )
-        .child(toasts(&results))
+        .child(toast_stack(&results))
 }

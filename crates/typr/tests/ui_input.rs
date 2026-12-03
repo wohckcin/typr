@@ -3,7 +3,7 @@
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
-use typr_ui::{
+use typr::ui::{
     button::button,
     input::{Input, InputApi, InputSubmit, InputValueChange, input},
 };
@@ -17,7 +17,7 @@ where
 
 #[component]
 fn ValueProbe() -> impl IntoElement {
-    typr_ui::tokens::install();
+    typr::ui::tokens::install();
     let controlled = signal(SharedString::from("hello"));
     let own = signal(SharedString::from("init"));
 
@@ -57,7 +57,7 @@ fn typing_reports_the_new_text_for_controlled_and_default_values() -> Result<(),
 
 #[component]
 fn ApiProbe() -> impl IntoElement {
-    typr_ui::tokens::install();
+    typr::ui::tokens::install();
     let api_ref = component_ref::<Input>();
     let submitted = signal(SharedString::from("none"));
 

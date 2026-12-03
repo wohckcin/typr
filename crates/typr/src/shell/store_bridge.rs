@@ -18,7 +18,7 @@ use typr_core::store::{Command, Db, Handle, Outcome, Store, UNPROMPTED, Waker};
 use typr_core::time::{Clock, SystemClock};
 
 use crate::screens::diagnostics::SlowCommand;
-use crate::ui::overlay::Toasts;
+use crate::ui::toast::Toasts;
 
 /// How long a store command may take before the diagnostics screen lists it, in milliseconds.
 const SLOW_COMMAND_MS: u32 = 100;

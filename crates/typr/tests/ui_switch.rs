@@ -3,17 +3,17 @@
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
-use typr_ui::{checkbox::check, switch::switch};
+use typr::ui::{checkbox::checkbox, switch::switch};
 
 #[component]
 fn Probe() -> impl IntoElement {
-    typr_ui::tokens::install();
+    typr::ui::tokens::install();
     let box_on = signal(false);
     let switch_on = signal(false);
     view()
         .gap_2()
         .child(
-            check()
+            checkbox()
                 .label("Remember")
                 .checked(move || box_on.get())
                 .on_change(move |next: &bool| box_on.set(*next)),

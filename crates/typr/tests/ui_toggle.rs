@@ -4,11 +4,11 @@
 use nsh_core::{Checked, prelude::*};
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
-use typr_ui::toggle::{toggle, toggle_group};
+use typr::ui::toggle::{toggle, toggle_group};
 
 #[component]
 fn Probe() -> impl IntoElement {
-    typr_ui::tokens::install();
+    typr::ui::tokens::install();
     let bold = signal(false);
     let left = signal(true);
     let presses = signal(0_u32);

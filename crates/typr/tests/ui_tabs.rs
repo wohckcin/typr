@@ -3,11 +3,11 @@
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
-use typr_ui::tabs::{tab, tabs};
+use typr::ui::tabs::{tab, tabs};
 
 #[component]
 fn Probe() -> impl IntoElement {
-    typr_ui::tokens::install();
+    typr::ui::tokens::install();
     let current = signal("notes");
     let tab_for = |value: &'static str, label: &'static str| {
         tab()
