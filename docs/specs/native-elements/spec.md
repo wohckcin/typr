@@ -36,7 +36,7 @@ element SHALL be built from that element.
 
 #### Scenario: The keycap
 
-- **WHEN** `ui/status.rs`'s `Keycap` is compared with the base crate's elements
+- **WHEN** `ui/components/status.rs`'s `Keycap` is compared with the base crate's elements
 - **THEN** `DESIGN.md` states that `nsh-base`'s `keys.rs` binds keys and draws nothing, so the keycap is the app's
 
 #### Scenario: A new list

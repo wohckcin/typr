@@ -123,13 +123,14 @@ stretch to the width of the window.
 ### Requirement: A choice among a few values is a segmented control
 
 A setting that takes one of a few named values (the theme, a flag) SHALL be drawn as a segmented control: every
-value visible at once, the chosen one marked by a raised fill and exposed as selected, each segment a button named
-by its value.
+value visible at once, the chosen one marked by a raised fill and exposed as pressed, each segment a button named
+by its value. It is `ui::toggle::toggle_group` of `toggle`s in the `Segment` variant: one Tab stop, the arrow keys
+move between segments.
 
 #### Scenario: Choosing a segment
 
 - **WHEN** the reader presses `Light` in the theme control
-- **THEN** that segment becomes the selected one and the others do not
+- **THEN** that segment becomes the pressed one and the others do not
 
 ### Requirement: A setting can be found by name
 

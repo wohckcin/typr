@@ -109,7 +109,7 @@ Hand-built, and why:
 
 | Element | Why it is not a base element |
 |---|---|
-| `Keycap` (`ui/components/status.rs:57`) | The base crate has `keys.rs`, which reads and binds keystrokes but draws no keycap: a chord is a bordered name with the app's radius and type. |
+| `Keycap` (`ui/components/status.rs:53`) | The base crate has `keys.rs`, which reads and binds keystrokes but draws no keycap: a chord is a bordered name with the app's radius and type. |
 | `list_row` (`ui/components/rows.rs`) | The base `listbox` is a selection model; a sidebar row is a label with a chosen state the app owns. |
 | `badge`, `status_line` | A count and a state are text with the app's tokens, not controls. |
 

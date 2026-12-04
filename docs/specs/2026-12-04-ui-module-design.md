@@ -13,11 +13,15 @@ workspace member and a re-export.
 
 ```
 nsh_base             behaviour: state, keys, focus, roles
-crates/typr/src/ui   the app's look: one styled wrapper per nsh_base control, tokens, motion
+crates/typr/src/ui
+  components/        the app's look: one styled wrapper per nsh_base control, named after it
+    text_view/extensions/markdown.rs   the markdown constructs the app supports
+  foundation/        tokens, motion, size: the values every component draws with
 crates/typr/theme.json
 ```
 
-The UI tests moved to `crates/typr/tests/ui_*.rs` and reach the layer as `typr::ui`.
+`ui` re-exports `components` and `foundation`, so screens import `ui::button` and `ui::tokens`. The UI tests
+moved to `crates/typr/tests/ui_*.rs` and reach the layer as `typr::ui`.
 
 ## Review of the primitives
 

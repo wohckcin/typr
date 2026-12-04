@@ -77,7 +77,10 @@ binary, its screens and their screenshot tests remain a desktop concern.
 
 ### Requirement: UI behaviour comes from nsh_base
 
-The app's `ui` layer (`crates/typr/src/ui`) MUST only style the `nsh_base` controls it wraps. Keys, focus, roles and state stay in
+The app's `ui` layer (`crates/typr/src/ui`) MUST only style the `nsh_base` controls it wraps. Its components
+live in `ui/components`, one module per `nsh_base` element and named after it; the values they draw with
+(tokens, motion, sizes) live in `ui/foundation`. `ui` re-exports both, so a screen imports `ui::button` and
+`ui::tokens`. Keys, focus, roles and state stay in
 `nsh_base`.
 
 #### Scenario: A styled component declares no keys or roles
