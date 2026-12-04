@@ -16,10 +16,24 @@ pub enum ToggleEvent {
     Change(bool),
 }
 
+/// How a [`Toggle`] shows that it is pressed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PropEnum)]
+pub enum ToggleVariant {
+    /// Pressed fills with the selection colour.
+    #[default]
+    Default,
+    /// One choice of several in a [`ToggleGroup`]: the pressed one is lifted off the group's track
+    /// by the card fill and border, the others sit on the track in the muted tone.
+    Segment,
+}
+
 /// Props for [`Toggle`].
 #[derive(Clone, PartialEq, Props)]
 #[non_exhaustive]
 pub struct ToggleProps {
+    /// How the pressed state looks.
+    #[prop(default)]
+    pub variant: Prop<ToggleVariant>,
     /// Size of the button.
     #[prop(default)]
     pub size: Prop<Size>,
@@ -46,21 +60,23 @@ pub fn Toggle(props: ToggleProps, cx: Scope<ToggleEvent>) -> impl IntoElement {
     let sized = props.size.get_untracked();
     let pressed = props.pressed;
     let disabled = props.disabled;
+    let segment = props.variant.get_untracked() == ToggleVariant::Segment;
     // What the background is for a pressed state and a resting one, over the pointer states.
     let wash = move |on: f32, off: f32| {
         move || match (disabled.get(), pressed.get()) {
+            (_, true) if segment => tokens::card(),
+            (_, false) if segment => tokens::hover(),
             (true, true) => tokens::selection(),
             (true, false) => tokens::card(),
             (false, true) => tokens::selection().opacity(on),
             (false, false) => tokens::hover().opacity(off),
         }
     };
-    let tone = move || {
-        if pressed.get() {
-            tokens::selection_foreground()
-        } else {
-            tokens::foreground()
-        }
+    let tone = move || match (segment, pressed.get()) {
+        (true, true) => tokens::foreground(),
+        (true, false) => tokens::muted_foreground(),
+        (false, true) => tokens::selection_foreground(),
+        (false, false) => tokens::foreground(),
     };
 
     base_toggle()
@@ -77,13 +93,18 @@ pub fn Toggle(props: ToggleProps, cx: Scope<ToggleEvent>) -> impl IntoElement {
         .gap_2()
         .rounded(sized.radius())
         .border_1()
-        .border_color(tokens::border)
-        .bg(move || {
-            if pressed.get() {
-                tokens::selection()
+        .border_color(move || {
+            if segment && !pressed.get() {
+                tokens::hover()
             } else {
-                tokens::card()
+                tokens::border()
             }
+        })
+        .bg(move || match (segment, pressed.get()) {
+            (true, true) => tokens::card(),
+            (true, false) => tokens::hover(),
+            (false, true) => tokens::selection(),
+            (false, false) => tokens::card(),
         })
         .transition_colors()
         .transition_transform()

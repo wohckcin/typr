@@ -19,7 +19,7 @@ use crate::ui::{
     rows::{rows, setting_row},
     size::Size,
     status::badge,
-    toggle::{toggle, toggle_group},
+    toggle::{ToggleVariant, toggle, toggle_group},
     tokens,
 };
 
@@ -231,6 +231,7 @@ pub fn settings(
                     // A press on the chosen theme asks to unpress it; a choice of one keeps it.
                     group = group.child(
                         toggle()
+                            .variant(ToggleVariant::Segment)
                             .label(theme.label())
                             .pressed(move || values.theme.get() == theme)
                             .on_change(move |_: &bool| values.theme.set(theme)),
