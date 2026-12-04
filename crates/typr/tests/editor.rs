@@ -8,7 +8,7 @@
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::{DragOptions, Headless};
-use typr::screens::editor::{
+use typr::pages::editor::{
     Answer, CardText, Cover, Diagram, GroupMerge, Leaving, MaskAdded, MaskGroup, Template,
     TemplateField, attach_image, cover_box, editor, field_table, image_reference, leave_decision,
     leaving_choice, prompt_count, rect_from_corners, resolve_images, template_preview,
@@ -93,7 +93,7 @@ fn the_header_puts_back_first() -> Result<(), String> {
 
 #[test]
 fn a_hidden_answer_is_previewed_masked() {
-    let shown = typr::screens::editor::preview_of("The {{hormone}} is made by the {{pancreas}}.");
+    let shown = typr::pages::editor::preview_of("The {{hormone}} is made by the {{pancreas}}.");
     assert!(
         !shown.contains("hormone") && !shown.contains("pancreas"),
         "{shown}"
@@ -682,7 +682,7 @@ fn attaching_a_second_picture_of_the_same_name_keeps_the_first() {
 fn a_picture_with_spaces_and_brackets_in_its_name_is_found_and_resolved() {
     let name = "Screenshot (1).png";
     let markdown = format!("see {}", image_reference("shot", name));
-    assert_eq!(typr::screens::editor::image_references(&markdown), [name]);
+    assert_eq!(typr::pages::editor::image_references(&markdown), [name]);
     let root = std::path::Path::new("/tmp/typr/attachments");
     assert_eq!(
         resolve_images(&markdown, root),
@@ -708,7 +708,7 @@ fn a_picture_named_with_angle_brackets_is_referenced_by_a_name_that_resolves() {
 
     let name = attach_image(&source, &root).expect("attach");
     let markdown = image_reference("b", &name);
-    let found = typr::screens::editor::image_references(&markdown);
+    let found = typr::pages::editor::image_references(&markdown);
     assert_eq!(found.len(), 1, "{markdown}");
     assert!(
         root.join(&found[0]).is_file(),

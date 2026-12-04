@@ -13,12 +13,12 @@ Two crates in one workspace, so the backend can be tested and reused without a g
 | Crate | What it is | Normal dependencies |
 |---|---|---|
 | `crates/typr-core` | scheduling, sessions, sides, templates, the SQLite library | `rusqlite`, `thiserror`, `unicode-normalization`, `serde`, `serde_json`, `zip` |
-| `crates/typr` | the screens, the shell, the app's root and its `ui` layer (`src/ui/components/`: styled components over `nsh_base` controls; `src/ui/foundation/`: tokens, motion, sizes; `theme.json`) | `typr-core`, `nsh-core`, `nsh-base`, `nsh-icon`, `nsh-icon-lucide`, `nsh-platform-macos` or `nsh-platform-linux`, `tracing`, `thiserror`, `time` |
+| `crates/typr` | the app shell and root (`src/shell/`), its pages (`src/pages/`), its own components (`src/components/`: sidebar, embeds) and its `ui` layer (`src/ui/components/`: styled components over `nsh_base` controls; `src/ui/foundation/`: tokens, motion, sizes; `theme.json`) | `typr-core`, `nsh-core`, `nsh-base`, `nsh-icon`, `nsh-icon-lucide`, `nsh-platform-macos` or `nsh-platform-linux`, `tracing`, `thiserror`, `time` |
 
 The backend resolves no directories and reads no time zone: `Db::open` takes a path and every
 study-day query takes an offset, both supplied by the app in `crates/typr/src/paths.rs`.
 
-Screens are drawn only from `crates/typr/src/ui`, and only with the theme's tokens: `tests/tokens.rs`
+Pages and components are drawn only from `crates/typr/src/ui`, and only with the theme's tokens: `tests/tokens.rs`
 fails on a spacing, type, radius or colour literal, or on a `nsh_base` control used directly.
 
 ## Development workflow

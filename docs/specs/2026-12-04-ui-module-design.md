@@ -20,7 +20,7 @@ crates/typr/src/ui
 crates/typr/theme.json
 ```
 
-`ui` re-exports `components` and `foundation`, so screens import `ui::button` and `ui::tokens`. The UI tests
+`ui` re-exports `components` and `foundation`, so pages import `ui::button` and `ui::tokens`. The UI tests
 moved to `crates/typr/tests/ui_*.rs` and reach the layer as `typr::ui`.
 
 ## Review of the primitives

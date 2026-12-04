@@ -4,7 +4,7 @@
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
-use typr::screens::embed::{Cards, embedded};
+use typr::components::embed::{Cards, embedded};
 
 fn cards() -> Cards {
     vec![(

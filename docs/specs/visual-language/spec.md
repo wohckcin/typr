@@ -26,9 +26,9 @@ SHALL keep the same token set in light and dark themes.
 - **WHEN** the appearance is changed between light and dark
 - **THEN** every dimension stays identical and only the colours change
 
-#### Scenario: Screens use only the ui layer
+#### Scenario: Pages and app components use only the ui layer
 
-- **WHEN** a screen module's imports are inspected
+- **WHEN** the imports of a module in `pages` or `components` are inspected
 - **THEN** it builds controls from the app's `ui` module and does not construct base controls directly
 
 ### Requirement: A card is one object on the page
@@ -112,10 +112,10 @@ has no such check rather than skipping it.
 - **THEN** its colour is the theme colour for that role and appearance, not a literal, so changing the
   theme changes it
 
-#### Scenario: A screen without the check fails
+#### Scenario: A page or app component without the check fails
 
-- **WHEN** a screen module has no headless check in both appearances
-- **THEN** the appearance check fails and names the screen, rather than skipping it
+- **WHEN** a module in `pages::NAMES` or `components::NAMES` has no headless check in both appearances
+- **THEN** the appearance check fails and names the module, rather than skipping it
 
 ### Requirement: A control takes one size
 

@@ -4,7 +4,7 @@
 use typr_core::model::{CardSummary, Snapshot};
 
 use super::grid::{Tile, tile_of};
-use super::sidebar::selection_of_key;
+use crate::components::sidebar::selection_of_key;
 
 /// Which cards a sidebar selection shows: the Inbox rows' cards, the cards of one deck
 /// `deck:<id>`, or every live card for any other key.

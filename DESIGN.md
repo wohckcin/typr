@@ -88,8 +88,8 @@ explains. The line is revisited if the sidebar measures its rows for another rea
 
 ## Elements
 
-A surface `nsh/base` already ships is built from it, wrapped in `crates/typr/src/ui` so a screen imports
-the app's module and not the base crate (`tests/tokens.rs` refuses `use nsh_base::` in a screen). The
+A surface `nsh/base` already ships is built from it, wrapped in `crates/typr/src/ui` so a page or app component imports
+the app's module and not the base crate (`tests/tokens.rs` refuses `use nsh_base::` in either). The
 base element owns the keyboard model, the states it reports and what a screen reader hears.
 
 | Screen | Built from | Where |

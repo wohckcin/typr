@@ -4,7 +4,7 @@
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
-use typr::screens::history::{Record, history, review_count};
+use typr::pages::history::{Record, history, review_count};
 
 fn record(phase: &'static str, grade: &'static str, at: &'static str) -> Record {
     Record::new(phase, grade, at, "tomorrow")

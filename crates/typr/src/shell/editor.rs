@@ -9,8 +9,8 @@ use typr_core::library::deck_for_new_card;
 use typr_core::model::{CardKind, Id, MaskRect, Snapshot};
 use typr_core::store::{Command, Outcome};
 
-use crate::screens::editor::{self, Cover, Diagram, Template, TemplateField};
-use crate::screens::sidebar::Sidebar;
+use crate::components::sidebar::Sidebar;
+use crate::pages::editor::{self, Cover, Diagram, Template, TemplateField};
 
 use super::screen::Screen;
 use super::store_bridge::StoreBridge;
@@ -103,7 +103,7 @@ impl EditorController {
             sidebar
                 .selected_key()
                 .as_deref()
-                .and_then(crate::screens::sidebar::deck_of_key),
+                .and_then(crate::components::sidebar::deck_of_key),
         ) else {
             return;
         };

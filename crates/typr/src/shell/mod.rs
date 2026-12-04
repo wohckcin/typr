@@ -22,13 +22,13 @@ use typr_core::session::Queue;
 use typr_core::store::{Command, Handle, Outcome, Store};
 use typr_core::time::{Clock, SystemClock};
 
-use crate::screens::diagnostics::{SlowCommand, diagnostics};
-use crate::screens::grid::grid;
-use crate::screens::library::{cards_in, empty_message, offers_new_card, tiles_for};
-use crate::screens::settings::{LibraryInfo, Values, settings};
-use crate::screens::sidebar::{
+use crate::components::sidebar::{
     NEW_DECK_PREFIX, Sidebar, due_counts, items_from, search_chord, sidebar,
 };
+use crate::pages::diagnostics::{SlowCommand, diagnostics};
+use crate::pages::grid::grid;
+use crate::pages::library::{cards_in, empty_message, offers_new_card, tiles_for};
+use crate::pages::settings::{LibraryInfo, Values, settings};
 use crate::ui::{
     dialog,
     input::{Input, InputValueChange, input},
@@ -204,7 +204,7 @@ pub fn shell_over(
                 let snapshot = snapshot_signal.get();
                 let Some(deck_id) = selected
                     .as_deref()
-                    .and_then(crate::screens::sidebar::deck_of_key)
+                    .and_then(crate::components::sidebar::deck_of_key)
                 else {
                     return view().into_element();
                 };
@@ -232,7 +232,7 @@ pub fn shell_over(
                         )
                         .into_element();
                 }
-                let next_key = crate::screens::sidebar::key_of_selection(
+                let next_key = crate::components::sidebar::key_of_selection(
                     selection_after_deck_delete(&snapshot, deck_id),
                 );
                 let bridge = deck_bridge.clone();
@@ -344,7 +344,7 @@ pub fn shell_over(
                 Screen::Trash => {
                     let restore = bridge.clone();
                     let empty = bridge.clone();
-                    crate::screens::trash::trash(
+                    crate::pages::trash::trash(
                         snapshot_signal,
                         move |id: Id| restore.apply(Command::RestoreCard { id }),
                         move || empty.apply(Command::EmptyTrash),
@@ -371,9 +371,9 @@ pub fn shell_over(
                 let run = run.clone();
                 let dismiss = close.clone();
                 let cancel = close.clone();
-                crate::screens::keymap::panel(
+                crate::pages::keymap::panel(
                     Surface::Library,
-                    crate::screens::keymap::Mode::Palette,
+                    crate::pages::keymap::Mode::Palette,
                     move |id: &SharedString| {
                         if let Some(command) = Key::from_name(id) {
                             run(command);
@@ -389,9 +389,9 @@ pub fn shell_over(
             move || {
                 let dismiss = close.clone();
                 let cancel = close.clone();
-                crate::screens::keymap::panel(
+                crate::pages::keymap::panel(
                     Surface::Library,
-                    crate::screens::keymap::Mode::Panel,
+                    crate::pages::keymap::Mode::Panel,
                     move |_: &SharedString| dismiss(),
                     move || cancel(),
                 )
@@ -460,7 +460,7 @@ fn command_runner(
 
 fn bind_library_keys(screen: Signal<Screen>, run: Rc<dyn Fn(Key)>) {
     for binding in bindings_of(Surface::Library) {
-        let stroke = crate::screens::keymap::keystroke_of_chord(binding.chord);
+        let stroke = crate::pages::keymap::keystroke_of_chord(binding.chord);
         let run = run.clone();
         let command = binding.command;
         on_key(&stroke, move |_| {

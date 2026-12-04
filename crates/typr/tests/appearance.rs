@@ -16,15 +16,15 @@ use typr::keymap::Surface;
 use typr_core::model::Snapshot;
 use typr_core::session::{Entry, Queue, Session};
 
-use typr::screens::diagnostics::{SlowCommand, diagnostics};
-use typr::screens::editor::editor;
-use typr::screens::embed::embedded;
-use typr::screens::grid::{Tile, grid};
-use typr::screens::history::{Record, history};
-use typr::screens::keymap::{Mode, panel};
-use typr::screens::settings::{LibraryInfo, Values, settings};
-use typr::screens::sidebar::{Group, Item, Sidebar, sidebar};
-use typr::screens::study::study;
+use typr::components::embed::embedded;
+use typr::components::sidebar::{Group, Item, Sidebar, sidebar};
+use typr::pages::diagnostics::{SlowCommand, diagnostics};
+use typr::pages::editor::editor;
+use typr::pages::grid::{Tile, grid};
+use typr::pages::history::{Record, history};
+use typr::pages::keymap::{Mode, panel};
+use typr::pages::settings::{LibraryInfo, Values, settings};
+use typr::pages::study::study;
 use typr::ui::toast::Toasts;
 
 /// The resolved style of the first text matching `selector`: font size in bits, weight, colour.
@@ -299,7 +299,7 @@ fn TrashScreen() -> impl IntoElement {
     card.trashed_at = Some(1);
     let mut snapshot = typr_core::model::Snapshot::default();
     snapshot.cards = vec![card];
-    typr::screens::trash::trash(signal(snapshot), |_| {}, || {})
+    typr::pages::trash::trash(signal(snapshot), |_| {}, || {})
 }
 
 check!(
@@ -317,20 +317,23 @@ fn every_screen_has_a_light_and_dark_check() {
     let checked = [
         "diagnostics",
         "editor",
-        "embed",
         "grid",
         "history",
         "keymap",
         "library",
         "settings",
-        "sidebar",
         "study",
         "trash",
     ];
     assert_eq!(
         checked,
-        typr::screens::NAMES,
-        "a screen was added without a light/dark check"
+        typr::pages::NAMES,
+        "a page was added without a light/dark check"
+    );
+    assert_eq!(
+        ["embed", "sidebar"],
+        typr::components::NAMES,
+        "a component was added without a light/dark check"
     );
 }
 

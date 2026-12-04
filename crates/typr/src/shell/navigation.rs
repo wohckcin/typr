@@ -7,8 +7,8 @@ use typr_core::model::{Id, Snapshot};
 use typr_core::store::Command;
 use typr_core::time::{Clock, SystemClock};
 
-use crate::screens::library::{cards_in, tiles_for};
-use crate::screens::sidebar::Sidebar;
+use crate::components::sidebar::Sidebar;
+use crate::pages::library::{cards_in, tiles_for};
 
 use super::screen::Screen;
 use super::store_bridge::StoreBridge;

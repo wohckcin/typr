@@ -9,7 +9,7 @@ use typr_core::session::Session;
 pub use typr_core::session::{entries_for, entry_for};
 use typr_core::time::{Clock, SystemClock};
 
-use crate::screens::keymap::keystroke_of;
+use crate::pages::keymap::keystroke_of;
 use crate::ui::{
     button::{Variant, action},
     status::badge,

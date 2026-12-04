@@ -9,8 +9,8 @@ use typr_core::session::{Entry, Queue, Session};
 use typr_core::store::{Command, Outcome};
 use typr_core::time::{Clock, SystemClock, overdue_days};
 
-use crate::screens::sidebar::Sidebar;
-use crate::screens::study::{entries_for, study_async};
+use crate::components::sidebar::Sidebar;
+use crate::pages::study::{entries_for, study_async};
 
 use super::screen::Screen;
 use super::store_bridge::StoreBridge;

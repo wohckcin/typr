@@ -77,9 +77,11 @@ binary, its screens and their screenshot tests remain a desktop concern.
 
 ### Requirement: UI behaviour comes from nsh_base
 
-The app's `ui` layer (`crates/typr/src/ui`) MUST only style the `nsh_base` controls it wraps. Its components
+The desktop crate follows the NSH layers, each depending only on those below it: the app shell
+(`src/shell`), its pages (`src/pages`, one file per page), the app's own components (`src/components`,
+pieces several pages or the shell share) and the `ui` layer. The app's `ui` layer (`crates/typr/src/ui`) MUST only style the `nsh_base` controls it wraps. Its components
 live in `ui/components`, one module per `nsh_base` element and named after it; the values they draw with
-(tokens, motion, sizes) live in `ui/foundation`. `ui` re-exports both, so a screen imports `ui::button` and
+(tokens, motion, sizes) live in `ui/foundation`. `ui` re-exports both, so a page imports `ui::button` and
 `ui::tokens`. Keys, focus, roles and state stay in
 `nsh_base`.
 

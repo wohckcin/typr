@@ -14,7 +14,7 @@ use typr_core::content::{hidden, sides};
 use typr_core::error::StoreError;
 use typr_core::library::has_content;
 
-use crate::screens::keymap::keystroke_of;
+use crate::pages::keymap::keystroke_of;
 
 use crate::ui::{
     button::{Variant, action, button},

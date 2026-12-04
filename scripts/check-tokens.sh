@@ -17,21 +17,21 @@ screens=(
   crates/typr/src/shell/navigation.rs
   crates/typr/src/shell/study.rs
   crates/typr/src/shell/editor.rs
-  crates/typr/src/screens/sidebar.rs
-  crates/typr/src/screens/grid.rs
-  crates/typr/src/screens/library.rs
-  crates/typr/src/screens/editor/mod.rs
-  crates/typr/src/screens/editor/events.rs
-  crates/typr/src/screens/editor/diagram.rs
-  crates/typr/src/screens/editor/dialogs.rs
-  crates/typr/src/screens/editor/fields.rs
-  crates/typr/src/screens/embed.rs
-  crates/typr/src/screens/diagnostics.rs
-  crates/typr/src/screens/history.rs
-  crates/typr/src/screens/keymap.rs
-  crates/typr/src/screens/settings.rs
-  crates/typr/src/screens/study.rs
-  crates/typr/src/screens/trash.rs
+  crates/typr/src/components/sidebar.rs
+  crates/typr/src/pages/grid.rs
+  crates/typr/src/pages/library.rs
+  crates/typr/src/pages/editor/mod.rs
+  crates/typr/src/pages/editor/events.rs
+  crates/typr/src/pages/editor/diagram.rs
+  crates/typr/src/pages/editor/dialogs.rs
+  crates/typr/src/pages/editor/fields.rs
+  crates/typr/src/components/embed.rs
+  crates/typr/src/pages/diagnostics.rs
+  crates/typr/src/pages/history.rs
+  crates/typr/src/pages/keymap.rs
+  crates/typr/src/pages/settings.rs
+  crates/typr/src/pages/study.rs
+  crates/typr/src/pages/trash.rs
 )
 
 # The styled layer: files whose path has `typr/src/ui/` declare no keys or roles; nsh_base owns them.

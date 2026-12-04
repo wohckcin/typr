@@ -4,7 +4,7 @@
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
-use typr::screens::sidebar::{Group, Item, Sidebar, sidebar};
+use typr::components::sidebar::{Group, Item, Sidebar, sidebar};
 
 fn item(key: &'static str, label: &'static str, group: Group) -> Item {
     Item::new(key, label, group)
@@ -207,8 +207,8 @@ fn labels(items: &[Item]) -> Vec<String> {
 #[test]
 fn a_new_library_reads_as_the_reference_layout() {
     let snapshot = snapshot_with(Vec::new());
-    let due = typr::screens::sidebar::due_counts(&snapshot, NOW);
-    let items = typr::screens::sidebar::items_from(&snapshot, &due, NOW);
+    let due = typr::components::sidebar::due_counts(&snapshot, NOW);
+    let items = typr::components::sidebar::items_from(&snapshot, &due, NOW);
     assert_eq!(
         labels(&items),
         [
@@ -252,8 +252,8 @@ fn the_inbox_rows_count_their_cards() {
         card(4, None, 1),
         card(5, None, 1),
     ]);
-    let due = typr::screens::sidebar::due_counts(&snapshot, NOW);
-    let items = typr::screens::sidebar::items_from(&snapshot, &due, NOW);
+    let due = typr::components::sidebar::due_counts(&snapshot, NOW);
+    let items = typr::components::sidebar::items_from(&snapshot, &due, NOW);
     let count = |label: &str| items.iter().find(|i| i.label == label).unwrap().due;
     assert_eq!(
         (count("Inbox"), count("Due today"), count("New cards")),
@@ -261,7 +261,7 @@ fn the_inbox_rows_count_their_cards() {
     );
 
     let quiet =
-        typr::screens::sidebar::items_from(&snapshot_with(Vec::new()), &Default::default(), NOW);
+        typr::components::sidebar::items_from(&snapshot_with(Vec::new()), &Default::default(), NOW);
     assert!(
         quiet
             .iter()
@@ -279,8 +279,8 @@ fn Layout() -> impl IntoElement {
     card.prompts = 1;
     card.unscheduled = 1;
     let snapshot = snapshot_with(vec![card]);
-    let due = typr::screens::sidebar::due_counts(&snapshot, NOW);
-    let items = typr::screens::sidebar::items_from(&snapshot, &due, NOW);
+    let due = typr::components::sidebar::due_counts(&snapshot, NOW);
+    let items = typr::components::sidebar::items_from(&snapshot, &due, NOW);
     let state = Sidebar::new(items, true);
     view()
         .flex_row()

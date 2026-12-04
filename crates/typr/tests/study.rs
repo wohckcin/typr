@@ -7,7 +7,7 @@ use std::rc::Rc;
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
-use typr::screens::study::{can_reveal, entry_for, study};
+use typr::pages::study::{can_reveal, entry_for, study};
 use typr_core::session::{Entry, Queue, Session};
 
 #[component]
@@ -105,7 +105,7 @@ fn Refusing() -> impl IntoElement {
             Queue::Due,
             vec![Entry::sides(1, ["Question", "Answer"], 0)],
         ))),
-        |_, _, _| Err(typr::screens::study::GradeRefused),
+        |_, _, _| Err(typr::pages::study::GradeRefused),
         || {},
         || {},
     )

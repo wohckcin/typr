@@ -743,7 +743,7 @@ fn the_inbox_row_shows_the_library_from_another_screen() -> Result<(), String> {
     app.press("text:/^Inbox/")?;
     app.wait_for_gone("New cards a day", std::time::Duration::from_secs(5))?;
     // The search field names its chord, now that no sidebar row does.
-    let chord = typr::screens::sidebar::search_chord();
+    let chord = typr::components::sidebar::search_chord();
     assert!(!chord.is_empty(), "the library binds no search chord");
     app.wait_for(&format!("text:Search cards  {chord}"))?;
     Ok(())

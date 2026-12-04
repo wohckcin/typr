@@ -10,7 +10,7 @@ use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
 use std::path::PathBuf;
 
-use typr::screens::settings::{LibraryInfo, Values, check_new_card_cap, human_size, settings};
+use typr::pages::settings::{LibraryInfo, Values, check_new_card_cap, human_size, settings};
 
 fn library() -> LibraryInfo {
     let mut info = LibraryInfo::default();

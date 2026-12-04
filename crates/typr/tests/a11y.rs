@@ -9,11 +9,11 @@
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
-use typr::screens::diagnostics::{SlowCommand, diagnostics};
-use typr::screens::editor as card_editor;
-use typr::screens::history::{Record, history};
-use typr::screens::settings::{LibraryInfo, Values, settings};
-use typr::screens::study::study;
+use typr::pages::diagnostics::{SlowCommand, diagnostics};
+use typr::pages::editor as card_editor;
+use typr::pages::history::{Record, history};
+use typr::pages::settings::{LibraryInfo, Values, settings};
+use typr::pages::study::study;
 use typr::ui::toast::Toasts;
 use typr_core::model::{CardSummary, Deck, Snapshot};
 use typr_core::session::{Entry, Queue, Session};

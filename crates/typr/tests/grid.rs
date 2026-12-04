@@ -4,7 +4,7 @@
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
-use typr::screens::grid::{Tile, grid};
+use typr::pages::grid::{Tile, grid};
 
 fn tiles(count: i64) -> Vec<Tile> {
     (0..count)
@@ -71,7 +71,7 @@ fn an_empty_deck_offers_a_new_card() -> Result<(), String> {
 
 #[component]
 fn SoonDue() -> impl IntoElement {
-    use typr::screens::grid::Schedule;
+    use typr::pages::grid::Schedule;
     typr::ui::tokens::install();
     let mut soon = tiles(2);
     soon[0].schedule = Schedule::Interval(0);
@@ -141,7 +141,7 @@ fn columns_count_a_twelve_point_gap() {
 
 #[test]
 fn a_new_card_is_new_and_a_studied_card_states_its_interval() {
-    use typr::screens::grid::{Schedule, schedule_of};
+    use typr::pages::grid::{Schedule, schedule_of};
     let day = 86_400_000;
     assert_eq!(schedule_of(0, None, 1000), Schedule::New);
     assert_eq!(
@@ -153,7 +153,7 @@ fn a_new_card_is_new_and_a_studied_card_states_its_interval() {
 
 #[test]
 fn a_tile_never_shows_a_hidden_answer() {
-    use typr::screens::grid::first_side;
+    use typr::pages::grid::first_side;
     let shown = first_side("The {{hormone}} is made by the {{pancreas}}.");
     assert!(!shown.contains("hormone"), "{shown}");
     assert!(!shown.contains("pancreas"), "{shown}");
