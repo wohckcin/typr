@@ -4,7 +4,7 @@ use nsh_base::editor as base_editor;
 use nsh_base::editor::{Editor, EditorApi};
 use nsh_core::prelude::*;
 
-use super::tokens;
+use crate::ui::tokens;
 
 /// A handle on a source editor, so a screen can type into it at its caret.
 pub fn editor_handle() -> ComponentRef<Editor> {

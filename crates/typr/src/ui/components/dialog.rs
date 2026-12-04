@@ -3,7 +3,7 @@
 use nsh_base::dialog as base_dialog;
 use nsh_core::prelude::*;
 
-use super::tokens;
+use crate::ui::tokens;
 
 /// A focused decision: shown while `open`, cancelled by Escape or a backdrop press. Its content
 /// starts below the window's title bar, which the app draws under.

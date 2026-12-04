@@ -2,11 +2,11 @@
 
 use nsh_base::text_view as base_text_view;
 
-mod extensions;
+pub mod extensions;
 use nsh_core::element::Prop;
 use nsh_core::prelude::*;
 
-use super::tokens;
+use crate::ui::tokens;
 
 /// A prose block's props.
 #[derive(Clone, PartialEq, Props)]

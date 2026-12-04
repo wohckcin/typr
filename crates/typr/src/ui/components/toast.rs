@@ -8,7 +8,7 @@ use nsh_base::{
 };
 use nsh_core::{prelude::*, time::now};
 
-use super::{motion, tokens};
+use crate::ui::{motion, tokens};
 
 /// How long a result stays on screen before it leaves by itself.
 pub const TOAST_TIMEOUT: Duration = Duration::from_secs(4);

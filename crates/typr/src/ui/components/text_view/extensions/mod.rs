@@ -6,7 +6,9 @@
 use nsh_base::text_view::{CustomNode, MarkdownExtension};
 use nsh_core::prelude::*;
 
-use super::tokens;
+use crate::ui::tokens;
+
+pub mod markdown;
 
 /// The node name the highlight pattern makes.
 pub const HIGHLIGHT: &str = "typr-highlight";

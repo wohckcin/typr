@@ -6,7 +6,7 @@ use nsh_core::element::{Prop, StyleRefinement};
 use nsh_core::geometry::Axis;
 use nsh_core::prelude::*;
 
-use super::{motion, tokens};
+use crate::ui::{motion, tokens};
 
 /// Props for [`Tabs`].
 #[derive(Clone, PartialEq, Props)]

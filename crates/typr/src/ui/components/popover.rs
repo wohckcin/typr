@@ -3,7 +3,7 @@
 use nsh_base::popover as base_popover;
 use nsh_core::prelude::*;
 
-use super::tokens;
+use crate::ui::tokens;
 
 /// Controls shown beside their trigger without interrupting the task.
 pub fn popover(trigger: impl IntoElement, content: impl IntoElement) -> impl IntoElement {

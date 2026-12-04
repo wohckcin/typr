@@ -6,7 +6,7 @@ use nsh_base::input as base_input;
 use nsh_core::element::{JsObject, Prop};
 use nsh_core::prelude::*;
 
-use super::{motion, size::Size, tokens};
+use crate::ui::{motion, size::Size, tokens};
 
 /// Payload for [`InputEvent::ValueChange`].
 #[derive(Clone, Debug, Default, PartialEq, Eq, JsObject)]

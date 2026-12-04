@@ -1,7 +1,7 @@
 # Design
 
 Motion inventory for every screen (Design Guides, "Motion inventory"). Tokens are from
-`crates/typr/src/ui/motion.rs`. Each line names the tool and the token, or says no motion and why, and
+`crates/typr/src/ui/foundation/motion.rs`. Each line names the tool and the token, or says no motion and why, and
 what reduced motion does.
 
 Two kinds of line exist. "Plays" lines are in the running app; they were checked on the macOS host and
@@ -94,23 +94,23 @@ base element owns the keyboard model, the states it reports and what a screen re
 
 | Screen | Built from | Where |
 |---|---|---|
-| Command palette | `nsh/base`'s `command` | `ui/command.rs`, drawn for `Mode::Palette` |
-| Shortcut panel | the same `command`, with the run action hidden and the field kept, because `keymap-panel` requires a panel filtered by typing | `ui/command.rs`, `Mode::Panel` |
-| Review history | `table` with four columns | `ui/table.rs` |
-| Sidebar decks | `tree`, folding through the element's own expansion | `ui/tree.rs` |
-| Settings toggles and checks | `switch` and `checkbox` | `ui/switch.rs`, `ui/checkbox.rs` |
-| Deck and view pickers | `select`, `tabs` | `ui/select.rs`, `ui/tabs.rs` |
-| Card text fields | `input` | `ui/input.rs` |
-| Card source, embeds | `editor`, `text_view` | `ui/editor.rs`, `ui/text_view` |
-| Dialogs, menus, popovers, toasts | `dialog`, `menu`, `popover`, `toast` | `ui/dialog.rs`, `ui/menu.rs`, `ui/popover.rs`, `ui/toast.rs`, `ui/status.rs` |
-| Buttons and tiles | `button` under the app's props | `ui/button.rs` |
+| Command palette | `nsh/base`'s `command` | `ui/components/command.rs`, drawn for `Mode::Palette` |
+| Shortcut panel | the same `command`, with the run action hidden and the field kept, because `keymap-panel` requires a panel filtered by typing | `ui/components/command.rs`, `Mode::Panel` |
+| Review history | `table` with four columns | `ui/components/table.rs` |
+| Sidebar decks | `tree`, folding through the element's own expansion | `ui/components/tree.rs` |
+| Settings toggles and checks | `switch` and `checkbox` | `ui/components/switch.rs`, `ui/components/checkbox.rs` |
+| Deck and view pickers | `select`, `tabs` | `ui/components/select.rs`, `ui/components/tabs.rs` |
+| Card text fields | `input` | `ui/components/input.rs` |
+| Card source, embeds | `editor`, `text_view` | `ui/components/editor.rs`, `ui/components/text_view` |
+| Dialogs, menus, popovers, toasts | `dialog`, `menu`, `popover`, `toast` | `ui/components/dialog.rs`, `ui/components/menu.rs`, `ui/components/popover.rs`, `ui/components/toast.rs`, `ui/components/status.rs` |
+| Buttons and tiles | `button` under the app's props | `ui/components/button.rs` |
 
 Hand-built, and why:
 
 | Element | Why it is not a base element |
 |---|---|
-| `Keycap` (`ui/status.rs:57`) | The base crate has `keys.rs`, which reads and binds keystrokes but draws no keycap: a chord is a bordered name with the app's radius and type. |
-| `list_row` (`ui/rows.rs`) | The base `listbox` is a selection model; a sidebar row is a label with a chosen state the app owns. |
+| `Keycap` (`ui/components/status.rs:57`) | The base crate has `keys.rs`, which reads and binds keystrokes but draws no keycap: a chord is a bordered name with the app's radius and type. |
+| `list_row` (`ui/components/rows.rs`) | The base `listbox` is a selection model; a sidebar row is a label with a chosen state the app owns. |
 | `badge`, `status_line` | A count and a state are text with the app's tokens, not controls. |
 
 ## Appearance, without pictures
@@ -153,4 +153,4 @@ theme, not the desktop's, drew each). The host's default window is phone-sized; 
 The hover wash and the press scale are the exception that needs a picture, because the headless driver
 keeps no view style and cannot take one. `desktop.test.tsx` hovers a button on the macOS host and asserts
 the screenshot changed, and skips that step where the app opens as a phone. The half-point colours and
-the state roles are unit-tested in `ui/button.rs`, where they need no reactive runtime.
+the state roles are unit-tested in `ui/components/button.rs`, where they need no reactive runtime.

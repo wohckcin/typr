@@ -8,7 +8,7 @@ use nsh_base::button as base_button;
 use nsh_core::element::Prop;
 use nsh_core::prelude::*;
 
-use super::{motion, size::Size, tokens};
+use crate::ui::{motion, size::Size, tokens};
 
 /// The card holding `rows`, drawn by the caller as [`setting_row`]s.
 pub fn rows() -> View {

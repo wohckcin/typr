@@ -5,7 +5,7 @@ use nsh_base::checkbox as base_checkbox;
 use nsh_core::element::Prop;
 use nsh_core::prelude::*;
 
-use super::tokens;
+use crate::ui::tokens;
 
 /// A checkbox's props.
 #[derive(Clone, PartialEq, Props)]

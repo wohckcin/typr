@@ -2,7 +2,7 @@
 
 use nsh_core::prelude::*;
 
-use super::tokens;
+use crate::ui::tokens;
 
 /// A surface's props.
 #[derive(Clone, PartialEq, Props)]

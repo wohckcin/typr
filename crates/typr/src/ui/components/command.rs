@@ -5,7 +5,7 @@ pub use nsh_base::{CommandEntry, CommandItem};
 use nsh_core::element::{JsObject, Prop, StyleRefinement};
 use nsh_core::prelude::*;
 
-use super::{status::keycap, tokens};
+use crate::ui::{status::keycap, tokens};
 
 /// Payload for [`CommandEvent::Action`].
 #[derive(Clone, Debug, Default, PartialEq, Eq, JsObject)]

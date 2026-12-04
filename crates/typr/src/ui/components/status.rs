@@ -3,7 +3,7 @@
 use nsh_core::element::Prop;
 use nsh_core::prelude::*;
 
-use super::tokens;
+use crate::ui::tokens;
 
 /// A badge's props.
 #[derive(Clone, PartialEq, Props)]

@@ -5,26 +5,9 @@
 //! are named in [`tokens`] and [`motion`]; a screen that writes a value of its own is the defect
 //! `tests/tokens.rs` looks for.
 
-pub mod button;
-pub mod checkbox;
-pub mod command;
-pub mod dialog;
-pub mod editor;
-pub mod input;
-pub mod markdown_support;
-pub mod menu;
-pub mod motion;
-pub mod popover;
-pub mod rows;
-pub mod select;
-pub mod size;
-pub mod status;
-pub mod surface;
-pub mod switch;
-pub mod table;
-pub mod tabs;
-pub mod text_view;
-pub mod toast;
-pub mod toggle;
-pub mod tokens;
-pub mod tree;
+pub mod components;
+pub mod foundation;
+
+// Screens reach a component as `ui::button` and a token as `ui::tokens`, not through the folder.
+pub use components::*;
+pub use foundation::*;

@@ -4,7 +4,7 @@ use nsh_base::{table as base_table, table_body, table_cell, table_head, table_he
 use nsh_core::element::Prop;
 use nsh_core::prelude::*;
 
-use super::tokens;
+use crate::ui::tokens;
 
 /// A table's props: its columns, its rows and what a screen reader calls it.
 #[derive(Clone, PartialEq, Props)]

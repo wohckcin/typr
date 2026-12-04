@@ -5,7 +5,7 @@ use nsh_base::switch as base_switch;
 use nsh_core::element::Prop;
 use nsh_core::prelude::*;
 
-use super::{motion, tokens};
+use crate::ui::{motion, tokens};
 
 /// A switch's props.
 #[derive(Clone, PartialEq, Props)]

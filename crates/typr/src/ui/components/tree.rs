@@ -8,7 +8,7 @@ use nsh_core::element::{JsObject, Prop};
 use nsh_core::prelude::*;
 use nsh_icon_lucide::Lucide;
 
-use super::{motion, tokens};
+use crate::ui::{motion, tokens};
 
 /// An item of a [`Tree`], with the items under it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, JsObject)]

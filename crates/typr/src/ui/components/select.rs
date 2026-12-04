@@ -7,7 +7,7 @@ use nsh_core::element::{Prop, StyleRefinement};
 use nsh_core::prelude::*;
 use nsh_icon_lucide::Lucide;
 
-use super::{motion, size::Size, tokens};
+use crate::ui::{motion, size::Size, tokens};
 
 /// What a [`Select`] reports.
 #[derive(Event)]

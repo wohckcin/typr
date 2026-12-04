@@ -3,7 +3,7 @@
 use nsh_base::{menu as base_menu, menu_item};
 use nsh_core::{element::StyleRefinement, prelude::*};
 
-use super::tokens;
+use crate::ui::tokens;
 
 /// The popup surface every anchored overlay shares.
 fn popup() -> nsh_core::element::StyleRefinement {

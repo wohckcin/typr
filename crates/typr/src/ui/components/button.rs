@@ -11,7 +11,7 @@ use nsh_base::button as base_button;
 use nsh_core::element::{JsObject, Prop, PropEnum, Renderer};
 use nsh_core::prelude::*;
 
-use super::{
+use crate::ui::{
     motion::{self, PRESS_SCALE},
     size::Size,
     tokens,

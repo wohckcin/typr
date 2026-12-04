@@ -6,7 +6,7 @@ use nsh_core::element::Prop;
 use nsh_core::geometry::Axis;
 use nsh_core::prelude::*;
 
-use super::{motion, size::Size, tokens};
+use crate::ui::{motion, size::Size, tokens};
 
 /// What a [`Toggle`] reports.
 #[derive(Event)]
