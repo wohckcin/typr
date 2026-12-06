@@ -58,7 +58,11 @@ pub fn Progress(props: ProgressProps) -> impl IntoElement {
                 .bg(tokens::progress_track)
         })
         .indicator_style(move |s| {
-            let s = s.h_full().rounded_full().bg(fill);
+            let s = s
+                .h_full()
+                .rounded_full()
+                .bg(fill)
+                .style_when(move || props.indeterminate.get(), |s| s.w(relative(0.4)));
             if reduce_motion() {
                 s
             } else {

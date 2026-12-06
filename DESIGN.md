@@ -70,7 +70,7 @@ explains. The line is revisited if the sidebar measures its rows for another rea
 
 | Change | Motion | Reduced motion | Kind |
 |---|---|---|---|
-| Panel opens and closes | the popup's own placement; no app motion | n/a | no motion |
+| Panel or palette opens and closes | `nsh/base`'s `ModalAnimation::Fade` (both open inside `ui::dialog`) | `ModalAnimation::None` (instant) | plays |
 | Rows narrow as the user types | none: results update in place | n/a | no motion |
 
 ## Embeds and markdown
@@ -92,8 +92,8 @@ explains. The line is revisited if the sidebar measures its rows for another rea
 
 | Change | Motion | Reduced motion | Kind |
 |---|---|---|---|
-| Progress indicator updates | `transition_all` width and fill transition, `FAST` (in `ui::progress`) | instant (no transition) | plays in `ui_gallery` |
-| Tooltip shows and hides | `transition_all` fade and scale from/to `ENTER_SCALE` at `0.0` opacity, `FAST` (in `ui::tooltip`) | instant (no transition) | plays in `ui_gallery` |
+| Progress indicator updates | tone fill colour transitions at `FAST` (`180ms`, via `transition_all`); determinate width follows `nsh_base::progress` layout directly (no width motion) | instant (no transition) | plays in `ui_gallery` |
+| Tooltip shows and hides | `transition_all` fade and scale from/to `ENTER_SCALE` at `0.0` opacity, `INSTANT` (in `ui::tooltip`) | instant (no transition) | plays in `ui_gallery` |
 | Centered dialog opens and closes | `nsh/base`'s `ModalAnimation::Fade` (in `ui::dialog`) | `ModalAnimation::None` (instant) | plays |
 
 ## Elements
@@ -143,8 +143,7 @@ draws in the stored theme.
 
 Run for `settings-appearance` with `nsh test nsh.json --target macos` and `app.setViewport(1920, 1080)`, on the
 library, the editor, the study session and settings, with `theme=light` and `theme=dark` stored (so the stored
-theme, not the desktop's, drew each). The host's default window is phone-sized; the app's own window is
-960 × 640 (`bin/typr_nsh.rs`).
+theme, not the desktop's, drew each). The host's default window is phone-sized; the app's own window default is `960 × 1280` (`bin/typr_nsh.rs`, `tokens::window_size()`).
 
 | Group | Verdict |
 |---|---|
@@ -169,9 +168,7 @@ the state roles are unit-tested in `ui/components/button.rs`, where they need no
 
 ### Review on the macOS host, 960 × 640 pt, light and dark (Mochi Phase 1)
 
-Run on the macOS development host (`nsh test --target macos`) against a throwaway `TYPR_DATA_DIR` at
-`960 × 640` (`bin/typr_nsh.rs` window size) with Light and Dark toggled in Settings → Theme, inspecting
-captures of Settings, the Library, the centered Command palette (`⌘K`), and the Card editor, alongside
+Run on the macOS development host (`nsh test --target macos`) against a throwaway `TYPR_DATA_DIR` at the `960 × 640` visual audit viewport (whereas the `bin/typr_nsh.rs` / `tokens::window_size()` default is `960 × 1280`) with Light and Dark toggled in Settings → Theme, inspecting captures of Settings, the Library, the centered Command palette (`⌘K`), and the Card editor, alongside
 `tests/desktop.test.tsx`, `tests/appearance.rs`, `tests/ui_theme.rs`, and `tests/ui_gallery.rs`.
 
 | Group | Verdict |

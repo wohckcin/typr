@@ -8,7 +8,7 @@ use nsh_base::{
 };
 use nsh_core::{prelude::*, time::now};
 
-use crate::ui::{motion, tokens};
+use crate::ui::{elevation, motion, tokens};
 
 /// How long a result stays on screen before it leaves by itself.
 pub const TOAST_TIMEOUT: Duration = Duration::from_secs(4);
@@ -107,25 +107,31 @@ pub fn toast_stack(toasts: &Toasts) -> impl IntoElement {
                     toasts.shown,
                     |(id, _, _)| *id,
                     move |item, _| {
-                        toast()
-                            .transition_status(move || item.get().2)
-                            .accessibility_label(move || Some(item.get().1))
-                            .on_dismiss_request(move || toasts.dismiss(Some(item.get().0)))
+                        let card = elevation::popup(
+                            toast()
+                                .transition_status(move || item.get().2)
+                                .accessibility_label(move || Some(item.get().1))
+                                .on_dismiss_request(move || toasts.dismiss(Some(item.get().0)))
+                                .p_3()
+                                .rounded(tokens::radius())
+                                .border_1()
+                                .border_color(tokens::card_border())
+                                .bg(tokens::popover()),
+                        );
+                        let card = if reduce_motion() {
+                            card
+                        } else {
                             // One beat inside the manager's 200 ms exit, so the fade ends before removal.
-                            .transition_all()
-                            .duration(motion::FAST)
-                            .starting_class("opacity-0 translate-y-2")
-                            .ending_class("opacity-0 scale-95")
-                            .p_3()
-                            .rounded(tokens::radius)
-                            .border_1()
-                            .border_color(tokens::border)
-                            .bg(tokens::popover())
-                            .child(
-                                text(move || item.get().1)
-                                    .text_sm()
-                                    .text_color(tokens::foreground),
-                            )
+                            card.transition_all()
+                                .duration(motion::FAST)
+                                .starting_class("opacity-0 translate-y-2")
+                                .ending_class("opacity-0 scale-95")
+                        };
+                        card.child(
+                            text(move || item.get().1)
+                                .text_sm()
+                                .text_color(tokens::foreground),
+                        )
                     },
                 )),
         )

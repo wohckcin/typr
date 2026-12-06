@@ -408,7 +408,7 @@ pub fn window_size() -> nsh_core::prelude::Size<Points> {
 }
 
 /// The fill a row takes when it is the one in force: the sidebar selection wash, which is visibly a
-/// fill and never transparent. An unselected row takes the page's background, so the two always differ.
+/// fill with non-zero alpha. An unselected row takes the page's background, so the two always differ.
 pub fn row_fill(selected: bool) -> AdaptiveColor {
     if selected {
         sidebar_selected()

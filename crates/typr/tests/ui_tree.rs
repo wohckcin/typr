@@ -5,6 +5,7 @@
 use nsh_core::platform::Os;
 use nsh_core::prelude::*;
 use nsh_engine::EngineConfig;
+use nsh_icon_lucide::Lucide;
 use nsh_testing::Headless;
 use typr::ui::tree::{TreeExpandedChange, TreeItemData, TreeValueChange, tree};
 
@@ -138,5 +139,91 @@ fn a_tree_row_renders_its_optional_badge() -> Result<(), String> {
         .ok_or_else(|| format!("missing 4 in {texts:?}"))?;
     assert!(due_idx < badge_idx, "{texts:?}");
     assert!(app.screen().shows("Notes"));
+
+    let row = app
+        .screen()
+        .layout("id:tree-row:due")?
+        .ok_or("missing layout for tree-row:due")?;
+    let label = app
+        .screen()
+        .layout("text:Due today")?
+        .ok_or("missing layout for Due today")?;
+    let badge = app
+        .screen()
+        .layout("text:4")?
+        .ok_or("missing layout for badge 4")?;
+    assert!(!badge.hidden, "badge should be visible");
+    assert!(!badge.clipped, "badge should not be clipped");
+    assert!(badge.bounds.size.width.0 > 0.0, "badge has zero width");
+    assert!(
+        badge.bounds.origin.x.0 >= label.bounds.origin.x.0 + label.bounds.size.width.0,
+        "badge {:?} should sit to the right of label {:?}",
+        badge.bounds,
+        label.bounds
+    );
+    let row_right = row.bounds.origin.x.0 + row.bounds.size.width.0;
+    let badge_right = badge.bounds.origin.x.0 + badge.bounds.size.width.0;
+    assert!(
+        row_right - badge_right < 32.0,
+        "badge should sit near trailing edge of row: row_right={row_right} badge_right={badge_right}"
+    );
+    Ok(())
+}
+
+#[component]
+fn NarrowBadgeProbe() -> impl IntoElement {
+    typr::ui::tokens::install();
+    view().w(px(160.0)).child(
+        tree()
+            .accessibility_label(Some("Narrow decks".into()))
+            .items(vec![
+                TreeItemData::new(
+                    "long",
+                    "A very long deck name that truncates before the badge",
+                )
+                .icon(Lucide::Inbox)
+                .badge("99")
+                .children([TreeItemData::new("child", "Child")]),
+            ]),
+    )
+}
+
+#[test]
+fn a_narrow_tree_row_truncates_label_without_clipping_its_badge() -> Result<(), String> {
+    let mut app = start::<NarrowBadgeProbe>();
+    app.wait_for("99")?;
+    let row = app
+        .screen()
+        .layout("id:tree-row:long")?
+        .ok_or("missing layout for tree-row:long")?;
+    let label = app
+        .screen()
+        .layout("text:A very long deck name that truncates before the badge")?
+        .ok_or("missing layout for long label")?;
+    let badge = app
+        .screen()
+        .layout("text:99")?
+        .ok_or("missing layout for badge 99")?;
+
+    assert!(!badge.hidden, "badge must stay visible in narrow container");
+    assert!(!badge.clipped, "badge must not be clipped in narrow container");
+    assert!(badge.bounds.size.width.0 > 0.0, "badge must keep non-zero width");
+    assert!(
+        label.bounds.size.width.0 < 160.0,
+        "label should flex inside 160pt container: {:?}",
+        label.bounds
+    );
+    assert!(
+        badge.bounds.origin.x.0 >= label.bounds.origin.x.0 + label.bounds.size.width.0,
+        "badge {:?} should sit after label {:?}",
+        badge.bounds,
+        label.bounds
+    );
+    let row_right = row.bounds.origin.x.0 + row.bounds.size.width.0;
+    let badge_right = badge.bounds.origin.x.0 + badge.bounds.size.width.0;
+    assert!(
+        badge_right <= row_right + 0.5,
+        "badge right {badge_right} should stay inside row right {row_right}"
+    );
     Ok(())
 }

@@ -25,15 +25,25 @@ pub struct TableProps {
 /// how the base table's rows read: a muted header, then one line per record.
 #[component]
 pub fn Table(props: TableProps) -> impl IntoElement {
-    let mut head = table_row();
+    let mut head = table_row().gap_2();
     for heading in props.headers.get_untracked() {
         head = head.child(
-            table_head().child(text(heading).text_xs().text_color(tokens::muted_foreground)),
+            table_head()
+                .flex_1()
+                .px_3()
+                .py_2()
+                .child(text(heading).text_xs().text_color(tokens::muted_foreground)),
         );
     }
+    let rows = props.rows.get_untracked();
+    let row_count = rows.len();
     let mut body = table_body();
-    for row in props.rows.get_untracked() {
-        let mut line = table_row().gap_2();
+    for (idx, row) in rows.into_iter().enumerate() {
+        let mut line = table_row().px_3().py_2().gap_2();
+        // Every row except the last draws a bottom hairline; the card border closes the last row.
+        if idx + 1 < row_count {
+            line = line.border_b_1().border_color(tokens::border);
+        }
         for cell in row {
             line = line.child(
                 table_cell()
@@ -43,9 +53,22 @@ pub fn Table(props: TableProps) -> impl IntoElement {
         }
         body = body.child(line);
     }
-    base_table()
-        .accessibility_label(move || Some(props.accessibility_label.get()))
-        .gap_1()
-        .child(table_header().child(head))
-        .child(body)
+    view()
+        .rounded(tokens::radius_card)
+        .border_1()
+        .border_color(tokens::border)
+        .bg(tokens::card)
+        .overflow_hidden()
+        .child(
+            base_table()
+                .accessibility_label(move || Some(props.accessibility_label.get()))
+                .child(
+                    table_header()
+                        .bg(tokens::canvas)
+                        .border_b_1()
+                        .border_color(tokens::border)
+                        .child(head),
+                )
+                .child(body),
+        )
 }

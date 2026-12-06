@@ -24,6 +24,7 @@ pub fn menu(trigger: impl IntoElement, commands: Commands) -> impl IntoElement {
                 .py_2()
                 .rounded(tokens::radius)
                 .hover(|s| s.bg(tokens::hover))
+                .focus(|s| s.bg(tokens::hover))
                 .child(text(label).text_sm().text_color(tokens::foreground)),
         );
     }

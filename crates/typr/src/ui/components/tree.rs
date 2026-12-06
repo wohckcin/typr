@@ -192,6 +192,7 @@ fn row(
             view()
                 .w(px(16.0))
                 .h(px(16.0))
+                .flex_shrink_0()
                 .items_center()
                 .justify_center()
                 .text_color(tone)
@@ -210,15 +211,26 @@ fn row(
     if let Some(glyph) = meta.icon {
         content = content.child(
             view()
+                .flex_shrink_0()
                 .text_color(tone)
                 .child(icons::icon(ImageSrc::from(glyph), IconSize::Md)),
         );
     }
-    content = content.child(text(entry.label.clone()).text_sm().text_color(tone));
+    content = content.child(
+        text(entry.label.clone())
+            .flex_1()
+            .min_w(px(0.0))
+            .truncate()
+            .text_sm()
+            .text_color(tone),
+    );
     if let Some(badge) = meta.badge {
-        content = content
-            .child(view().flex_1())
-            .child(text(badge).text_xs().text_color(tokens::muted_foreground));
+        content = content.child(
+            text(badge)
+                .flex_shrink_0()
+                .text_xs()
+                .text_color(tokens::muted_foreground),
+        );
     }
     content.into_element()
 }

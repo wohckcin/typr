@@ -347,6 +347,10 @@ pub struct IconButtonProps {
     /// presses meanwhile.
     #[prop(default)]
     pub pending: Prop<bool>,
+    /// What screen readers hear once [`Self::pending`] has held for [`PENDING_ANNOUNCE_DELAY`].
+    /// An empty string announces nothing.
+    #[prop(default = DEFAULT_PENDING_ANNOUNCEMENT.into())]
+    pub pending_announcement: Prop<SharedString>,
 }
 
 /// What an icon button reports.
@@ -359,6 +363,8 @@ pub enum IconButtonEvent {
 /// A compact square icon button with a required accessible label and icon press scale.
 #[component]
 pub fn IconButton(props: IconButtonProps, cx: Scope<IconButtonEvent>) -> impl IntoElement {
+    announce_pending(props.pending, props.pending_announcement);
+
     let variant = props.variant.get_untracked();
     let sized = props.size.get_untracked();
     let icon_size = match sized {
@@ -485,5 +491,44 @@ mod tests {
         assert!(!state.disabled);
         assert!(!state.pending);
         assert_eq!(state.error, None);
+    }
+
+    #[test]
+    fn every_variant_resolves_distinct_light_and_dark_state_colors() -> Result<(), String> {
+        #[component]
+        fn ThemeProbe() -> impl IntoElement {
+            crate::ui::tokens::install();
+            view().child(text(move || {
+                // `tokens::install()` takes effect once the queued theme action commits.
+                if nsh_base::theme().color("sidebar-hover").is_none() {
+                    return "waiting".to_owned();
+                }
+                for variant in [
+                    Variant::Primary,
+                    Variant::Default,
+                    Variant::Inverted,
+                    Variant::Ghost,
+                    Variant::Destructive,
+                ] {
+                    let rest = resolve(variant.fill(State::Rest));
+                    let hover = resolve(variant.fill(State::Hover));
+                    let press = resolve(variant.fill(State::Press));
+                    assert_ne!(rest.light, hover.light, "{variant:?} light rest == hover");
+                    assert_ne!(hover.light, press.light, "{variant:?} light hover == press");
+                    assert_ne!(rest.light, press.light, "{variant:?} light rest == press");
+                    assert_ne!(rest.dark, hover.dark, "{variant:?} dark rest == hover");
+                    assert_ne!(hover.dark, press.dark, "{variant:?} dark hover == press");
+                    assert_ne!(rest.dark, press.dark, "{variant:?} dark rest == press");
+                }
+                "all-distinct".to_owned()
+            }))
+        }
+
+        let mut app = nsh_testing::Headless::start(nsh_engine::EngineConfig::new(
+            nsh_engine::Root::of::<ThemeProbe>(),
+        ))
+        .unwrap();
+        app.wait_for("all-distinct")?;
+        Ok(())
     }
 }

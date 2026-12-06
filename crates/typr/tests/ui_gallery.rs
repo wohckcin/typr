@@ -3,6 +3,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use nsh_core::platform::{Idiom, Os};
 use nsh_core::{AccessibilityValue, MountItem, prelude::*};
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
@@ -21,6 +22,7 @@ use typr::ui::{
     status::{badge, keycap},
     surface::{dashed_card, surface},
     switch::switch,
+    table::table,
     tabs::{tab, tabs},
     toast::{Toasts, toast_stack},
     tokens,
@@ -632,5 +634,191 @@ fn centered_dialog_closes_via_escape_and_backdrop() -> Result<(), String> {
     app.wait_for("Wide modal")?;
     app.press_at("id:dialog-backdrop", point(px(4.0), px(4.0)))?;
     app.wait_for_gone("Wide modal", std::time::Duration::from_secs(2))?;
+    Ok(())
+}
+
+#[test]
+fn indeterminate_progress_renders_visible_segment_with_none_value() -> Result<(), String> {
+    #[component]
+    fn IndeterminateProbe() -> impl IntoElement {
+        typr::ui::tokens::install();
+        let indeterminate = signal(true);
+        view()
+            .w(px(200.0))
+            .gap_2()
+            .child(
+                progress()
+                    .test_id("indeterminate-bar")
+                    .value(75.0)
+                    .indeterminate(indeterminate)
+                    .tone(ProgressTone::Strong)
+                    .accessibility_label("Syncing library"),
+            )
+            .child(
+                button()
+                    .variant(Variant::Default)
+                    .label("MakeDeterminate")
+                    .on_press(move || indeterminate.set(false)),
+            )
+    }
+
+    let mut app = Headless::start(EngineConfig::new(Root::of::<IndeterminateProbe>())).unwrap();
+    let bar_id: Arc<Mutex<Option<nsh_core::NodeId>>> = Arc::new(Mutex::new(None));
+    let values: Arc<Mutex<Vec<Option<AccessibilityValue>>>> = Arc::new(Mutex::new(Vec::new()));
+    let tracked_id = bar_id.clone();
+    let recorded = values.clone();
+    app.observe(move |_, batch| {
+        let mut tracked_id = tracked_id.lock().unwrap();
+        let mut recorded = recorded.lock().unwrap();
+        for item in &batch.items {
+            if let MountItem::ViewProps { id, props } = item {
+                if props.accessibility.label.as_deref() == Some("Syncing library") {
+                    *tracked_id = Some(*id);
+                }
+                if *tracked_id == Some(*id) {
+                    recorded.push(props.accessibility.value.clone());
+                }
+            }
+        }
+    });
+
+    app.wait_for("role:progressbar[Syncing library]")?;
+    app.first_render()?;
+
+    let indicator_width = |app: &Headless| -> (f32, f32) {
+        let nodes = app.screen().layout_nodes();
+        let root = nodes
+            .iter()
+            .find(|n| n.test_id.as_deref() == Some("indeterminate-bar"))
+            .expect("indeterminate-bar root layout node");
+        let track = nodes
+            .iter()
+            .find(|n| n.parent == root.id)
+            .expect("progress track layout node");
+        let indicator = nodes
+            .iter()
+            .find(|n| n.parent == track.id)
+            .expect("progress indicator layout node");
+        (track.bounds.size.width.0, indicator.bounds.size.width.0)
+    };
+
+    let (track_w, indet_w) = indicator_width(&app);
+    assert!(track_w > 0.0, "track width should be positive: {track_w}");
+    assert!(
+        indet_w > 0.0 && (indet_w - track_w * 0.4).abs() < 1.0,
+        "indeterminate indicator should render 40% segment of {track_w}, got {indet_w}"
+    );
+
+    app.press("role:button[MakeDeterminate]")?;
+    app.first_render()?;
+    let (track_w, det_w) = indicator_width(&app);
+    assert!(
+        (det_w - track_w * 0.75).abs() < 1.0,
+        "determinate indicator should render 75% of {track_w}, got {det_w}"
+    );
+
+    let seen: Vec<(Option<f32>, Option<f32>, Option<f32>)> = values
+        .lock()
+        .unwrap()
+        .iter()
+        .flatten()
+        .map(|a| (a.min, a.max, a.now))
+        .collect();
+    assert_eq!(seen.first().copied(), Some((Some(0.0), Some(100.0), None)));
+    assert_eq!(seen.last().copied(), Some((Some(0.0), Some(100.0), Some(75.0))));
+    Ok(())
+}
+
+#[test]
+fn menu_highlights_focused_item_on_keyboard_navigation() -> Result<(), String> {
+    #[component]
+    fn MenuKeyProbe() -> impl IntoElement {
+        typr::ui::tokens::install();
+        let chosen = signal(SharedString::from("none"));
+        let commands: typr::ui::menu::Commands = vec![
+            ("Rename", Box::new(move || chosen.set("rename".into()))),
+            ("Delete", Box::new(move || chosen.set("delete".into()))),
+        ];
+        view()
+            .p_4()
+            .gap_2()
+            .child(menu(
+                button().variant(Variant::Default).label("Actions").on_press(|| {}),
+                commands,
+            ))
+            .child(text(move || format!("chosen={}", chosen.get())))
+    }
+
+    let mut config = EngineConfig::new(Root::of::<MenuKeyProbe>());
+    config.environment.os = Os::Web;
+    config.environment.idiom = Idiom::Desktop;
+    let mut app = Headless::start(config).unwrap();
+    app.wait_for("role:button[Actions]")?;
+    app.press("role:button[Actions]")?;
+    app.wait_for("role:menuitem[Rename]")?;
+
+    let unfocused = app
+        .screen()
+        .view_style("role:menuitem[Delete]")?
+        .and_then(|s| s.background_color);
+    app.press_key("down")?;
+    app.press_key("down")?;
+    let focused = app
+        .screen()
+        .view_style("role:menuitem[Delete]")?
+        .and_then(|s| s.background_color);
+    assert!(
+        focused.is_some() && focused != unfocused,
+        "keyboard-focused menu item should receive hover/focus highlight: unfocused={unfocused:?} focused={focused:?}"
+    );
+    app.press_key("enter")?;
+    app.wait_for("chosen=delete")?;
+    Ok(())
+}
+
+#[test]
+fn toast_under_reduced_motion_and_table_mochi_card_render_cleanly() -> Result<(), String> {
+    #[component]
+    fn ToastAndTableProbe() -> impl IntoElement {
+        typr::ui::tokens::install();
+        let toasts = Toasts::new();
+        view()
+            .p_4()
+            .gap_3()
+            .child(
+                button()
+                    .variant(Variant::Default)
+                    .label("ShowToast")
+                    .on_press(move || toasts.push("Card saved".into())),
+            )
+            .child(
+                table()
+                    .test_id("mochi-table")
+                    .headers(["Phase".into(), "Due".into()].to_vec())
+                    .rows(vec![
+                        vec!["learn".into(), "10m".into()],
+                        vec!["review".into(), "4d".into()],
+                    ])
+                    .accessibility_label("Review table"),
+            )
+            .child(toast_stack(&toasts))
+    }
+
+    let mut config = EngineConfig::new(Root::of::<ToastAndTableProbe>());
+    config.environment.reduce_motion = true;
+    let mut app = Headless::start(config).unwrap();
+    app.wait_for("role:table[Review table]")?;
+    assert!(
+        app.screen()
+            .view_style("id:mochi-table")?
+            .and_then(|s| s.background_color)
+            .is_some(),
+        "table card wrapper should carry tokens::card background"
+    );
+    assert!(app.screen().shows("Phase"));
+    assert!(app.screen().shows("learn"));
+    assert!(app.screen().shows("4d"));
+    app.press("role:button[ShowToast]")?;
+    app.wait_for("Card saved")?;
     Ok(())
 }

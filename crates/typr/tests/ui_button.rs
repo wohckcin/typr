@@ -661,3 +661,91 @@ fn dashed_card_exposes_button_role_and_fires_on_press() -> Result<(), String> {
     app.wait_for("created=1 locked=0")?;
     Ok(())
 }
+
+#[component]
+fn IconAnnounceProbe() -> impl IntoElement {
+    typr::ui::tokens::install();
+    let default_pending = signal(false);
+    let custom_pending = signal(false);
+    let silent_pending = signal(false);
+    let gate = stored(Gate::new());
+    view()
+        .gap_2()
+        .child(
+            icon_button()
+                .icon(Lucide::RefreshCw)
+                .accessible("Default sync")
+                .pending(default_pending)
+                .on_press(move || {
+                    default_pending.set(true);
+                    let next_gate = Gate::new();
+                    gate.replace(next_gate.clone());
+                    spawn(async move {
+                        assert!(next_gate.wait().await.is_ok());
+                        default_pending.try_set(false);
+                    });
+                }),
+        )
+        .child(
+            icon_button()
+                .icon(Lucide::RefreshCw)
+                .accessible("Custom sync")
+                .pending(custom_pending)
+                .pending_announcement("Syncing deck")
+                .on_press(move || {
+                    custom_pending.set(true);
+                    spawn(async move {
+                        timer(Duration::from_secs(5)).await;
+                        custom_pending.try_set(false);
+                    });
+                }),
+        )
+        .child(
+            icon_button()
+                .icon(Lucide::RefreshCw)
+                .accessible("Silent sync")
+                .pending(silent_pending)
+                .pending_announcement("")
+                .on_press(move || {
+                    silent_pending.set(true);
+                    spawn(async move {
+                        timer(Duration::from_secs(5)).await;
+                        silent_pending.try_set(false);
+                    });
+                }),
+        )
+        .child(
+            button()
+                .label("FinishIcon")
+                .on_press(move || gate.with(|g| g.resolve(Ok(())))),
+        )
+}
+
+#[test]
+fn icon_button_announces_pending_after_one_second_with_custom_and_empty_messages()
+-> Result<(), String> {
+    let mut app = manual_app::<IconAnnounceProbe>();
+    app.wait_for("role:button[Default sync]")?;
+
+    app.press("role:button[Default sync]")?;
+    app.fast_forward(PENDING_ANNOUNCE_DELAY - Duration::from_millis(1))?;
+    assert!(announcements(&app).is_empty());
+
+    app.fast_forward(Duration::from_millis(1))?;
+    assert_eq!(announcements(&app), vec![DEFAULT_PENDING_ANNOUNCEMENT]);
+
+    app.clear_commands();
+    app.press("role:button[FinishIcon]")?;
+    app.fast_forward(Duration::from_secs(1))?;
+    assert!(announcements(&app).is_empty());
+
+    app.press("role:button[Custom sync]")?;
+    app.fast_forward(PENDING_ANNOUNCE_DELAY)?;
+    assert_eq!(announcements(&app), vec!["Syncing deck"]);
+
+    app.clear_commands();
+    app.press("role:button[Silent sync]")?;
+    app.fast_forward(PENDING_ANNOUNCE_DELAY)?;
+    assert!(announcements(&app).is_empty());
+    Ok(())
+}

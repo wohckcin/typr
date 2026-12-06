@@ -50,7 +50,7 @@ pub fn Tooltip(props: TooltipProps) -> impl IntoElement {
     if !reduce_motion() {
         tip = tip
             .transition_all()
-            .duration(motion::FAST)
+            .duration(motion::INSTANT)
             .starting_style(|s: StyleRefinement| s.opacity(0.0).scale(motion::ENTER_SCALE))
             .ending_style(|s: StyleRefinement| s.opacity(0.0).scale(motion::ENTER_SCALE));
     }
