@@ -492,6 +492,21 @@ fn move_target_stays_in_the_deck() {
         None,
         "not under Deck order"
     );
+    // Drawn order puts the pinned card first; the neighbour is still the one in deck order.
+    snapshot.cards = vec![
+        card(1, 1, "a", false, 0),
+        card(2, 1, "b", false, 1),
+        card(3, 1, "c", false, 2),
+        card(4, 1, "d", true, 3),
+    ];
+    let drawn = [4, 1, 2, 3];
+    assert_eq!(move_target(&snapshot, &drawn, 2, true), Some(0));
+    assert_eq!(move_target(&snapshot, &drawn, 1, false), Some(1));
+    assert_eq!(
+        move_target(&snapshot, &drawn, 1, true),
+        None,
+        "a pinned card drawn above is not a neighbour"
+    );
 }
 
 #[test]

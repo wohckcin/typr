@@ -2421,3 +2421,67 @@ fn move_keys_do_nothing_under_another_sort() -> Result<(), String> {
     assert!(!app.screen().shows("Attach image…"));
     Ok(())
 }
+
+/// Spanish with A, B, C, D in that order, D pinned so the grid draws it first.
+fn pinned_last_on_disk(name: &str) -> std::path::PathBuf {
+    let root = library_on_disk(name);
+    let db = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();
+    let deck = db.snapshot().unwrap().decks[0].id;
+    for text in ["B", "C", "D"] {
+        db.apply(
+            &typr_core::store::Command::CreateCard {
+                deck,
+                markdown: text.to_owned(),
+            },
+            0,
+        )
+        .unwrap();
+    }
+    let snapshot = db.snapshot().unwrap();
+    let pinned = snapshot
+        .cards
+        .iter()
+        .find(|c| c.markdown == "D")
+        .unwrap()
+        .id;
+    db.apply(
+        &typr_core::store::Command::SetPinned {
+            card: pinned,
+            pinned: true,
+        },
+        0,
+    )
+    .unwrap();
+    root
+}
+
+#[test]
+fn alt_up_steps_one_place_in_deck_order_past_a_pinned_card() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = pinned_last_on_disk("move-pinned-up");
+    let a = "gato\n---\ncat";
+    let mut app = open_spanish(&root)?;
+    app.wait_for("role:button[gato]")?;
+    // The grid draws D, A, B, C: three Downs select B.
+    for _ in 0..3 {
+        app.press_key("down")?;
+    }
+    app.press_key("alt+up")?;
+    wait_for_order(&root, &["B", a, "C", "D"]);
+    Ok(())
+}
+
+#[test]
+fn alt_down_steps_one_place_in_deck_order_past_a_pinned_card() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = pinned_last_on_disk("move-pinned-down");
+    let a = "gato\n---\ncat";
+    let mut app = open_spanish(&root)?;
+    app.wait_for("role:button[gato]")?;
+    // Two Downs select A, the second card drawn.
+    app.press_key("down")?;
+    app.press_key("down")?;
+    app.press_key("alt+down")?;
+    wait_for_order(&root, &["B", a, "C", "D"]);
+    Ok(())
+}

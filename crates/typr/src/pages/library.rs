@@ -149,16 +149,22 @@ pub fn deck_rank(snapshot: &Snapshot, card: Id) -> Option<u32> {
         .and_then(|at| u32::try_from(at).ok())
 }
 
-/// Where `MoveCardTo` sends `card` to step it one place up or down `visible` (the cards in Deck
-/// order): the rank of the neighbour it swaps with. `None` at either end, when the neighbour is in
-/// another deck, or when `card` is not in `visible` (the caller passes it only under Deck order).
+/// Where `MoveCardTo` sends `card` to step it one place up or down its deck: the rank of the
+/// visible card of the same deck just before or after it in deck order (`position`, then id), not
+/// in drawn order, which puts pinned cards first. `None` at either end, or when `card` is not in
+/// `visible` (the caller passes it only under Deck order).
 pub fn move_target(snapshot: &Snapshot, visible: &[Id], card: Id, up: bool) -> Option<u32> {
-    let at = visible.iter().position(|id| *id == card)?;
-    let neighbour = *visible.get(if up { at.checked_sub(1)? } else { at + 1 })?;
-    let deck_of = |id| snapshot.cards.iter().find(|c| c.id == id).map(|c| c.deck);
-    if deck_of(neighbour)? != deck_of(card)? {
-        return None;
-    }
+    let find = |id: Id| snapshot.cards.iter().find(|c| c.id == id);
+    let deck = find(card)?.deck;
+    let mut order: Vec<(i64, Id)> = visible
+        .iter()
+        .filter_map(|id| find(*id))
+        .filter(|c| c.deck == deck)
+        .map(|c| (c.position, c.id))
+        .collect();
+    order.sort_unstable();
+    let at = order.iter().position(|(_, id)| *id == card)?;
+    let (_, neighbour) = *order.get(if up { at.checked_sub(1)? } else { at + 1 })?;
     deck_rank(snapshot, neighbour)
 }
 
