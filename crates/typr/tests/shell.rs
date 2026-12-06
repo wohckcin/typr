@@ -2027,6 +2027,19 @@ fn archived_cards_and_decks_restore() -> Result<(), String> {
         .unwrap()
         .id;
     let card = snapshot.cards[0].id;
+    // A scheduled card, so a restore that reset its due date would show.
+    db.apply(
+        &Command::Grade {
+            card,
+            key: "fwd".to_owned(),
+            grade: typr_core::model::Grade::Remembered,
+            duration_ms: None,
+        },
+        86_400_000,
+    )
+    .unwrap();
+    let scheduled = db.snapshot().unwrap().cards[0].due_at;
+    assert!(scheduled.is_some());
     db.apply(
         &Command::ArchiveDeck {
             id: verbs,
@@ -2043,7 +2056,6 @@ fn archived_cards_and_decks_restore() -> Result<(), String> {
         0,
     )
     .unwrap();
-    let before = db.snapshot().unwrap().cards[0].due_at;
     let mut app = open_library(&root);
     app.wait_for("Archived")?;
     app.press("Archived")?;
@@ -2056,6 +2068,7 @@ fn archived_cards_and_decks_restore() -> Result<(), String> {
     let after = db.snapshot().unwrap();
     assert!(after.decks.iter().all(|d| !d.archived));
     assert!(!after.cards[0].archived);
-    assert_eq!(after.cards[0].due_at, before);
+    // An archived card's summary hides its due date, so it is read once the card is live again.
+    assert_eq!(after.cards[0].due_at, scheduled);
     Ok(())
 }
