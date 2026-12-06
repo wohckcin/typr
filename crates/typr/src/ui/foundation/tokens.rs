@@ -417,18 +417,23 @@ pub fn title_bar_height() -> Points {
     px(32.0)
 }
 
+/// How far from the window's left edge the title bar's own controls start: past the traffic lights.
+pub fn traffic_light_inset() -> Points {
+    px(76.0)
+}
+
 /// The main window's content size when it first opens.
 pub fn window_size() -> nsh_core::prelude::Size<Points> {
     nsh_core::prelude::size(px(960.0), px(1280.0))
 }
 
-/// The fill a row takes when it is the one in force: the sidebar selection wash, which is visibly a
-/// fill with non-zero alpha. An unselected row takes the page's background, so the two always differ.
+/// The fill a row takes: the sidebar selection wash (non-zero alpha) when it is the one in force, and
+/// fully transparent otherwise, so unselected rows paint no pill until hover.
 pub fn row_fill(selected: bool) -> AdaptiveColor {
     if selected {
         sidebar_selected()
     } else {
-        background()
+        AdaptiveColor::TRANSPARENT
     }
 }
 

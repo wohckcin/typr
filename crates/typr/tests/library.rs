@@ -235,6 +235,8 @@ fn a_view_scope_uses_its_saved_spec() {
     snapshot.views = vec![view];
     assert_eq!(ids(cards_in(&snapshot, Some("view:7"), NOW)), vec![2]);
     assert!(spec_of(&snapshot, Some("view:8")).is_none());
+    // A view that is gone lists nothing, not every card.
+    assert!(cards_in(&snapshot, Some("view:8"), NOW).is_empty());
     assert_eq!(
         spec_for_new_view(&snapshot, Some("deck:2"), "q").deck,
         Some(2)

@@ -80,14 +80,16 @@ pub fn JumpTo(props: JumpToProps, cx: Scope<CommandEvent>) -> impl IntoElement {
         .placeholder(move || props.placeholder.get())
         .auto_focus(true)
         .accessibility_label("Jump to")
-        .search_style(|s| s.text_color(tokens::foreground()))
+        .search_style(|s| s.flex_1().text_color(tokens::foreground()))
         .search_prefix(
             view()
                 .text_color(tokens::muted_foreground)
                 .child(icons::icon(Lucide::Search, IconSize::Md)),
         )
         .search_bar_style(|s: StyleRefinement| {
-            s.h(tokens::jump_to_input_height())
+            s.flex_row()
+                .items_center()
+                .h(tokens::jump_to_input_height())
                 .px_3()
                 .gap_2()
                 .border_b_1()

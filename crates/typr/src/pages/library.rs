@@ -46,6 +46,8 @@ pub fn spec_for_new_view(snapshot: &Snapshot, key: Option<&str>, query: &str) ->
 /// the cards of one deck `deck:<id>`, or every live card for any other key.
 pub fn cards_in(snapshot: &Snapshot, selection: Option<&str>, now_ms: i64) -> Vec<CardSummary> {
     match spec_of(snapshot, selection) {
+        // A saved view that is gone has no scope, which must not read as "every card".
+        None if selection.is_some_and(|k| k.starts_with("view:")) => Vec::new(),
         Some(spec) => spec.cards(snapshot).into_iter().cloned().collect(),
         None => typr_core::library::cards_in(snapshot, selection_of_key(selection), now_ms),
     }
