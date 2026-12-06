@@ -300,6 +300,10 @@ pub fn shell_over(
             || filter.with(|f| f.mode == CardMode::Archived)
     });
     let tiles_empty = computed(move || tiles.with(Vec::is_empty));
+    let filtered = computed(move || {
+        snapshot_signal
+            .with(|s| key_memo.with(|k| filter.with(|f| !f.is_default_for(s, k.as_deref()))))
+    });
     let on_header = header_actions(
         bridge.clone(),
         state,
@@ -382,6 +386,8 @@ pub fn shell_over(
                             closed,
                             restore_deck.clone(),
                             restore_card.clone(),
+                            filtered,
+                            reset_filter,
                         ))
                         .into_element();
                 }
@@ -416,6 +422,10 @@ pub fn shell_over(
                             (window().width.0 - sidebar - 32.0).max(0.0)
                         },
                         move || new_card.new_card(state),
+                        move || {
+                            key_memo
+                                .with(|k| filter.with(|f| offers_new_card(k.as_deref(), &f.query)))
+                        },
                         move |id: Id| open.open(id),
                         move |id: Id| delete.trash_card(id),
                         move |card: Id, pinned: bool| {
@@ -894,6 +904,8 @@ fn archived_view(
     closed: Memo<bool>,
     restore_deck: impl Fn(Id) + Clone + 'static,
     restore_card: impl Fn(Id) + Clone + 'static,
+    filtered: Memo<bool>,
+    reset: impl Fn() + Clone + 'static,
 ) -> impl IntoElement {
     let deck_rows = dynamic(move || {
         let mut list = view().gap_2();
@@ -938,6 +950,14 @@ fn archived_view(
     )
     .keys(move || cards.with(|t| t.iter().map(|t| t.id).collect::<Vec<_>>()))
     .estimated_item_size(tokens::list_row_min_height())
+    // The decks still show, so a filter that hides every card says so under them.
+    .empty(dynamic(move || {
+        filtered.get().then(|| {
+            status::empty()
+                .message("No cards match this filter")
+                .child(action(Variant::Default, "Reset filter", reset.clone()))
+        })
+    }))
     .flex_1();
     view().flex_1().gap_3().child(deck_rows).child(card_rows)
 }

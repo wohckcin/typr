@@ -2922,3 +2922,174 @@ fn a_shift_press_on_a_table_row_picks_it() -> Result<(), String> {
     assert!(app.screen().shows("1 selected"));
     Ok(())
 }
+
+// --- Fix wave: phase 3 review ---
+
+/// The dashed New card tile shows where a new card would: in a deck, but not under a search or in a
+/// tag scope, where the card it makes would not be drawn.
+#[test]
+fn the_new_card_tile_shows_only_where_a_new_card_would() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = picking_on_disk("new-slot");
+    let mut app = open_spanish(&root)?;
+    app.wait_for("gato")?;
+    // The header's button and the dashed tile.
+    app.wait_for("role:button[New card] >> nth=1")?;
+    app.type_text("text:/^Search cards/", "gato")?;
+    app.wait_for_gone("hola", FIVE)?;
+    assert_eq!(app.screen().count("role:button[New card]")?, 0);
+    app.press("role:treeitem[Verb]")?;
+    app.wait_for("Tag: Verb")?;
+    app.wait_for("gato")?;
+    assert_eq!(app.screen().count("role:button[New card]")?, 0);
+    Ok(())
+}
+
+/// Forty cards in Spanish, made in order, so Deck order reads card 01 to card 40.
+fn forty_on_disk(name: &str) -> std::path::PathBuf {
+    let root = library_on_disk(name);
+    let db = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();
+    let deck = db.snapshot().unwrap().decks[0].id;
+    let gato = db.snapshot().unwrap().cards[0].id;
+    db.apply(&typr_core::store::Command::TrashCard { id: gato }, 0)
+        .unwrap();
+    for at in 1..=40 {
+        db.apply(
+            &typr_core::store::Command::CreateCard {
+                deck,
+                markdown: format!("card {at:02}\n---\nback"),
+            },
+            0,
+        )
+        .unwrap();
+    }
+    root
+}
+
+#[test]
+fn the_list_scrolls_to_the_chosen_card() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = forty_on_disk("list-follow");
+    let mut app = open_spanish(&root)?;
+    app.wait_for("card 01")?;
+    app.press("role:button[List]")?;
+    app.wait_for("role:checkbox[Select card 01]")?;
+    // Past the fold of the window's 1280pt: no row there has been drawn yet.
+    let last = "text:card 38";
+    assert!(
+        app.screen().layout(last)?.is_none_or(|at| at.clipped),
+        "card 38 shows before any key"
+    );
+    for _ in 0..38 {
+        app.press_key("down")?;
+    }
+    for _ in 0..100 {
+        if app.screen().layout(last)?.is_some_and(|at| !at.clipped) {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    Err(format!(
+        "the chosen row is not wholly in view: {:?}",
+        app.screen().layout(last)?
+    ))
+}
+
+#[test]
+fn escape_lets_go_of_the_picked_cards_before_the_deck() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = picking_on_disk("pick-escape");
+    let mut app = pick_both(&root)?;
+    app.press_key("escape")?;
+    app.wait_for_gone("2 selected", FIVE)?;
+    // Still in Spanish: the first Escape only let go of the cards.
+    assert!(app.screen().matches("role:button[Rename Spanish]")?);
+    app.press_key("escape")?;
+    app.wait_for_gone("role:button[Rename Spanish]", FIVE)?;
+    Ok(())
+}
+
+#[test]
+fn cram_is_off_in_the_study_filters() -> Result<(), String> {
+    use typr_core::model::{SettingKey, SettingValue};
+    use typr_core::store::Command;
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    // Nothing to review anywhere, so every scope's primary action is a cram.
+    let root = library_on_disk("cram-inbox");
+    typr_core::store::Db::open(&root.join("typr.sqlite3"))
+        .unwrap()
+        .apply(
+            &Command::SetSetting {
+                key: SettingKey::NewPerDay,
+                value: SettingValue::Number(0),
+            },
+            0,
+        )
+        .unwrap();
+    let mut app = open_library(&root);
+    app.wait_for("role:button[Cram]")?;
+    assert!(app.screen().enabled("role:button[Cram]")?);
+    app.press("Due today")?;
+    app.wait_for("Nothing is due. You're done for today")?;
+    assert!(!app.screen().enabled("role:button[Cram]")?);
+    Ok(())
+}
+
+#[test]
+fn the_toolbar_keeps_one_row_in_the_window() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = picking_on_disk("toolbar-row");
+    let mut app = open_spanish(&root)?;
+    app.wait_for("role:button[Deck menu]")?;
+    let top = |app: &Headless, selector: &str| -> Result<i64, String> {
+        let at = app
+            .screen()
+            .layout(selector)?
+            .ok_or_else(|| format!("{selector} is not on screen"))?;
+        Ok((at.bounds.origin.y.0 + at.bounds.size.height.0 / 2.0) as i64)
+    };
+    let row = top(&app, "role:button[List]")?;
+    assert_eq!(top(&app, "role:button[Filter & Sort]")?, row);
+    assert_eq!(top(&app, "role:button[Deck menu]")?, row);
+    Ok(())
+}
+
+#[test]
+fn an_archived_scope_says_when_the_filter_hides_every_card() -> Result<(), String> {
+    use typr_core::store::Command;
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = nested_on_disk("archived-filtered");
+    let db = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();
+    let snapshot = db.snapshot().unwrap();
+    let verbs = snapshot
+        .decks
+        .iter()
+        .find(|d| d.name == "Verbs")
+        .unwrap()
+        .id;
+    db.apply(
+        &Command::ArchiveDeck {
+            id: verbs,
+            archived: true,
+        },
+        0,
+    )
+    .unwrap();
+    db.apply(
+        &Command::ArchiveCard {
+            id: snapshot.cards[0].id,
+            archived: true,
+        },
+        0,
+    )
+    .unwrap();
+    let mut app = open_library(&root);
+    app.wait_for("Archived")?;
+    app.press("Archived")?;
+    app.wait_for("role:button[Restore] >> nth=1")?;
+    app.type_text("text:/^Search cards/", "zzz")?;
+    app.wait_for("No cards match this filter")?;
+    // The archived deck still shows, with its Restore.
+    assert_eq!(app.screen().count("role:button[Restore]")?, 1);
+    Ok(())
+}

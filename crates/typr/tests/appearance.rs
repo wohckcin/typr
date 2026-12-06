@@ -155,6 +155,7 @@ fn GridScreen() -> impl IntoElement {
         signal(Default::default()),
         || 300.0,
         || {},
+        || true,
         |_| {},
         |_| {},
         |_, _| {},

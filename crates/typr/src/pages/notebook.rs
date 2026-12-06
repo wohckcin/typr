@@ -72,9 +72,14 @@ fn note(
         body = body.child(text_view().source(side.to_owned()));
     }
     let (up, down) = (step.clone(), step);
+    // Over the note's top-right corner rather than a row of their own, so a hidden row leaves no
+    // blank band above the text.
     let actions = view()
+        .absolute()
+        .top_0()
+        .right_0()
+        .p_1()
         .flex_row()
-        .justify_end()
         .gap_1()
         .opacity(shown)
         .focus_within(|s| s.opacity(1.0_f32))
@@ -121,16 +126,20 @@ fn note(
         .on_mouse_leave(move |_: &MouseEvent| hovered.set(false))
         .on_press(move || chosen.set(Some(id)))
         .child(
-            surface()
-                .border_color(move || {
-                    if is_chosen() {
-                        tokens::ring()
-                    } else {
-                        tokens::card_border()
-                    }
-                })
-                .child(actions)
-                .child(body),
+            view()
+                .relative()
+                .child(
+                    surface()
+                        .border_color(move || {
+                            if is_chosen() {
+                                tokens::ring()
+                            } else {
+                                tokens::card_border()
+                            }
+                        })
+                        .child(body),
+                )
+                .child(actions),
         )
         .child(divider)
 }

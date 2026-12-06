@@ -10,7 +10,7 @@ use nsh_core::prelude::*;
 use typr_core::content::sides;
 use typr_core::model::{CardSummary, Id, folded};
 
-use crate::pages::grid::{Schedule, Tile, schedule_text};
+use crate::pages::grid::{Schedule, Tile, chosen_index, follow_chosen, schedule_text};
 use crate::ui::{
     button::{Variant, button, icon_button, tile},
     icons::Lucide,
@@ -61,15 +61,16 @@ pub fn column(
             chosen.set(first);
         }
     });
-    let list = view().flex_1().child(
-        virtual_list(
-            move || tiles.with(Vec::len),
-            move |at| row(tiles, at, chosen),
-        )
-        .keys(move || tiles.with(|t| t.iter().map(|t| t.id).collect::<Vec<_>>()))
-        .estimated_item_size(tokens::list_row_min_height())
-        .flex_1(),
-    );
+    let rows = virtual_list(
+        move || tiles.with(Vec::len),
+        move |at| row(tiles, at, chosen),
+    )
+    .keys(move || tiles.with(|t| t.iter().map(|t| t.id).collect::<Vec<_>>()))
+    .estimated_item_size(tokens::list_row_min_height())
+    .flex_1();
+    let list = view()
+        .flex_1()
+        .child(follow_chosen(rows, move || chosen_index(tiles, chosen)));
     column_split(
         signal(tokens::column_list_width()),
         list,
@@ -97,13 +98,8 @@ fn row(tiles: Memo<Vec<Tile>>, at: Position, chosen: Signal<Option<Id>>) -> impl
         .px_2()
         .border_b_1()
         .border_color(tokens::border)
-        .bg(move || {
-            if is_chosen() {
-                tokens::selection()
-            } else {
-                tokens::background()
-            }
-        })
+        .bg(move || tokens::row_fill(is_chosen()))
+        .test_id("column-row")
         .child(
             tile()
                 .label(named)
@@ -204,7 +200,8 @@ fn reading(
     let count = move || -> SharedString {
         let n = matches.with(Vec::len);
         if n > 0 {
-            format!("{} of {n}", current.get() + 1).into()
+            // `current` may lag a shorter list for a turn: never read past its end.
+            format!("{} of {n}", current.get().min(n - 1) + 1).into()
         } else if find.with(|f| f.is_empty()) {
             SharedString::default()
         } else {
@@ -301,8 +298,8 @@ fn info(
     }
     let due = card
         .due_at
-        .and_then(|ms| time::OffsetDateTime::from_unix_timestamp(ms / 1000).ok())
-        .map(|at| format!("Due {}", at.date()));
+        .and_then(crate::pages::table::day)
+        .map(|day| format!("Due {day}"));
     let schedule = schedule_text(tile_of.with(|t| t.as_ref().map(|t| t.schedule)));
     let muted = |line: String| text(line).text_xs().text_color(tokens::muted_foreground);
     bar = bar.child(muted(schedule));

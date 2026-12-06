@@ -13,19 +13,25 @@ use crate::pages::library::Filter;
 use crate::ui::data_table::{Column, Sorted, data_table};
 use crate::ui::tokens;
 
-/// Each column: its key, title, starting width and the order its header sorts by.
+/// Each column: its key, title, starting width and the order its header sorts by. The widths add to
+/// 652pt, which fits the 960pt window beside the sidebar; Card takes whatever is left over.
 const COLUMNS: [(&str, &str, f32, Option<Sort>); 6] = [
-    ("card", "Card", 280.0, Some(Sort::FirstSide)),
-    ("sides", "Sides", 64.0, None),
-    ("tags", "Tags", 160.0, None),
-    ("due", "Status / Due", 160.0, Some(Sort::DueDate)),
-    ("reviews", "Reviews", 88.0, Some(Sort::Reviews)),
-    ("updated", "Updated", 120.0, Some(Sort::LastEdited)),
+    ("card", "Card", 160.0, Some(Sort::FirstSide)),
+    ("sides", "Sides", 56.0, None),
+    ("tags", "Tags", 88.0, None),
+    ("due", "Status / Due", 140.0, Some(Sort::DueDate)),
+    ("reviews", "Reviews", 96.0, Some(Sort::Reviews)),
+    ("updated", "Updated", 112.0, Some(Sort::LastEdited)),
 ];
 
-/// The day a time in milliseconds falls on, as `2026-12-06`.
-fn day(ms: i64) -> Option<String> {
-    time::OffsetDateTime::from_unix_timestamp(ms / 1000)
+/// The local day a time in milliseconds falls on, as `2026-12-06`.
+pub(crate) fn day(ms: i64) -> Option<String> {
+    day_at(ms, crate::day_offset::local_offset_ms())
+}
+
+/// The day `ms` falls on `offset_ms` east of UTC.
+fn day_at(ms: i64, offset_ms: i64) -> Option<String> {
+    time::OffsetDateTime::from_unix_timestamp((ms + offset_ms).div_euclid(1000))
         .ok()
         .map(|at| at.date().to_string())
 }
@@ -62,6 +68,11 @@ pub fn table(
         .iter()
         .map(|&(key, title, width, sort)| {
             let column = Column::new(key, title, tokens::points(width));
+            let column = if key == "card" {
+                column.grow(1.0)
+            } else {
+                column
+            };
             if sort.is_some() {
                 column.sortable()
             } else {
@@ -121,4 +132,18 @@ pub fn table(
                 });
             }),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_day_is_read_in_the_local_zone() {
+        // 23:30 UTC on 1 January 1970.
+        let late = 84_600_000;
+        assert_eq!(day_at(late, 0).as_deref(), Some("1970-01-01"));
+        assert_eq!(day_at(late, 3_600_000).as_deref(), Some("1970-01-02"));
+        assert_eq!(day_at(0, -3_600_000).as_deref(), Some("1969-12-31"));
+    }
 }

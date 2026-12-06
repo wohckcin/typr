@@ -4,6 +4,7 @@
 //! The tiles are data; a cell is made once and given other tiles as it is recycled, so it reads its
 //! row through a computed keyed by the index.
 
+use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
@@ -173,6 +174,42 @@ pub(crate) fn pick_box(
         )
 }
 
+/// `list`, keeping the row `index` reads (the chosen card's) in view: scrolled to the nearer edge
+/// when the selection moves to a row not wholly shown.
+pub(crate) fn follow_chosen(
+    list: VirtualList,
+    index: impl Fn() -> Option<usize> + 'static,
+) -> VirtualList {
+    let handle = element_ref();
+    let shown = Rc::new(Cell::new(None::<(usize, usize)>));
+    let seen = shown.clone();
+    effect(move || {
+        let (Some(at), Some((first, last))) = (index(), shown.get()) else {
+            return;
+        };
+        let edge = if at < first {
+            0.0
+        } else if at > last {
+            1.0
+        } else {
+            return;
+        };
+        handle.scroll_to_index(at as u32, Percentage(edge), Points::ZERO, false);
+    });
+    list.viewability(Viewability {
+        item_visible_threshold: Some(Percentage(1.0)),
+        ..Viewability::default()
+    })
+    .on_viewable_items_change(move |items: &ViewableItems| seen.set(items.viewable))
+    .element_ref(&handle)
+}
+
+/// The index of the chosen card among `tiles`.
+pub(crate) fn chosen_index(tiles: Memo<Vec<Tile>>, chosen: Signal<Option<Id>>) -> Option<usize> {
+    let id = chosen.get()?;
+    tiles.with(|t| t.iter().position(|t| t.id == id))
+}
+
 /// What a tile does, shared by every cell.
 #[derive(Clone)]
 struct Handlers {
@@ -184,7 +221,7 @@ struct Handlers {
     reverse: Rc<dyn Fn(Id, Option<bool>)>,
 }
 
-/// The grid over `tiles`, then a New card slot. `content_width` is the width the grid has to work
+/// The grid over `tiles`, then a New card slot while `offers_new` holds. `content_width` is the width the grid has to work
 /// with: the window less the sidebar, as it is now, and the page's padding. The column count and each
 /// tile's width come from it, so a narrow window shows one full tile rather than two squeezed ones.
 #[allow(clippy::too_many_arguments)]
@@ -194,6 +231,7 @@ pub fn grid(
     picked: Signal<BTreeSet<Id>>,
     content_width: impl Fn() -> f32 + Clone + 'static,
     on_new: impl Fn() + 'static,
+    offers_new: impl Fn() -> bool + Clone + 'static,
     on_open: impl Fn(i64) + 'static,
     on_delete: impl Fn(i64) + 'static,
     on_pin: impl Fn(Id, bool) + 'static,
@@ -208,18 +246,23 @@ pub fn grid(
         pin: Rc::new(on_pin),
         reverse: Rc::new(on_reverse),
     };
-    view().flex_1().child(
-        virtual_list(
-            move || tiles.with(Vec::len) + 1,
-            move |at| slot(tiles, at, chosen, picked, handlers.clone()),
-        )
-        .columns(move || tokens::grid_columns(columns()))
-        .row_gap(tokens::grid_gap())
-        .column_gap(tokens::grid_gap())
-        .keys(move || tiles.with(|t| t.iter().map(|t| t.id).chain([NEW_SLOT]).collect::<Vec<_>>()))
-        .estimated_item_size(tokens::tile_estimate())
-        .flex_1(),
+    let keyed = offers_new.clone();
+    let list = virtual_list(
+        move || tiles.with(Vec::len) + usize::from(offers_new()),
+        move |at| slot(tiles, at, chosen, picked, handlers.clone()),
     )
+    .columns(move || tokens::grid_columns(columns()))
+    .row_gap(tokens::grid_gap())
+    .column_gap(tokens::grid_gap())
+    .keys(move || {
+        let slot = keyed().then_some(NEW_SLOT);
+        tiles.with(|t| t.iter().map(|t| t.id).chain(slot).collect::<Vec<_>>())
+    })
+    .estimated_item_size(tokens::tile_estimate())
+    .flex_1();
+    view()
+        .flex_1()
+        .child(follow_chosen(list, move || chosen_index(tiles, chosen)))
 }
 
 /// A cell of the list: a card's tile, or the New card slot after the last. A recycled cell may
@@ -419,6 +462,7 @@ fn tile_cell(
                 ),
         );
     view()
+        .relative()
         .on_mouse_enter(move |_: &MouseEvent| hovered.set(true))
         .on_mouse_leave(move |_: &MouseEvent| hovered.set(false))
         .rounded(tokens::radius_card)
@@ -466,7 +510,6 @@ fn tile_cell(
                             .flex_row()
                             .items_center()
                             .gap_2()
-                            .child(pick_box(shown, picked, id, spoken("Select", preview)))
                             .child(
                                 text(schedule)
                                     .text_xs()
@@ -481,4 +524,11 @@ fn tile_cell(
                     .child(quick),
             ),
         )
+        // In the tile's corner rather than the schedule row, so while hidden it leaves no gap there.
+        .child(view().absolute().top_0().right_0().p_2().child(pick_box(
+            shown,
+            picked,
+            id,
+            spoken("Select", preview),
+        )))
 }

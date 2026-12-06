@@ -28,6 +28,9 @@ pub struct Column {
     /// Its header sorts.
     #[prop(default)]
     pub sortable: bool,
+    /// Its share of the width the columns leave free, added to its width; `None` keeps its width.
+    #[prop(default)]
+    pub grow: Option<f32>,
 }
 
 impl Column {
@@ -42,12 +45,19 @@ impl Column {
             title: title.into(),
             width,
             sortable: false,
+            grow: None,
         }
     }
 
     /// The column, sortable.
     pub fn sortable(mut self) -> Self {
         self.sortable = true;
+        self
+    }
+
+    /// The column, taking `share` of the width the columns leave free.
+    pub fn grow(mut self, share: f32) -> Self {
+        self.grow = Some(share);
         self
     }
 }
@@ -127,11 +137,8 @@ fn styles() -> DataTableStyles {
             .border_color(tokens::border()),
     );
     styles.row_hover = part(StyleRefinement::default().bg(tokens::hover()));
-    styles.row_selected = part(
-        StyleRefinement::default()
-            .bg(tokens::selection())
-            .text_color(tokens::selection_foreground()),
-    );
+    // The neutral wash a selected list or tree row wears; the text keeps its colours.
+    styles.row_selected = part(StyleRefinement::default().bg(tokens::row_fill(true)));
     styles.cell = part(
         StyleRefinement::default()
             .px_3()
@@ -177,6 +184,7 @@ pub fn DataTable(props: DataTableProps, cx: Scope<DataTableEvent>) -> impl IntoE
                             .map_or(c.width, |(_, w)| *w),
                     );
                     column.sortable = c.sortable;
+                    column.grow = c.grow;
                     column
                 })
                 .collect::<Vec<_>>()
@@ -219,6 +227,16 @@ pub fn DataTable(props: DataTableProps, cx: Scope<DataTableEvent>) -> impl IntoE
         })
     };
     let key_at = move |column: u32| props.columns.with(|c| c.get(column as usize).cloned());
+    // The app moves the selection from its own keys: its ref's `select` scrolls the row into view,
+    // as the table's own keys do.
+    effect(move || {
+        let Some(chosen) = selection() else {
+            return;
+        };
+        if let Some(api) = table.api::<nsh_base::DataTableApi>() {
+            api.select(Some(chosen));
+        }
+    });
     base_table()
         .component_ref(&table)
         .flex_1()

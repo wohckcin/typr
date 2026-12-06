@@ -9,7 +9,9 @@ use nsh_core::prelude::*;
 use typr_core::content::embed;
 use typr_core::model::Id;
 
-use crate::pages::grid::{Schedule, Tile, pick_box, schedule_text, spoken, toggle_picked};
+use crate::pages::grid::{
+    Schedule, Tile, chosen_index, follow_chosen, pick_box, schedule_text, spoken, toggle_picked,
+};
 use crate::ui::{
     button::{Variant, icon_button},
     icons::Lucide,
@@ -31,15 +33,16 @@ pub fn list(
 ) -> impl IntoElement {
     let open: Rc<dyn Fn(i64)> = Rc::new(on_open);
     let delete: Rc<dyn Fn(i64)> = Rc::new(on_delete);
-    view().flex_1().child(
-        virtual_list(
-            move || tiles.with(Vec::len),
-            move |at| row(tiles, at, chosen, picked, open.clone(), delete.clone()),
-        )
-        .keys(move || tiles.with(|t| t.iter().map(|t| t.id).collect::<Vec<_>>()))
-        .estimated_item_size(tokens::list_row_min_height())
-        .flex_1(),
+    let list = virtual_list(
+        move || tiles.with(Vec::len),
+        move |at| row(tiles, at, chosen, picked, open.clone(), delete.clone()),
     )
+    .keys(move || tiles.with(|t| t.iter().map(|t| t.id).collect::<Vec<_>>()))
+    .estimated_item_size(tokens::list_row_min_height())
+    .flex_1();
+    view()
+        .flex_1()
+        .child(follow_chosen(list, move || chosen_index(tiles, chosen)))
 }
 
 /// A row. It keeps no state: every binding reads the tile at its current index.
@@ -121,13 +124,8 @@ fn row(
         .px_2()
         .border_b_1()
         .border_color(tokens::border)
-        .bg(move || {
-            if is_chosen() {
-                tokens::selection()
-            } else {
-                tokens::background()
-            }
-        })
+        .bg(move || tokens::row_fill(is_chosen()))
+        .test_id("list-row")
         .on_mouse_enter(move |_: &MouseEvent| hovered.set(true))
         .on_mouse_leave(move |_: &MouseEvent| hovered.set(false))
         .child(pick_box(shown, picked, id, spoken("Select", preview)))
