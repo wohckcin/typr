@@ -1,185 +1,486 @@
-//! The NSH sidebar: groups in order, the rows the user can press, counts, folds and the library
-//! state, driven through the screen.
+//! The NSH sidebar: sections in order, the rows the user can press, counts, folds, row menus,
+//! naming and the library state, driven through the screen.
+
+use std::time::Duration;
 
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
-use typr::components::sidebar::{Group, Item, Sidebar, sidebar};
+use typr::components::sidebar::{Action, Group, Item, Sidebar, sidebar};
 
 fn item(key: &'static str, label: &'static str, group: Group) -> Item {
     Item::new(key, label, group)
 }
 
 fn fixture() -> Vec<Item> {
-    let mut spanish = item("spanish", "Spanish", Group::Decks);
+    let mut spanish = item("deck:1", "Spanish", Group::Decks);
     spanish.due = 1;
     spanish.has_children = true;
-    let mut verbs = item("verbs", "Verbs", Group::Decks);
-    verbs.parent = Some("spanish".into());
-    let biology = item("biology", "Biology", Group::Decks);
+    let mut verbs = item("deck:2", "Verbs", Group::Decks);
+    verbs.parent = Some("deck:1".into());
+    let biology = item("deck:3", "Biology", Group::Decks);
     vec![
-        item("inbox", "Inbox", Group::Navigation),
+        item("home", "Home", Group::Navigation),
+        item("inbox:due", "Due today", Group::Navigation),
+        item("all", "All cards", Group::Navigation),
         spanish,
         verbs,
         biology,
+        item("tag:lang", "lang", Group::Tags),
+        item("archived", "Archived", Group::Utilities),
         item("settings", "Settings", Group::Utilities),
+        item("trash", "Trash", Group::Utilities),
     ]
 }
 
-#[component]
-fn Probe() -> impl IntoElement {
-    typr::ui::tokens::install();
-    let state = Sidebar::new(fixture(), false);
-    view()
-        .flex_row()
-        .child(sidebar(state, move |key: &SharedString| state.select(key)))
-        .child(text(move || format!("selected={}", state.selected_text())))
-        .child(button_refresh(state))
+fn with_a_view() -> Vec<Item> {
+    let mut items = fixture();
+    items.insert(7, item("view:7", "Weekly", Group::Views));
+    items
 }
 
-fn button_refresh(state: Sidebar) -> impl IntoElement {
-    typr::ui::button::button()
-        .variant(typr::ui::button::Variant::Ghost)
-        .label("Refresh")
-        .on_press(move || state.refresh(fixture()))
+/// The column over `fixture()`, the last action it reported and the row in force as text.
+fn probe(open: bool) -> impl IntoElement {
+    typr::ui::tokens::install();
+    let state = Sidebar::new(fixture(), open);
+    let last = signal(String::from("none"));
+    view()
+        .flex_row()
+        .child(view().w(typr::ui::tokens::sidebar_width()).child(sidebar(
+            state,
+            move |action: &Action| {
+                last.set(format!("{action:?}"));
+                if let Action::Select(key) = action {
+                    state.select(key);
+                }
+            },
+        )))
+        .child(text(move || format!("selected={}", state.selected_text())))
+        .child(text(move || format!("last={}", last.get())))
+        .child(
+            typr::ui::button::button()
+                .variant(typr::ui::button::Variant::Ghost)
+                .label("Refresh")
+                .on_press(move || state.refresh(fixture())),
+        )
+}
+
+#[component]
+fn Closed() -> impl IntoElement {
+    probe(false)
+}
+
+#[component]
+fn OpenColumn() -> impl IntoElement {
+    probe(true)
 }
 
 fn start() -> Headless {
-    Headless::start(EngineConfig::new(Root::of::<Probe>())).unwrap()
+    Headless::start(EngineConfig::new(Root::of::<Closed>())).unwrap()
+}
+
+fn open() -> Headless {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<OpenColumn>())).unwrap();
+    app.set_viewport(typr::ui::tokens::window_size()).unwrap();
+    app
+}
+
+fn texts(app: &Headless) -> Vec<String> {
+    app.screen().texts().iter().map(|t| t.to_string()).collect()
+}
+
+fn last(app: &Headless) -> String {
+    texts(app)
+        .into_iter()
+        .find(|t| t.starts_with("last="))
+        .unwrap_or_default()
+}
+
+const GONE: Duration = Duration::from_secs(2);
+
+#[test]
+fn the_column_reads_top_to_bottom() -> Result<(), String> {
+    let mut app = open();
+    app.wait_for("Trash")?;
+    let texts = texts(&app);
+    let order = [
+        "Jump to…",
+        "Home",
+        "Due today",
+        "All cards",
+        "Decks",
+        "Tags",
+        "Views",
+        "Local Library",
+        "Archived",
+        "Settings",
+        "Trash",
+    ];
+    let at: Vec<usize> = order
+        .iter()
+        .map(|label| texts.iter().position(|t| t == label).unwrap_or(usize::MAX))
+        .collect();
+    assert!(at.iter().all(|i| *i != usize::MAX), "{texts:?}");
+    assert!(at.windows(2).all(|pair| pair[0] < pair[1]), "{texts:?}");
+    Ok(())
 }
 
 #[test]
-fn groups_draw_in_order_and_an_empty_group_is_absent() -> Result<(), String> {
-    let mut app = start();
-    app.wait_for("Decks")?;
-    let texts: Vec<String> = app.screen().texts().iter().map(|t| t.to_string()).collect();
-    let at = |label: &str| texts.iter().position(|t| t == label).unwrap_or(usize::MAX);
-    assert!(at("Inbox") < at("Decks"), "{texts:?}");
-    assert!(at("Decks") < at("Settings"), "{texts:?}");
-    assert!(!app.screen().shows("Tags"), "{texts:?}");
+fn a_column_without_tags_draws_no_tags_heading() -> Result<(), String> {
+    #[component]
+    fn NoTags() -> impl IntoElement {
+        typr::ui::tokens::install();
+        let items = fixture()
+            .into_iter()
+            .filter(|i| i.group != Group::Tags)
+            .collect();
+        sidebar(Sidebar::new(items, true), |_: &Action| {})
+    }
+    let mut app = Headless::start(EngineConfig::new(Root::of::<NoTags>())).unwrap();
+    app.wait_for("Views")?;
+    assert!(app.screen().shows("Decks") && !app.screen().shows("Tags"));
+    Ok(())
+}
+
+#[test]
+fn empty_views_show_their_heading_zero_and_new_view() -> Result<(), String> {
+    let mut app = open();
+    app.wait_for("New view")?;
+    assert!(app.screen().shows("Views") && app.screen().shows("0"));
+    Ok(())
+}
+
+#[test]
+fn the_trigger_shows_the_palette_chord_and_opens_jump_to() -> Result<(), String> {
+    let mut app = open();
+    app.wait_for("⌘K")?;
+    app.press("Jump to…")?;
+    app.wait_for("text:last=OpenJumpTo")?;
     Ok(())
 }
 
 #[test]
 fn pressing_a_row_selects_it() -> Result<(), String> {
-    let mut app = start();
+    let mut app = open();
     app.wait_for("Biology")?;
     app.press("Biology")?;
-    app.wait_for("text:/selected=biology/")?;
+    app.wait_for("text:selected=deck:3")?;
+    app.wait_for("text:last=Select(\"deck:3\")")?;
     Ok(())
 }
 
 #[test]
-fn a_deck_with_work_shows_its_count_and_a_quiet_one_does_not() -> Result<(), String> {
-    let mut app = start();
-    // A deck's count rides in its label: the base tree gives a row no trailing slot.
-    app.wait_for("Spanish 1")?;
-    assert!(!app.screen().texts().contains(&"0"));
+fn pressing_home_selects_it() -> Result<(), String> {
+    let mut app = open();
+    app.wait_for("text:selected=home")?;
+    app.press("Biology")?;
+    app.wait_for("text:selected=deck:3")?;
+    app.press("role:treeitem[Home]")?;
+    app.wait_for("text:selected=home")?;
+    // Nothing folds or hides: Home is a row among the navigation rows.
+    assert!(app.screen().shows("Due today") && app.screen().shows("All cards"));
+    Ok(())
+}
+
+#[test]
+fn a_deck_count_is_a_badge_not_part_of_its_name() -> Result<(), String> {
+    let mut app = open();
+    app.wait_for("role:treeitem[Spanish]")?;
+    app.wait_for("1")?;
     Ok(())
 }
 
 #[test]
 fn folding_a_deck_hides_its_children_and_keeps_its_count() -> Result<(), String> {
-    let mut app = start();
+    let mut app = open();
     app.wait_for("Verbs")?;
-    app.press("Spanish 1")?;
+    app.press("role:treeitem[Spanish]")?;
     app.press_key("left")?;
-    app.wait_for_gone("Verbs", std::time::Duration::from_secs(2))?;
-    assert!(app.screen().shows("Spanish 1"));
+    app.wait_for_gone("Verbs", GONE)?;
+    assert!(app.screen().shows("Spanish") && app.screen().shows("1"));
     Ok(())
 }
 
 #[test]
 fn a_fold_survives_a_refresh() -> Result<(), String> {
-    let mut app = start();
+    let mut app = open();
     app.wait_for("Verbs")?;
-    app.press("Spanish 1")?;
+    app.press("role:treeitem[Spanish]")?;
     app.press_key("left")?;
-    app.wait_for_gone("Verbs", std::time::Duration::from_secs(2))?;
+    app.wait_for_gone("Verbs", GONE)?;
     app.press("Refresh")?;
-    app.wait_for("Spanish 1")?;
+    app.wait_for("Spanish")?;
     assert!(!app.screen().shows("Verbs"));
     Ok(())
 }
 
 #[test]
-fn a_closed_library_is_stated() -> Result<(), String> {
-    let mut app = start();
-    app.wait_for("Library closed")?;
-    Ok(())
-}
-
-#[test]
 fn a_deck_folds_on_its_own_press_and_selects_itself() -> Result<(), String> {
-    let mut app = start();
+    let mut app = open();
     app.wait_for("Verbs")?;
-    // A folder folds on its own press — the base element's model — and the row it folded is the
-    // row it selected.
-    app.press("Spanish 1")?;
-    app.wait_for_gone("Verbs", std::time::Duration::from_secs(2))?;
-    app.wait_for("selected=spanish")?;
-    // The same press opens it again.
-    app.press("Spanish 1")?;
+    app.press("role:treeitem[Spanish]")?;
+    app.wait_for_gone("Verbs", GONE)?;
+    app.wait_for("text:selected=deck:1")?;
+    app.press("role:treeitem[Spanish]")?;
     app.wait_for("Verbs")?;
-    // A leaf row selects and folds nothing.
-    app.press("Biology")?;
-    app.wait_for("selected=biology")?;
+    app.press("role:treeitem[Biology]")?;
+    app.wait_for("text:selected=deck:3")?;
     Ok(())
 }
 
 #[test]
 fn the_deck_rows_are_a_tree() -> Result<(), String> {
-    let mut app = start();
-    // The rows are one tree, not a list of buttons: the base element reports each row's level and
-    // whether it is expanded, and the nested deck sits under its parent.
-    app.wait_for("role:treeitem[Spanish 1]")?;
+    let mut app = open();
+    app.wait_for("role:treeitem[Spanish]")?;
     app.wait_for("role:treeitem[Biology]")?;
-    let texts: Vec<String> = app.screen().texts().iter().map(|t| t.to_string()).collect();
+    let texts = texts(&app);
     let at = |label: &str| texts.iter().position(|t| t == label).unwrap_or(usize::MAX);
-    assert!(at("Spanish 1") < at("Verbs"), "{texts:?}");
+    assert!(at("Spanish") < at("Verbs"), "{texts:?}");
     assert!(at("Verbs") < at("Biology"), "{texts:?}");
     Ok(())
 }
 
 #[test]
-fn the_state_row_is_below_every_group() -> Result<(), String> {
+fn folding_the_decks_section_hides_its_rows_and_survives_a_refresh() -> Result<(), String> {
+    let mut app = open();
+    app.wait_for("Biology")?;
+    app.press("role:button[Decks]")?;
+    app.wait_for_gone("Biology", GONE)?;
+    assert!(app.screen().shows("Decks") && app.screen().shows("Tags"));
+    app.press("Refresh")?;
+    app.wait_for("Archived")?;
+    assert!(!app.screen().shows("Biology"));
+    app.press("role:button[Decks]")?;
+    app.wait_for("Biology")?;
+    Ok(())
+}
+
+#[test]
+fn a_closed_library_is_stated_below_the_trash_row() -> Result<(), String> {
     let mut app = start();
     app.wait_for("Library closed")?;
-    let texts: Vec<String> = app.screen().texts().iter().map(|t| t.to_string()).collect();
+    let texts = texts(&app);
     let at = |label: &str| texts.iter().position(|t| t == label).unwrap_or(usize::MAX);
-    assert!(at("Settings") < at("Library closed"), "{texts:?}");
+    assert!(at("Trash") < at("Library closed"), "{texts:?}");
     assert!(at("Biology") < at("Library closed"), "{texts:?}");
     Ok(())
 }
 
-#[component]
-fn OpenProbe() -> impl IntoElement {
-    typr::ui::tokens::install();
-    let state = Sidebar::new(fixture(), true);
-    sidebar(state, move |key: &SharedString| state.select(key))
-}
-
-fn dot_colour(app: &Headless) -> Option<u32> {
-    app.screen()
-        .view_style("id:library-dot")
-        .expect("one dot")
-        .expect("the dot is drawn")
-        .background_color
+#[test]
+fn only_a_closed_library_draws_the_state_row() -> Result<(), String> {
+    let mut open = open();
+    open.wait_for("Settings")?;
+    assert!(!open.screen().shows("Library closed"));
+    assert_eq!(open.screen().count("id:library-dot")?, 0);
+    let mut closed = start();
+    closed.wait_for("Library closed")?;
+    let dot = closed
+        .screen()
+        .view_style("id:library-dot")?
+        .expect("the dot is drawn");
+    assert!(dot.background_color.is_some(), "the closed dot has no fill");
+    Ok(())
 }
 
 #[test]
-fn only_a_closed_library_draws_the_footer() -> Result<(), String> {
-    let mut open = Headless::start(EngineConfig::new(Root::of::<OpenProbe>())).unwrap();
-    open.wait_for("Settings")?;
-    assert!(!open.screen().shows("Library open"));
+fn the_account_row_and_utilities_report_selections() -> Result<(), String> {
+    let mut app = open();
+    app.wait_for("Local Library")?;
+    app.press("Local Library")?;
+    app.wait_for("text:last=Select(\"settings\")")?;
+    app.press("Trash")?;
+    app.wait_for("text:last=Select(\"trash\")")?;
+    Ok(())
+}
+
+#[test]
+fn hide_sidebar_reports_collapse() -> Result<(), String> {
+    let mut app = open();
+    app.press("Hide sidebar")?;
+    app.wait_for("text:last=Collapse")?;
+    Ok(())
+}
+
+/// Empties the field a rename starts with, which holds the old name, by backspacing over it.
+fn clear(app: &mut Headless, selector: &str, old: &str) -> Result<(), String> {
+    app.type_text(selector, "")?;
+    for _ in old.chars() {
+        app.press_key("backspace")?;
+    }
+    Ok(())
+}
+
+fn select_spanish(app: &mut Headless) -> Result<(), String> {
+    app.wait_for("role:treeitem[Spanish]")?;
+    // A folder folds on its own press, so a second press opens it again, still selected.
+    app.press("role:treeitem[Spanish]")?;
+    app.wait_for_gone("Verbs", GONE)?;
+    app.press("role:treeitem[Spanish]")?;
+    app.wait_for("Verbs")?;
+    app.wait_for("text:selected=deck:1")?;
+    app.wait_for("Deck actions")?;
+    Ok(())
+}
+
+#[test]
+fn only_the_selected_deck_offers_actions() -> Result<(), String> {
+    let mut app = open();
+    app.wait_for("Biology")?;
+    assert_eq!(app.screen().count("role:button[Deck actions]")?, 0);
+    select_spanish(&mut app)?;
+    assert_eq!(app.screen().count("role:button[Deck actions]")?, 1);
+    Ok(())
+}
+
+#[test]
+fn the_selected_deck_offers_rename_sub_deck_archive_and_delete() -> Result<(), String> {
+    let mut app = open();
+    select_spanish(&mut app)?;
+    app.press("Deck actions")?;
+    app.press("Rename")?;
+    assert_eq!(app.screen().input_text("text:Spanish")?, Some("Spanish"));
+    clear(&mut app, "text:Spanish", "Spanish")?;
+    app.type_text("text:New name", "Español")?;
+    app.press_key("enter")?;
+    app.wait_for("text:/^last=RenameDeck/")?;
+    assert_eq!(last(&app), "last=RenameDeck { id: 1, name: \"Español\" }");
+    Ok(())
+}
+
+#[test]
+fn a_sub_deck_is_named_under_the_selected_deck() -> Result<(), String> {
+    let mut app = open();
+    select_spanish(&mut app)?;
+    app.press("Deck actions")?;
+    app.press("New sub-deck")?;
+    app.wait_for("text:Sub-deck name")?;
+    app.type_text("text:Sub-deck name", " Verbs2 ")?;
+    app.press_key("enter")?;
+    app.wait_for("text:/^last=CreateDeck/")?;
     assert_eq!(
-        open.screen().count("id:library-dot")?,
-        0,
-        "an open library draws a dot"
+        last(&app),
+        "last=CreateDeck { parent: Some(1), name: \"Verbs2\" }"
     );
-    let mut closed = start();
-    closed.wait_for("Library closed")?;
-    assert!(dot_colour(&closed).is_some(), "the closed dot has no fill");
+    app.wait_for("Sub-deck name").err();
+    app.wait_for_gone("text:Sub-deck name", GONE)?;
+    Ok(())
+}
+
+#[test]
+fn archive_and_delete_report_the_selected_deck() -> Result<(), String> {
+    let mut app = open();
+    select_spanish(&mut app)?;
+    app.press("Deck actions")?;
+    app.press("Archive")?;
+    app.wait_for("text:last=ArchiveDeck(1)")?;
+    app.press("Deck actions")?;
+    app.press("Delete")?;
+    app.wait_for("text:last=DeleteDeck(1)")?;
+    Ok(())
+}
+
+#[test]
+fn a_new_deck_is_named_in_a_field_below_the_decks() -> Result<(), String> {
+    let mut app = open();
+    app.wait_for("New Deck")?;
+    app.press("New Deck")?;
+    app.type_text("text:Deck name", " Maths ")?;
+    app.press_key("enter")?;
+    app.wait_for("text:last=CreateDeck { parent: None, name: \"Maths\" }")?;
+    app.wait_for("New Deck")?;
+    // A blank name reports nothing and puts the row back.
+    app.press("New Deck")?;
+    app.type_text("text:Deck name", "  ")?;
+    app.press_key("enter")?;
+    app.wait_for("New Deck")?;
+    assert_eq!(
+        last(&app),
+        "last=CreateDeck { parent: None, name: \"Maths\" }"
+    );
+    Ok(())
+}
+
+#[test]
+fn opening_deck_actions_does_not_fold_or_reselect() -> Result<(), String> {
+    let mut app = open();
+    select_spanish(&mut app)?;
+    app.wait_for("Verbs")?;
+    app.press("Deck actions")?;
+    app.wait_for("Rename")?;
+    assert!(
+        app.screen().shows("Verbs"),
+        "pressing the menu folded the deck"
+    );
+    assert!(app.screen().shows("selected=deck:1"));
+    assert!(
+        last(&app).starts_with("last=Select"),
+        "the press reported {}",
+        last(&app)
+    );
+    Ok(())
+}
+
+#[test]
+fn a_refresh_keeps_the_rename_field() -> Result<(), String> {
+    let mut app = open();
+    select_spanish(&mut app)?;
+    app.press("Deck actions")?;
+    app.press("Rename")?;
+    clear(&mut app, "text:Spanish", "Spanish")?;
+    app.type_text("text:New name", "Esp")?;
+    app.press("Refresh")?;
+    app.wait_for("Refresh")?;
+    assert_eq!(app.screen().input_text("text:Esp")?, Some("Esp"));
+    assert_eq!(
+        app.screen().count("text:Spanish")?,
+        1,
+        "only the row, no second field"
+    );
+    Ok(())
+}
+
+#[component]
+fn Views() -> impl IntoElement {
+    typr::ui::tokens::install();
+    let state = Sidebar::new(with_a_view(), true);
+    let last = signal(String::from("none"));
+    view()
+        .flex_row()
+        .child(view().w(typr::ui::tokens::sidebar_width()).child(sidebar(
+            state,
+            move |action: &Action| {
+                last.set(format!("{action:?}"));
+                if let Action::Select(key) = action {
+                    state.select(key);
+                }
+            },
+        )))
+        .child(text(move || format!("last={}", last.get())))
+}
+
+#[test]
+fn a_view_is_named_created_renamed_and_deleted() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<Views>())).unwrap();
+    app.set_viewport(typr::ui::tokens::window_size()).unwrap();
+    app.wait_for("role:treeitem[Weekly]")?;
+    assert!(
+        !app.screen().shows("New view"),
+        "a row for a non-empty list"
+    );
+    app.press("role:button[New view]")?;
+    app.type_text("text:View name", "Daily")?;
+    app.press_key("enter")?;
+    app.wait_for("text:last=CreateView(\"Daily\")")?;
+    app.press("role:treeitem[Weekly]")?;
+    app.press("View actions")?;
+    app.press("Rename")?;
+    clear(&mut app, "text:Weekly", "Weekly")?;
+    app.type_text("text:New name", "Weekly!")?;
+    app.press_key("enter")?;
+    app.wait_for("text:last=RenameView { id: 7, name: \"Weekly!\" }")?;
+    app.press("View actions")?;
+    app.press("Delete")?;
+    app.wait_for("text:last=DeleteView(7)")?;
     Ok(())
 }
 
@@ -332,11 +633,14 @@ fn Layout() -> impl IntoElement {
     let state = Sidebar::new(items, true);
     view()
         .flex_row()
-        .child(sidebar(state, move |key: &SharedString| {
-            if !key.starts_with("new-deck:") {
-                state.select(key);
-            }
-        }))
+        .child(view().w(typr::ui::tokens::sidebar_width()).child(sidebar(
+            state,
+            move |action: &Action| {
+                if let Action::Select(key) = action {
+                    state.select(key);
+                }
+            },
+        )))
         .child(text(move || format!("selected={}", state.selected_text())))
 }
 
@@ -345,16 +649,11 @@ fn open_layout() -> Headless {
 }
 
 #[test]
-fn pressing_inbox_opens_it_and_keeps_its_filters_visible() -> Result<(), String> {
+fn a_real_library_opens_on_home_and_a_deck_press_selects_it() -> Result<(), String> {
     let mut app = open_layout();
-    app.wait_for("selected=inbox")?;
+    app.wait_for("text:selected=home")?;
     app.press("Notes")?;
-    app.wait_for("selected=deck:2")?;
-    app.press("Inbox 1")?;
-    app.wait_for("selected=inbox")?;
-    // Nothing folded: the filters stay under it.
-    assert!(app.screen().shows("Due today"));
-    assert!(app.screen().shows("New cards 1"));
+    app.wait_for("text:selected=deck:2")?;
     Ok(())
 }
 
@@ -362,18 +661,18 @@ fn pressing_inbox_opens_it_and_keeps_its_filters_visible() -> Result<(), String>
 fn the_selected_tree_row_wears_the_row_fill_and_its_sibling_does_not() -> Result<(), String> {
     let mut app = start();
     app.wait_for("Biology")?;
-    app.press("Biology")?;
-    app.wait_for("selected=biology")?;
+    app.press("role:treeitem[Biology]")?;
+    app.wait_for("text:selected=deck:3")?;
     let fill = |app: &Headless, id: &str| {
         app.screen()
             .view_style(&format!("id:tree-row:{id}"))
             .map(|style| style.and_then(|s| s.background_color))
     };
-    let chosen = fill(&app, "biology")?;
+    let chosen = fill(&app, "deck:3")?;
     assert!(chosen.is_some(), "the selected tree row has no fill");
     assert_ne!(
         chosen,
-        fill(&app, "verbs")?,
+        fill(&app, "deck:2")?,
         "the unselected row wears the same fill"
     );
     Ok(())

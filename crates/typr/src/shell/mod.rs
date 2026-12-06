@@ -22,9 +22,7 @@ use typr_core::session::Queue;
 use typr_core::store::{Command, Handle, Outcome, Store};
 use typr_core::time::{Clock, SystemClock};
 
-use crate::components::sidebar::{
-    NEW_DECK_PREFIX, Sidebar, due_counts, items_from, search_chord, sidebar,
-};
+use crate::components::sidebar::{Action, Sidebar, due_counts, items_from, search_chord, sidebar};
 use crate::pages::diagnostics::{SlowCommand, diagnostics};
 use crate::pages::grid::grid;
 use crate::pages::library::{cards_in, empty_message, offers_new_card, tiles_for};
@@ -317,7 +315,11 @@ pub fn shell_over(
                 .h(bar)
                 .window_drag(true),
         )
-        .child(sidebar(state, pick))
+        .child(
+            view()
+                .w(tokens::sidebar_width())
+                .child(sidebar(state, pick)),
+        )
         .child(view().flex_1().child(dynamic(move || {
             match screen.get() {
                 Screen::Study(session) => study_ctl.render(session).into_element(),
@@ -475,9 +477,9 @@ fn sidebar_picker(
     bridge: StoreBridge,
     state: Sidebar,
     screen: Signal<Screen>,
-) -> impl Fn(&SharedString) + Clone + 'static {
-    move |key: &SharedString| {
-        if let Some(name) = key.strip_prefix(NEW_DECK_PREFIX) {
+) -> impl Fn(&Action) + Clone + 'static {
+    move |action: &Action| match action {
+        Action::CreateDeck { parent: None, name } => {
             tracing::info!(name, "creating deck");
             bridge.submit(
                 Command::CreateDeck {
@@ -494,11 +496,14 @@ fn sidebar_picker(
                     Err(error) => state.refuse(crate::logging::describe(&error)),
                 })),
             );
-        } else {
+        }
+        Action::Select(key) => {
             tracing::debug!(key = %key, "sidebar selected");
             state.select(key);
             screen.set(screen_for(key));
         }
+        // The rest of the column's actions are wired with the shell.
+        _ => {}
     }
 }
 

@@ -15,15 +15,55 @@ use nsh_icon::Icon;
 use nsh_icon_lucide::Lucide;
 
 use crate::ui::{
-    input::{InputSubmit, input},
+    button::{Variant, icon_button, tile},
+    icons::{self, IconSize},
+    input::{InputSubmit, InputValueChange, input},
+    menu::{Commands, menu},
     rows::list_row,
+    separator::separator,
     size,
-    status::badge,
+    status::{badge, keycap},
     tokens,
 };
 
-/// The prefix of the key reported when a new deck's name is entered: `new-deck:<name>`.
-pub const NEW_DECK_PREFIX: &str = "new-deck:";
+/// What the column asks of its owner: a row chosen, a dialog opened, or a deck or view changed.
+/// Names arrive trimmed and only when they are fit to keep.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Action {
+    /// A row was chosen; the key is the row's.
+    Select(SharedString),
+    /// The search trigger was pressed.
+    OpenJumpTo,
+    /// The hide control was pressed.
+    Collapse,
+    /// A new deck was named, under `parent` or at the top.
+    CreateDeck { parent: Option<Id>, name: String },
+    /// A deck was renamed.
+    RenameDeck { id: Id, name: String },
+    /// A deck was archived.
+    ArchiveDeck(Id),
+    /// A deck was deleted.
+    DeleteDeck(Id),
+    /// A new view was named.
+    CreateView(String),
+    /// A view was renamed.
+    RenameView { id: Id, name: String },
+    /// A view was deleted.
+    DeleteView(Id),
+}
+
+/// What the name field in the column is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Naming {
+    /// A new deck, under `parent` when there is one.
+    Deck { parent: Option<Id> },
+    /// A new name for a deck.
+    RenameDeck(Id),
+    /// A new view.
+    View,
+    /// A new name for a view.
+    RenameView(Id),
+}
 
 /// The groups of rows, drawn in this order. A group with no visible row draws nothing.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -114,15 +154,12 @@ pub struct Sidebar {
     library_open: Signal<bool>,
     notice: Signal<Option<SharedString>>,
     refusal: Signal<Option<SharedString>>,
-    naming: Signal<bool>,
-}
-
-/// A row's label with its due count appended when non-zero.
-fn label_with_due(name: &str, due: usize) -> SharedString {
-    match due {
-        0 => SharedString::from(name.to_owned()),
-        count => SharedString::from(format!("{name} {count}")),
-    }
+    naming: Signal<Option<Naming>>,
+    /// The text in the name field. Held here, not in the field, so a refresh that rebuilds the
+    /// column does not empty it.
+    draft: Signal<SharedString>,
+    /// The sections the user folded away; all are open at start and none is kept between runs.
+    folded_sections: Signal<Vec<Group>>,
 }
 
 impl Sidebar {
@@ -142,7 +179,9 @@ impl Sidebar {
             library_open: signal(library_open),
             notice: signal(None),
             refusal: signal(None),
-            naming: signal(false),
+            naming: signal(None),
+            draft: signal(SharedString::default()),
+            folded_sections: signal(Vec::new()),
         }
     }
 
@@ -167,23 +206,62 @@ impl Sidebar {
         self.refusal.set(None);
     }
 
-    /// Turns the `New Deck` row into a name field.
-    pub fn start_naming(&self) {
-        if self.library_open.get_untracked() {
-            self.naming.set(true);
+    /// Opens the name field for `naming`, holding the current name when it renames one.
+    pub fn start_naming(&self, naming: Naming) {
+        if !self.library_open.get_untracked() {
+            return;
         }
+        let key = match naming {
+            Naming::RenameDeck(id) => Some(format!("deck:{id}")),
+            Naming::RenameView(id) => Some(format!("view:{id}")),
+            Naming::Deck { .. } | Naming::View => None,
+        };
+        let current = key
+            .and_then(|key| {
+                self.items.with(|items| {
+                    items
+                        .iter()
+                        .find(|item| item.key.as_str() == key)
+                        .map(|item| item.label.clone())
+                })
+            })
+            .unwrap_or_default();
+        self.draft.set(current);
+        self.naming.set(Some(naming));
     }
 
-    /// Puts the `New Deck` row back.
+    /// Closes the name field.
     pub fn stop_naming(&self) {
-        if self.naming.get_untracked() {
-            self.naming.set(false);
+        if self.naming.get_untracked().is_some() {
+            self.naming.set(None);
+            self.draft.set(SharedString::default());
         }
     }
 
-    /// Whether a deck is being named.
+    /// Whether a name is being entered.
     pub fn is_naming(&self) -> bool {
+        self.naming.get().is_some()
+    }
+
+    /// What the name field is for, if it is open.
+    pub fn naming(&self) -> Option<Naming> {
         self.naming.get()
+    }
+
+    /// Folds `group`'s section away, or opens it again.
+    pub fn toggle_section(&self, group: Group) {
+        self.folded_sections
+            .update(|folded| match folded.iter().position(|g| *g == group) {
+                Some(at) => {
+                    folded.remove(at);
+                }
+                None => folded.push(group),
+            });
+    }
+
+    /// Whether `group`'s section shows its rows.
+    pub fn section_open(&self, group: Group) -> bool {
+        self.folded_sections.with(|folded| !folded.contains(&group))
     }
 
     /// Folds `key`'s subtree away, or opens it again.
@@ -197,8 +275,8 @@ impl Sidebar {
             });
     }
 
-    /// The rows of `group` as a tree, each nested under its parent. A count rides in its label,
-    /// because a row has no separate trailing slot, and a disabled row says so in words.
+    /// The rows of `group` as a tree, each nested under its parent. A count is the row's badge, and
+    /// a disabled row says so in words.
     pub fn tree_items(&self, group: Group) -> Vec<crate::ui::tree::TreeItemData> {
         fn nest(
             items: &[Item],
@@ -213,10 +291,13 @@ impl Sidebar {
                 let words = if item.disabled {
                     SharedString::from(format!("{} (coming soon)", item.label))
                 } else {
-                    label_with_due(&item.label, item.due)
+                    item.label.clone()
                 };
                 let mut node = crate::ui::tree::TreeItemData::new(item.key.clone(), words)
                     .disabled(item.disabled);
+                if item.due > 0 {
+                    node = node.badge(item.due.to_string());
+                }
                 if let Some(glyph) = item.icon {
                     node = node.icon(glyph);
                 }
@@ -308,35 +389,86 @@ impl Sidebar {
     }
 }
 
-/// The column: each group with rows, then, when the library is closed, the state saying so. `pick`
-/// hears every press, so the caller owns what a row opens; a named deck reports `new-deck:<name>`.
-pub fn sidebar(state: Sidebar, pick: impl Fn(&SharedString) + Clone + 'static) -> impl IntoElement {
-    let column = view()
-        .w(tokens::sidebar_width())
+/// The column: the search and hide controls, the scrolling sections, and the footer. `act` hears
+/// every press, so the caller owns what a row opens and what a name becomes.
+pub fn sidebar(state: Sidebar, act: impl Fn(&Action) + Clone + 'static) -> impl IntoElement {
+    view()
+        .w_full()
+        .h_full()
         .p_3()
         .gap_3()
+        .bg(tokens::sidebar_bg)
         .border_r_1()
-        .border_color(tokens::border)
-        // One dynamic for every group: one owner for the rows, so a row's controls are not rebuilt
-        // under a nested owner that the next render disposes. It takes the height the footer leaves.
-        .child(view().flex_1().child(groups_view(state, pick)));
-    // An open library is the normal case and says nothing; only a closed one needs the footer.
-    if state.library_open.get_untracked() {
-        column
-    } else {
-        column.child(state_row(state))
-    }
+        .border_color(tokens::sidebar_border)
+        .child(top_row(act.clone()))
+        // One dynamic for every section: one owner for the rows, so a row's controls and the name
+        // field are not rebuilt under a nested owner that the next render disposes.
+        .child(scroll().flex_1().child(sections_view(state, act.clone())))
+        .child(footer(state, act))
+}
+
+/// The search trigger, which opens Jump to, and the control that hides the column.
+fn top_row(act: impl Fn(&Action) + Clone + 'static) -> impl IntoElement {
+    let jump = act.clone();
+    let chord = chord_of(Surface::Library, Command::ShowPalette)
+        .map(|chord| chord.to_string())
+        .unwrap_or_default();
+    view()
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .child(
+            view().flex_1().child(
+                tile()
+                    .label("Jump to…")
+                    .on_press(move || jump(&Action::OpenJumpTo))
+                    .child(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .w_full()
+                            .px_2()
+                            .py_1()
+                            .rounded(tokens::radius)
+                            .bg(tokens::input)
+                            .border_1()
+                            .border_color(tokens::border)
+                            .child(
+                                view()
+                                    .text_color(tokens::muted_foreground)
+                                    .child(icons::icon(Lucide::Search, IconSize::Sm)),
+                            )
+                            .child(
+                                text("Jump to…")
+                                    .flex_1()
+                                    .text_sm()
+                                    .text_color(tokens::muted_foreground),
+                            )
+                            .children((!chord.is_empty()).then(|| keycap().chord(chord))),
+                    ),
+            ),
+        )
+        .child(
+            icon_button()
+                .icon(Lucide::PanelLeftClose)
+                .accessible("Hide sidebar")
+                .variant(Variant::Ghost)
+                .size(size::Size::Sm)
+                .on_press(move || act(&Action::Collapse)),
+        )
 }
 
 /// A tree of `group`'s rows: the base element folds them, moves the selection with the arrow keys
-/// and tells a screen reader how deep each row sits.
+/// and tells a screen reader how deep each row sits. A selected deck or view carries its menu.
 fn group_tree(
     state: Sidebar,
     group: Group,
-    pick: impl Fn(&SharedString) + Clone + 'static,
+    act: impl Fn(&Action) + Clone + 'static,
 ) -> impl IntoElement {
     let chosen = state;
-    crate::ui::tree::tree()
+    let pick = act.clone();
+    let mut rows = crate::ui::tree::tree()
         .items(move || state.tree_items(group))
         .expanded(move || state.expanded(group))
         .value(move || state.selected_key())
@@ -347,91 +479,322 @@ fn group_tree(
         .on_value_change(move |ev: &crate::ui::tree::TreeValueChange| {
             if let Some(id) = ev.value.as_ref() {
                 chosen.select(id);
-                pick(id);
+                pick(&Action::Select(id.clone()));
             }
         })
         .on_expanded_change(move |ev: &crate::ui::tree::TreeExpandedChange| {
             state.set_expanded(group, &ev.expanded);
-        })
+        });
+    if matches!(group, Group::Decks | Group::Views) {
+        rows = rows.trailing(move |ev: &crate::ui::tree::TreeValueChange| {
+            let id = ev.value.clone().unwrap_or_default();
+            let act = act.clone();
+            dynamic(move || {
+                // Only the row in force carries its menu.
+                if state.selected.with(|s| s.as_ref() != Some(&id)) {
+                    return view().into_element();
+                }
+                match group {
+                    Group::Decks => deck_menu(state, id.clone(), act.clone()).into_element(),
+                    _ => view_menu(state, id.clone(), act.clone()).into_element(),
+                }
+            })
+        });
+    }
+    rows
 }
 
-/// Every group with its rows.
-fn groups_view(state: Sidebar, pick: impl Fn(&SharedString) + Clone + 'static) -> impl IntoElement {
+/// The "more" button of a row, opening `commands`.
+fn row_menu(label: &'static str, commands: Commands) -> impl IntoElement {
+    menu(
+        icon_button()
+            .icon(Lucide::Ellipsis)
+            .accessible(label)
+            .variant(Variant::Ghost)
+            .size(size::Size::Sm)
+            .on_press(|| {}),
+        commands,
+    )
+}
+
+fn deck_menu(
+    state: Sidebar,
+    key: SharedString,
+    act: impl Fn(&Action) + Clone + 'static,
+) -> AnyElement {
+    let Some(id) = deck_of_key(&key) else {
+        return view().into_element();
+    };
+    let (archive, delete) = (act.clone(), act);
+    row_menu(
+        "Deck actions",
+        vec![
+            (
+                "Rename",
+                Box::new(move || state.start_naming(Naming::RenameDeck(id))),
+            ),
+            (
+                "New sub-deck",
+                Box::new(move || state.start_naming(Naming::Deck { parent: Some(id) })),
+            ),
+            (
+                "Archive",
+                Box::new(move || archive(&Action::ArchiveDeck(id))),
+            ),
+            ("Delete", Box::new(move || delete(&Action::DeleteDeck(id)))),
+        ],
+    )
+    .into_element()
+}
+
+fn view_menu(
+    state: Sidebar,
+    key: SharedString,
+    act: impl Fn(&Action) + Clone + 'static,
+) -> AnyElement {
+    let Some(id) = view_of_key(&key) else {
+        return view().into_element();
+    };
+    row_menu(
+        "View actions",
+        vec![
+            (
+                "Rename",
+                Box::new(move || state.start_naming(Naming::RenameView(id))),
+            ),
+            ("Delete", Box::new(move || act(&Action::DeleteView(id)))),
+        ],
+    )
+    .into_element()
+}
+
+/// A section's heading: one press target that folds the section, with its count when it has one,
+/// and a `+` that starts naming a new member.
+fn section_header(
+    state: Sidebar,
+    group: Group,
+    count: Option<usize>,
+    add: Option<(&'static str, Naming)>,
+) -> impl IntoElement {
+    view()
+        .flex_row()
+        .items_center()
+        .gap_1()
+        .child(
+            view().flex_1().child(
+                tile()
+                    .label(group.label())
+                    .on_press(move || state.toggle_section(group))
+                    .child(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap_1()
+                            .px_2()
+                            .text_color(tokens::muted_foreground)
+                            .child(dynamic(move || {
+                                icons::icon(
+                                    if state.section_open(group) {
+                                        Lucide::ChevronDown
+                                    } else {
+                                        Lucide::ChevronRight
+                                    },
+                                    IconSize::Sm,
+                                )
+                            }))
+                            .child(
+                                text(group.label())
+                                    .text_xs()
+                                    .font_weight(FontWeight::MEDIUM),
+                            )
+                            .children(count.map(|n| text(n.to_string()).text_xs())),
+                    ),
+            ),
+        )
+        .children(add.map(|(label, naming)| {
+            icon_button()
+                .icon(Lucide::Plus)
+                .accessible(label)
+                .variant(Variant::Ghost)
+                .size(size::Size::Sm)
+                .disabled(move || !state.library_open.get())
+                .on_press(move || state.start_naming(naming))
+        }))
+}
+
+/// Navigation, then the Decks, Tags and Views sections. Tags draws only when there are tags.
+fn sections_view(state: Sidebar, act: impl Fn(&Action) + Clone + 'static) -> impl IntoElement {
     dynamic(move || {
-        let mut groups = view().gap_3();
-        for group in Group::ALL {
-            let rows: Vec<Item> = state
-                .visible()
-                .into_iter()
-                .filter(|item| item.group == group)
-                .collect();
-            if rows.is_empty() {
+        let mut column = view().gap_3();
+        for group in [Group::Navigation, Group::Decks, Group::Tags, Group::Views] {
+            let rows = state
+                .items
+                .with(|items| items.iter().filter(|i| i.group == group).count());
+            if rows == 0 && matches!(group, Group::Navigation | Group::Tags) {
                 continue;
             }
-            let mut section = view().gap_1();
-            if !group.label().is_empty() {
-                section = section.child(
-                    text(group.label())
-                        .text_xs()
-                        .text_color(tokens::muted_foreground),
-                );
+            if group == Group::Navigation {
+                column = column.child(group_tree(state, group, act.clone()));
+                continue;
             }
-            match group {
-                Group::Navigation | Group::Tags | Group::Views => {
-                    section = section.child(group_tree(state, group, pick.clone()))
+            let (count, add) = match group {
+                Group::Decks => (None, Some(("New deck", Naming::Deck { parent: None }))),
+                Group::Views => (Some(rows), Some(("New view", Naming::View))),
+                _ => (None, None),
+            };
+            let mut section = view()
+                .gap_1()
+                .child(section_header(state, group, count, add));
+            if state.section_open(group) {
+                if rows > 0 {
+                    section = section.child(group_tree(state, group, act.clone()));
                 }
-                Group::Decks => {
-                    section = section
-                        .child(group_tree(state, group, pick.clone()))
-                        .child(new_deck_row(state, pick.clone()));
-                }
-                Group::Utilities => {
-                    if let Some(why) = state.refusal.get() {
-                        section =
-                            section.child(text(why).text_sm().text_color(tokens::destructive));
-                    }
-                    for item in rows {
-                        section = section.child(row_view(state, item, pick.clone()));
-                    }
-                }
+                section = match group {
+                    Group::Decks => section.child(new_deck_row(state, act.clone())),
+                    Group::Views => section.child(new_view_row(state, act.clone(), rows)),
+                    _ => section,
+                };
             }
-            groups = groups.child(section);
+            column = column.child(section);
         }
-        groups.into_element()
+        column.into_element()
     })
 }
 
-/// `New Deck`, or the field that names it. Enter with a name reports `new-deck:<name>`; a blank
-/// name puts the row back.
+/// The field that names something, with what it is for.
 ///
-/// Not a `dynamic` of its own: it is read inside the groups' one, so toggling the field rebuilds the
-/// rows under that owner instead of a nested one the next render disposes.
-fn new_deck_row(state: Sidebar, pick: impl Fn(&SharedString) + Clone + 'static) -> AnyElement {
-    if state.is_naming() {
-        input()
-            .size(size::Size::Sm)
-            .placeholder("Deck name")
-            .auto_focus(true)
-            .on_submit(move |ev: &InputSubmit| {
-                state.stop_naming();
-                if deck_name(ev.value.as_str()).is_some() {
-                    pick(&SharedString::from(format!(
-                        "{NEW_DECK_PREFIX}{}",
-                        ev.value
-                    )));
-                }
-            })
-            .into_element()
-    } else {
-        list_row()
+/// Its text lives in the sidebar state, so rebuilding the rows keeps what was typed.
+fn naming_field(
+    state: Sidebar,
+    naming: Naming,
+    act: impl Fn(&Action) + Clone + 'static,
+) -> AnyElement {
+    let placeholder = match naming {
+        Naming::Deck { parent: None } => "Deck name",
+        Naming::Deck { parent: Some(_) } => "Sub-deck name",
+        Naming::RenameDeck(_) | Naming::RenameView(_) => "New name",
+        Naming::View => "View name",
+    };
+    input()
+        .size(size::Size::Sm)
+        .placeholder(placeholder)
+        .auto_focus(true)
+        .value(move || Some(state.draft.get()))
+        .on_value_change(move |ev: &InputValueChange| state.draft.set(ev.value.clone()))
+        .on_submit(move |ev: &InputSubmit| {
+            state.stop_naming();
+            let Some(name) = deck_name(ev.value.as_str()).map(str::to_owned) else {
+                return;
+            };
+            act(&match naming {
+                Naming::Deck { parent } => Action::CreateDeck { parent, name },
+                Naming::RenameDeck(id) => Action::RenameDeck { id, name },
+                Naming::View => Action::CreateView(name),
+                Naming::RenameView(id) => Action::RenameView { id, name },
+            });
+        })
+        .into_element()
+}
+
+/// `New Deck`, or the field that names a deck.
+///
+/// Not a `dynamic` of its own: it is read inside the sections' one, so toggling the field rebuilds
+/// the rows under that owner instead of a nested one the next render disposes.
+fn new_deck_row(state: Sidebar, act: impl Fn(&Action) + Clone + 'static) -> AnyElement {
+    match state.naming() {
+        Some(naming @ (Naming::Deck { .. } | Naming::RenameDeck(_))) => {
+            naming_field(state, naming, act)
+        }
+        _ => list_row()
             .title("New Deck")
             .icon(Lucide::Plus)
             .selected(|| false)
             .outlined(false)
             .trailing(|| None::<SharedString>)
             .disabled(move || !state.library_open.get())
-            .on_press(move || state.start_naming())
-            .into_element()
+            .on_press(move || state.start_naming(Naming::Deck { parent: None }))
+            .into_element(),
+    }
+}
+
+/// The field that names a view, or `New view` when there is none to show.
+fn new_view_row(
+    state: Sidebar,
+    act: impl Fn(&Action) + Clone + 'static,
+    rows: usize,
+) -> AnyElement {
+    match state.naming() {
+        Some(naming @ (Naming::View | Naming::RenameView(_))) => naming_field(state, naming, act),
+        _ if rows == 0 => list_row()
+            .title("New view")
+            .icon(Lucide::Plus)
+            .selected(|| false)
+            .outlined(false)
+            .trailing(|| None::<SharedString>)
+            .disabled(move || !state.library_open.get())
+            .on_press(move || state.start_naming(Naming::View))
+            .into_element(),
+        _ => view().into_element(),
+    }
+}
+
+/// The foot of the column, which does not scroll: the account, Archived, Settings and Trash, why a
+/// command was refused, and, when the library is closed, the state saying so.
+fn footer(state: Sidebar, act: impl Fn(&Action) + Clone + 'static) -> impl IntoElement {
+    let account = act.clone();
+    let column = view().gap_1().child(separator()).child(
+        view().pt_2().gap_1().child(
+            tile()
+                .label("Local Library")
+                .on_press(move || account(&Action::Select("settings".into())))
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .w_full()
+                        .px_2()
+                        .py_1()
+                        .child(
+                            view()
+                                .p_1()
+                                .rounded_full()
+                                .bg(tokens::muted)
+                                .text_color(tokens::muted_foreground)
+                                .child(icons::icon(Lucide::User, IconSize::Sm)),
+                        )
+                        .child(
+                            text("Local Library")
+                                .flex_1()
+                                .text_sm()
+                                .text_color(tokens::foreground),
+                        )
+                        .child(badge().label("Local")),
+                ),
+        ),
+    );
+    let rows = dynamic(move || {
+        let mut rows = view().gap_1();
+        for item in state.items.with(|items| {
+            items
+                .iter()
+                .filter(|item| item.group == Group::Utilities)
+                .cloned()
+                .collect::<Vec<_>>()
+        }) {
+            rows = rows.child(row_view(state, item, act.clone()));
+        }
+        if let Some(why) = state.refusal.get() {
+            rows = rows.child(text(why).text_sm().text_color(tokens::destructive));
+        }
+        rows.into_element()
+    });
+    let column = column.child(rows);
+    // An open library is the normal case and says nothing; only a closed one needs the state row.
+    if state.library_open.get_untracked() {
+        column
+    } else {
+        column.child(state_row(state))
     }
 }
 
@@ -465,16 +828,14 @@ fn library_state(state: Sidebar) -> impl IntoElement {
     .text_color(tokens::destructive)
 }
 
-/// A utility row: a glyph and a label, one press target. Settings and Trash are screens and take the
-/// selection; the caller decides what any other row does with the press.
+/// A footer row: a glyph and a label, one press target, with its count when it has one.
 fn row_view(
     state: Sidebar,
     item: Item,
-    pick: impl Fn(&SharedString) + Clone + 'static,
+    act: impl Fn(&Action) + Clone + 'static,
 ) -> impl IntoElement {
-    let key = item.key.clone();
-    let in_force = key.clone();
-    let press = key.clone();
+    let in_force = item.key.clone();
+    let press = item.key.clone();
     let mut row = view().flex_row().items_center().gap_1().child(
         view().flex_1().child(
             list_row()
@@ -484,7 +845,7 @@ fn row_view(
                 .trailing(|| None::<SharedString>)
                 .disabled(item.disabled)
                 .selected(move || state.selected.with(|s| s.as_ref() == Some(&in_force)))
-                .on_press(move || pick(&press)),
+                .on_press(move || act(&Action::Select(press.clone()))),
         ),
     );
     if item.due > 0 {
@@ -572,6 +933,11 @@ pub fn search_chord() -> String {
     chord_of(Surface::Library, Command::FocusSearch)
         .map(|chord| chord.to_string())
         .unwrap_or_default()
+}
+
+/// The view a sidebar key `view:<id>` names, if it names one.
+pub fn view_of_key(key: &str) -> Option<Id> {
+    key.strip_prefix("view:")?.parse().ok()
 }
 
 /// The deck a sidebar key `deck:<id>` names, if it names one.

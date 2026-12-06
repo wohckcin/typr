@@ -17,7 +17,7 @@ use typr_core::model::Snapshot;
 use typr_core::session::{Entry, Queue, Session};
 
 use typr::components::embed::embedded;
-use typr::components::sidebar::{Group, Item, Sidebar, sidebar};
+use typr::components::sidebar::{Action, Group, Item, Sidebar, sidebar};
 use typr::pages::diagnostics::{SlowCommand, diagnostics};
 use typr::pages::editor::editor;
 use typr::pages::grid::{Tile, grid};
@@ -120,7 +120,7 @@ fn SidebarScreen() -> impl IntoElement {
     typr::ui::tokens::install();
     sidebar(
         Sidebar::new(vec![Item::new("inbox", "Inbox", Group::Navigation)], true),
-        |_| {},
+        |_: &Action| {},
     )
 }
 
@@ -231,7 +231,7 @@ check!(
     appearance_library,
     "library",
     LibraryScreen,
-    "text:Inbox",
+    "text:Home",
     Token::Foreground
 );
 check!(
@@ -363,7 +363,7 @@ fn the_first_frame_is_the_stored_theme() -> Result<(), String> {
     app.first_render()?;
     let drawn = app
         .screen()
-        .span_style("text:Inbox")
+        .span_style("text:Home")
         .map_err(|e| format!("the first frame has no text to read: {e}"))?
         .color
         .0;

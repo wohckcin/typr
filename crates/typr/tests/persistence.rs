@@ -62,7 +62,7 @@ fn an_imported_archive_shows_in_the_sidebar_without_a_restart() -> Result<(), St
     app.press("Settings")?;
     app.wait_for("role:button[Import]")?;
     app.press("role:button[Import]")?;
-    app.wait_for("Imported 1")?;
+    app.wait_for("role:treeitem[Imported]")?;
     Ok(())
 }
 
