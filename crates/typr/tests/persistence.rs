@@ -189,3 +189,69 @@ fn an_edited_template_field_is_stored_with_the_card() -> Result<(), String> {
     );
     Ok(())
 }
+#[test]
+fn moving_up_persists_and_keeps_the_due_date() -> Result<(), String> {
+    use typr_core::store::Command;
+    let _turn = DATA_DIR.lock().unwrap_or_else(|e| e.into_inner());
+    let (root, first) = library_with_card("move-up");
+    let db = Db::open(&root.join("typr.sqlite3")).unwrap();
+    let deck = db.snapshot().unwrap().decks[0].id;
+    db.apply(
+        &Command::CreateCard {
+            deck,
+            markdown: "hola\n---\nhello".to_owned(),
+        },
+        0,
+    )
+    .unwrap();
+    let second = db
+        .snapshot()
+        .unwrap()
+        .cards
+        .iter()
+        .find(|c| c.id != first)
+        .unwrap()
+        .id;
+    db.apply(
+        &Command::Grade {
+            card: second,
+            key: "fwd".to_owned(),
+            grade: typr_core::model::Grade::Remembered,
+            duration_ms: None,
+        },
+        86_400_000,
+    )
+    .unwrap();
+    let due = |db: &Db| {
+        let snapshot = db.snapshot().unwrap();
+        snapshot
+            .cards
+            .iter()
+            .find(|c| c.id == second)
+            .unwrap()
+            .due_at
+    };
+    let before = due(&db);
+    assert!(before.is_some(), "the review scheduled the card");
+    drop(db);
+
+    let mut app = start(&root);
+    app.wait_for("role:treeitem[Spanish]")?;
+    app.press("role:treeitem[Spanish]")?;
+    app.wait_for("role:button[hola]")?;
+    app.press_key("down")?;
+    app.press_key("down")?;
+    app.press_key("alt+up")?;
+    for _ in 0..100 {
+        let db = Db::open(&root.join("typr.sqlite3")).unwrap();
+        let snapshot = db.snapshot().unwrap();
+        let mut order: Vec<_> = snapshot.cards.iter().map(|c| (c.position, c.id)).collect();
+        order.sort();
+        if order.first().map(|c| c.1) == Some(second) {
+            assert_eq!(due(&db), before, "reordering is not a review");
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    Err("the card never moved up in the library".to_owned())
+}

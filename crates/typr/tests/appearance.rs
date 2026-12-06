@@ -25,6 +25,7 @@ use typr::pages::grid::{Tile, grid};
 use typr::pages::history::{Record, history};
 use typr::pages::keymap::{Mode, jump_items, jump_to_page, panel};
 use typr::pages::list::list;
+use typr::pages::notebook::notebook;
 use typr::pages::settings::{LibraryInfo, Values, settings};
 use typr::pages::study::study;
 use typr::ui::toast::Toasts;
@@ -180,6 +181,23 @@ fn ListScreen() -> impl IntoElement {
 }
 
 #[component]
+fn NotebookScreen() -> impl IntoElement {
+    typr::ui::tokens::install();
+    notebook(
+        computed(|| {
+            let mut card = typr_core::model::CardSummary::default();
+            card.id = 1;
+            card.markdown = "Front".to_owned();
+            vec![card]
+        }),
+        signal(None),
+        |_| {},
+        |_, _| {},
+        |_, _| {},
+    )
+}
+
+#[component]
 fn EditorScreen() -> impl IntoElement {
     typr::ui::tokens::install();
     editor().saved("Question")
@@ -290,6 +308,13 @@ check!(
     "column",
     ColumnScreen,
     "text:Front >> nth=0",
+    Token::Foreground
+);
+check!(
+    appearance_notebook,
+    "notebook",
+    NotebookScreen,
+    "text:Front",
     Token::Foreground
 );
 check!(
@@ -465,6 +490,7 @@ fn every_screen_has_a_light_and_dark_check() {
         "keymap",
         "library",
         "list",
+        "notebook",
         "settings",
         "study",
         "trash",

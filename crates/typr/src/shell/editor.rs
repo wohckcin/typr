@@ -11,6 +11,7 @@ use typr_core::store::{Command, Outcome};
 
 use crate::components::sidebar::Sidebar;
 use crate::pages::editor::{self, Cover, Diagram, Template, TemplateField};
+use crate::pages::library::deck_rank;
 
 use super::screen::Screen;
 use super::store_bridge::StoreBridge;
@@ -108,11 +109,34 @@ impl EditorController {
             return;
         };
         tracing::info!(deck, "creating new card");
-        let draft = Rc::clone(&self.draft);
-        let save_error = self.save_error;
-        let save_in_flight = Rc::clone(&self.save_in_flight);
-        let leave_after_save = Rc::clone(&self.leave_after_save);
-        let screen = self.screen;
+        let this = self.clone();
+        self.bridge.submit(
+            Command::CreateCard {
+                deck,
+                markdown: String::new(),
+            },
+            true,
+            Some(Box::new(move |result| match result {
+                Ok(Outcome::Card(id)) => this.show_new(id),
+                Ok(_) => {}
+                Err(error) => sidebar.refuse(crate::logging::describe(&error)),
+            })),
+        );
+    }
+
+    /// Creates a blank card next to `anchor` in the anchor's deck, then opens it. If the move is
+    /// refused the card stays at the end of the deck, is opened anyway, and the refusal is stated.
+    pub(super) fn new_card_at(&self, sidebar: Sidebar, anchor: Id, below: bool) {
+        let snapshot = self.snapshot_signal.get_untracked();
+        let (Some(card), Some(rank)) = (
+            snapshot.cards.iter().find(|c| c.id == anchor),
+            deck_rank(&snapshot, anchor),
+        ) else {
+            return;
+        };
+        let deck = card.deck;
+        tracing::info!(deck, anchor, below, "creating new card beside a card");
+        let this = self.clone();
         self.bridge.submit(
             Command::CreateCard {
                 deck,
@@ -121,16 +145,38 @@ impl EditorController {
             true,
             Some(Box::new(move |result| match result {
                 Ok(Outcome::Card(id)) => {
-                    *draft.borrow_mut() = None;
-                    save_error.set(None);
-                    save_in_flight.set(false);
-                    leave_after_save.set(false);
-                    screen.set(Screen::Editor(id));
+                    let command = Command::MoveCardTo {
+                        card: id,
+                        position: rank + u32::from(below),
+                    };
+                    let opener = this.clone();
+                    let sent = this.bridge.submit(
+                        command,
+                        true,
+                        Some(Box::new(move |moved| {
+                            if let Err(error) = moved {
+                                sidebar.refuse(crate::logging::describe(&error));
+                            }
+                            opener.show_new(id);
+                        })),
+                    );
+                    if sent.is_none() {
+                        this.show_new(id);
+                    }
                 }
                 Ok(_) => {}
                 Err(error) => sidebar.refuse(crate::logging::describe(&error)),
             })),
         );
+    }
+
+    /// Opens a card just created: no draft to load, nothing pending.
+    fn show_new(&self, id: Id) {
+        *self.draft.borrow_mut() = None;
+        self.save_error.set(None);
+        self.save_in_flight.set(false);
+        self.leave_after_save.set(false);
+        self.screen.set(Screen::Editor(id));
     }
 
     /// Renders the editor for `id`, or runs `fallback` if the card disappeared from the snapshot.

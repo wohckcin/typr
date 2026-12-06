@@ -5,8 +5,8 @@ use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
 use typr::components::sidebar::key_of_selection;
 use typr::pages::library::{
-    Filter, child_decks, crumbs, empty_message, offers_new_card, review_counts, spec_for_new_view,
-    spec_of, title_of, view_of, workspace_cards,
+    Filter, child_decks, crumbs, deck_rank, empty_message, move_target, offers_new_card,
+    review_counts, spec_for_new_view, spec_of, title_of, view_of, workspace_cards,
 };
 use typr_core::library::{Inbox, Selection};
 use typr_core::model::{CardSummary, Deck, Snapshot, Sort, SortDir, ViewMode};
@@ -440,4 +440,81 @@ fn view_of_reads_the_deck_then_the_scope() {
         view_of(&snapshot, Some("deck:9"), ViewMode::Column),
         ViewMode::Column
     );
+}
+#[test]
+fn deck_rank_counts_trashed_cards() {
+    let mut snapshot = Snapshot::default();
+    snapshot.decks = vec![Deck::new(1, "Spanish"), Deck::new(2, "Biology")];
+    snapshot.cards = vec![
+        card(1, 1, "one", false, 0),
+        card(2, 1, "two", false, 1),
+        card(3, 1, "three", false, 2),
+        card(4, 2, "other", false, 0),
+    ];
+    snapshot.cards[1].trashed_at = Some(5);
+    assert_eq!(
+        deck_rank(&snapshot, 3),
+        Some(2),
+        "the trashed card still holds its place"
+    );
+    assert_eq!(
+        deck_rank(&snapshot, 4),
+        Some(0),
+        "another deck counts from its own start"
+    );
+    assert_eq!(deck_rank(&snapshot, 99), None);
+}
+
+#[test]
+fn move_target_stays_in_the_deck() {
+    let mut snapshot = Snapshot::default();
+    snapshot.decks = vec![Deck::new(1, "Spanish"), Deck::new(2, "Verbs")];
+    snapshot.cards = vec![
+        card(1, 1, "one", false, 0),
+        card(2, 1, "two", false, 1),
+        card(3, 2, "child", false, 0),
+    ];
+    let visible = [1, 2, 3];
+    assert_eq!(move_target(&snapshot, &visible, 2, true), Some(0));
+    assert_eq!(move_target(&snapshot, &visible, 1, false), Some(1));
+    assert_eq!(
+        move_target(&snapshot, &visible, 1, true),
+        None,
+        "the first card has nowhere up"
+    );
+    assert_eq!(
+        move_target(&snapshot, &visible, 2, false),
+        None,
+        "a neighbour in a child deck is not this deck's place"
+    );
+    assert_eq!(
+        move_target(&snapshot, &[], 2, true),
+        None,
+        "not under Deck order"
+    );
+}
+
+#[test]
+fn notebook_reads_in_deck_order_pins_included() -> Result<(), String> {
+    #[component]
+    fn Book() -> impl IntoElement {
+        typr::ui::tokens::install();
+        let mut snapshot = Snapshot::default();
+        let mut deck = Deck::new(1, "Spanish");
+        deck.view = ViewMode::Notebook;
+        snapshot.decks = vec![deck];
+        snapshot.cards = vec![card(1, 1, "one", false, 0), card(2, 1, "two", true, 1)];
+        typr::shell::shell(snapshot, true)
+    }
+    let mut app = Headless::start(EngineConfig::new(Root::of::<Book>())).unwrap();
+    app.wait_for("one")?;
+    app.press("Spanish")?;
+    app.wait_for("role:button[Edit] >> nth=1")?;
+    assert_eq!(app.screen().count("role:button[Edit]")?, 2);
+    // The pinned card does not jump ahead of the first one: the keyboard walks the drawn order.
+    app.press_key("down")?;
+    app.press_key("enter")?;
+    app.wait_for("Attach image…")?;
+    app.wait_for("text:one")?;
+    Ok(())
 }

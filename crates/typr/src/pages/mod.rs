@@ -9,6 +9,7 @@ pub mod history;
 pub mod keymap;
 pub mod library;
 pub mod list;
+pub mod notebook;
 pub mod settings;
 pub mod study;
 pub mod trash;
@@ -24,6 +25,7 @@ pub const NAMES: &[&str] = &[
     "keymap",
     "library",
     "list",
+    "notebook",
     "settings",
     "study",
     "trash",

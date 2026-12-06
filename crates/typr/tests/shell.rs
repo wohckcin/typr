@@ -2342,3 +2342,82 @@ fn arrow_keys_follow_column_order() -> Result<(), String> {
     app.wait_for("text:Canción y canción")?;
     Ok(())
 }
+
+/// The cards of the one deck on disk, in the store's order.
+fn deck_order_on_disk(root: &std::path::Path) -> Vec<String> {
+    let snapshot = typr_core::store::Db::open(&root.join("typr.sqlite3"))
+        .unwrap()
+        .snapshot()
+        .unwrap();
+    let mut cards: Vec<_> = snapshot.cards.iter().collect();
+    cards.sort_by_key(|c| (c.position, c.id));
+    cards.iter().map(|c| c.markdown.clone()).collect()
+}
+
+/// Waits until the deck on disk reads `want`.
+fn wait_for_order(root: &std::path::Path, want: &[&str]) {
+    for _ in 0..100 {
+        if deck_order_on_disk(root) == want {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert_eq!(deck_order_on_disk(root), want);
+}
+
+#[test]
+fn o_adds_a_card_below_the_selection() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = two_cards_on_disk("add-below");
+    let mut app = open_spanish(&root)?;
+    app.wait_for("role:button[gato]")?;
+    app.press_key("down")?;
+    app.press_key("o")?;
+    app.wait_for("Attach image…")?;
+    assert_eq!(
+        deck_order_on_disk(&root),
+        ["gato\n---\ncat", "", "hola\n---\nhello"],
+        "the new card sits between the selected card and the next"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_adds_a_card_above() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = two_cards_on_disk("add-above");
+    let mut app = open_spanish(&root)?;
+    app.wait_for("role:button[gato]")?;
+    app.press_key("down")?;
+    app.press_key("down")?;
+    app.press_key("a")?;
+    app.wait_for("Attach image…")?;
+    assert_eq!(
+        deck_order_on_disk(&root),
+        ["gato\n---\ncat", "", "hola\n---\nhello"],
+        "the new card sits above the selected second card"
+    );
+    Ok(())
+}
+
+#[test]
+fn move_keys_do_nothing_under_another_sort() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = two_cards_on_disk("move-other-sort");
+    let mut app = open_spanish(&root)?;
+    app.wait_for("role:button[gato]")?;
+    // Home reads by latest edit, not by the deck's order.
+    app.press("role:treeitem[Home]")?;
+    app.wait_for("role:button[hola]")?;
+    app.press_key("down")?;
+    app.press_key("down")?;
+    app.press_key("alt+up")?;
+    app.press_key("o")?;
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert_eq!(
+        deck_order_on_disk(&root),
+        ["gato\n---\ncat", "hola\n---\nhello"]
+    );
+    assert!(!app.screen().shows("Attach image…"));
+    Ok(())
+}

@@ -18,7 +18,7 @@ use std::sync::Arc;
 use crate::keymap::{Command as Key, Surface, bindings_of};
 use nsh_core::prelude::*;
 use typr_core::library::{deck_contents, selection_after_deck_delete};
-use typr_core::model::{CardMode, Id, SettingKey, SettingValue, Snapshot, Theme, ViewMode};
+use typr_core::model::{CardMode, Id, SettingKey, SettingValue, Snapshot, Sort, Theme, ViewMode};
 use typr_core::session::Queue;
 use typr_core::store::{Command, Handle, Outcome, Store};
 use typr_core::time::{Clock, SystemClock};
@@ -37,6 +37,7 @@ use crate::pages::library::{
     workspace_cards, workspace_spec,
 };
 use crate::pages::list::list;
+use crate::pages::notebook::notebook;
 use crate::pages::settings::{LibraryInfo, Values, settings};
 use crate::ui::{
     button::{Variant, action, button, icon_button},
@@ -198,6 +199,15 @@ pub fn shell_over(
             study.cram(spec);
         })
     };
+    // Adding a card beside another is a place in the deck's order, so only under Deck order.
+    let insert_card: Rc<dyn Fn(Id, bool)> = {
+        let editor = editor_ctl.clone();
+        Rc::new(move |anchor: Id, below: bool| {
+            if filter.with_untracked(|f| f.sort) == Sort::Position {
+                editor.new_card_at(state, anchor, below);
+            }
+        })
+    };
     let run = command_runner(
         nav.clone(),
         editor_ctl.clone(),
@@ -209,6 +219,7 @@ pub fn shell_over(
         panel_open,
         sidebar_open,
         cram.clone(),
+        insert_card.clone(),
     );
     bind_library_keys(screen, run.clone());
 
@@ -281,11 +292,13 @@ pub fn shell_over(
         move |name: String| act(&Action::CreateView(name))
     };
     let library_view = {
+        let insert_card = insert_card.clone();
         let editor_new = editor_ctl.clone();
         let editor_open = editor_ctl.clone();
         let nav_delete = nav.clone();
         let archive_bridge = bridge.clone();
         move || {
+            let insert_card = insert_card.clone();
             let editor_open = editor_open.clone();
             let editor_new = editor_new.clone();
             let nav_delete = nav_delete.clone();
@@ -355,6 +368,9 @@ pub fn shell_over(
                 let column_open = editor_open.clone();
                 let column_bridge = archive_bridge.clone();
                 let list_delete = nav_delete.clone();
+                let notebook_open = editor_open.clone();
+                let notebook_nav = nav_delete.clone();
+                let notebook_insert = insert_card.clone();
                 let grid_view = move || {
                     let (new_card, open, delete) = (new_card.clone(), open.clone(), delete.clone());
                     let (pin_bridge, reverse_bridge) = (pin_bridge.clone(), reverse_bridge.clone());
@@ -410,8 +426,29 @@ pub fn shell_over(
                     )
                     .into_element()
                 };
+                let notebook_view = move || {
+                    let (open, nav, insert) = (
+                        notebook_open.clone(),
+                        notebook_nav.clone(),
+                        notebook_insert.clone(),
+                    );
+                    notebook(
+                        cards,
+                        selection,
+                        move |id: Id| open.open(id),
+                        move |anchor: Id, below: bool| insert(anchor, below),
+                        move |id: Id, up: bool| nav.shift(id, up),
+                    )
+                    .into_element()
+                };
                 column
-                    .child(view_switch(view_memo, grid_view, list_view, column_view))
+                    .child(view_switch(
+                        view_memo,
+                        grid_view,
+                        list_view,
+                        column_view,
+                        notebook_view,
+                    ))
                     .into_element()
             });
             view()
@@ -665,6 +702,7 @@ fn command_runner(
     panel_open: Signal<bool>,
     sidebar_open: Signal<bool>,
     cram: Rc<dyn Fn()>,
+    insert_card: Rc<dyn Fn(Id, bool)>,
 ) -> Rc<dyn Fn(Key)> {
     Rc::new(move |command: Key| {
         tracing::debug!(command = command.name(), "keymap command");
@@ -677,6 +715,16 @@ fn command_runner(
             Key::EditCard => {
                 if let Some(id) = selection.get_untracked() {
                     editor.open(id);
+                }
+            }
+            Key::AddCardBelow | Key::AddCardAbove => {
+                if let Some(id) = selection.get_untracked() {
+                    insert_card(id, command == Key::AddCardBelow);
+                }
+            }
+            Key::MoveCardUp | Key::MoveCardDown => {
+                if let Some(id) = selection.get_untracked() {
+                    nav.shift(id, command == Key::MoveCardUp);
                 }
             }
             Key::FocusSearch => nav.focus_search(),
@@ -737,10 +785,12 @@ pub(crate) fn view_switch(
     grid: impl Fn() -> AnyElement + 'static,
     list: impl Fn() -> AnyElement + 'static,
     column: impl Fn() -> AnyElement + 'static,
+    notebook: impl Fn() -> AnyElement + 'static,
 ) -> impl IntoElement {
     dynamic(move || match view.get() {
         ViewMode::List => list(),
         ViewMode::Column => column(),
+        ViewMode::Notebook => notebook(),
         _ => grid(),
     })
 }

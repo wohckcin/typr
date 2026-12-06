@@ -132,6 +132,36 @@ pub fn workspace_spec(
     spec
 }
 
+/// The card's index among every card of its deck, trashed and archived ones included, in the
+/// store's order (`position`, then id): the index `Command::MoveCardTo` expects.
+pub fn deck_rank(snapshot: &Snapshot, card: Id) -> Option<u32> {
+    let deck = snapshot.cards.iter().find(|c| c.id == card)?.deck;
+    let mut order: Vec<(i64, Id)> = snapshot
+        .cards
+        .iter()
+        .filter(|c| c.deck == deck)
+        .map(|c| (c.position, c.id))
+        .collect();
+    order.sort_unstable();
+    order
+        .iter()
+        .position(|(_, id)| *id == card)
+        .and_then(|at| u32::try_from(at).ok())
+}
+
+/// Where `MoveCardTo` sends `card` to step it one place up or down `visible` (the cards in Deck
+/// order): the rank of the neighbour it swaps with. `None` at either end, when the neighbour is in
+/// another deck, or when `card` is not in `visible` (the caller passes it only under Deck order).
+pub fn move_target(snapshot: &Snapshot, visible: &[Id], card: Id, up: bool) -> Option<u32> {
+    let at = visible.iter().position(|id| *id == card)?;
+    let neighbour = *visible.get(if up { at.checked_sub(1)? } else { at + 1 })?;
+    let deck_of = |id| snapshot.cards.iter().find(|c| c.id == id).map(|c| c.deck);
+    if deck_of(neighbour)? != deck_of(card)? {
+        return None;
+    }
+    deck_rank(snapshot, neighbour)
+}
+
 /// The layout `key` is read in: a deck's own, else the one `scope_view` holds for every other scope.
 pub fn view_of(snapshot: &Snapshot, key: Option<&str>, scope_view: ViewMode) -> ViewMode {
     key.and_then(deck_of_key)

@@ -3,12 +3,12 @@
 use nsh_core::keymap::When;
 use nsh_core::prelude::*;
 use typr_core::library::selection_after_trash;
-use typr_core::model::{Id, Snapshot, ViewMode};
+use typr_core::model::{Id, Snapshot, Sort, ViewMode};
 use typr_core::store::Command;
 use typr_core::time::{Clock, SystemClock};
 
 use crate::components::sidebar::Sidebar;
-use crate::pages::library::{Filter, view_of, workspace_cards};
+use crate::pages::library::{Filter, move_target, view_of, workspace_cards};
 
 use super::screen::Screen;
 use super::store_bridge::StoreBridge;
@@ -90,6 +90,28 @@ impl LibraryNav {
             None => last,
         };
         self.selection.set(Some(ids[next]));
+    }
+
+    /// Steps `id` one place up or down its deck. Only under Deck order: under any other sort the
+    /// drawn order is not the deck's, so there is no place to step to.
+    pub(super) fn shift(&self, id: Id, up: bool) {
+        if self.filter.with_untracked(|f| f.sort) != Sort::Position {
+            return;
+        }
+        let snapshot = self.snapshot_signal.get_untracked();
+        let Some(position) = move_target(&snapshot, &self.visible(), id, up) else {
+            return;
+        };
+        let state = self.state;
+        self.bridge.submit(
+            Command::MoveCardTo { card: id, position },
+            true,
+            Some(Box::new(move |result| {
+                if let Err(error) = result {
+                    state.refuse(crate::logging::describe(&error));
+                }
+            })),
+        );
     }
 
     /// Moves the selection to the first or last visible card.
