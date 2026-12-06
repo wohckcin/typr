@@ -19,7 +19,18 @@ pub(crate) fn popup_surface(style: StyleRefinement) -> StyleRefinement {
 
 /// Controls shown beside their trigger without interrupting the task.
 pub fn popover(trigger: impl IntoElement, content: impl IntoElement) -> impl IntoElement {
+    aligned(Align::Center, trigger, content)
+}
+
+/// [`popover`] lined up with its trigger's leading edge, for a trigger much narrower than what it
+/// opens, which centring would push over its neighbours.
+pub fn popover_start(trigger: impl IntoElement, content: impl IntoElement) -> impl IntoElement {
+    aligned(Align::Start, trigger, content)
+}
+
+fn aligned(align: Align, trigger: impl IntoElement, content: impl IntoElement) -> impl IntoElement {
     let base = base_popover()
+        .align(align)
         .offset(px(6.0))
         .popup_style(|s: StyleRefinement| {
             let s = popup_surface(s.p_3());

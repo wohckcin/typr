@@ -8,7 +8,7 @@ use crate::pages::library::Filter;
 use crate::ui::{
     button::{Variant, button},
     input::{InputSubmit, InputValueChange, input},
-    popover::popover,
+    popover::popover_start,
     select::{SelectItem, select},
     size::Size,
     switch::switch,
@@ -154,7 +154,7 @@ pub fn filter_popover(
             )
         });
 
-    popover(
+    popover_start(
         trigger,
         view()
             .gap_3()

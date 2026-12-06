@@ -462,6 +462,12 @@ pub fn column_list_width() -> Points {
     px(280.0)
 }
 
+/// The narrowest the toolbar's search field gets as it gives the row's width to its neighbours
+/// (`72pt`): at the 960pt window a deck's whole toolbar then fits on one row.
+pub fn search_min_width() -> Points {
+    px(72.0)
+}
+
 /// The narrowest the Column view's list pane may be (`220pt`).
 pub fn column_list_min_width() -> Points {
     px(220.0)

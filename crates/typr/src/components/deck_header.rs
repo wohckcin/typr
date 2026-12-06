@@ -196,9 +196,13 @@ pub fn deck_header(
             } else {
                 ("Cram".to_owned(), HeaderAction::Cram)
             };
+            // The study filters queue cards a spec cannot name, so they have no cram.
+            let inbox = key.with(|k| k.as_deref().is_some_and(|k| k.starts_with("inbox")));
+            let off = inbox && matches!(action, HeaderAction::Cram);
             button()
                 .variant(Variant::Inverted)
                 .label(label)
+                .disabled(off)
                 .on_press(move || on_action(action.clone()))
                 .into_element()
         })
@@ -226,6 +230,7 @@ pub fn deck_header(
             group = group.child(
                 toggle()
                     .variant(ToggleVariant::Segment)
+                    .size(Size::Sm)
                     .icon(Some(SharedString::from(icon_of(mode))))
                     .accessibility_label(Some(SharedString::from(mode.label())))
                     .pressed(move || layout.get() == mode)
@@ -239,8 +244,11 @@ pub fn deck_header(
         chord if chord.is_empty() => "Search cards".to_owned(),
         chord => format!("Search cards  {chord}"),
     };
+    // It takes the toolbar's spare width, so Filter & Sort and the menu stay on the row.
     let search_field = input()
         .component_ref(&search)
+        .flex_1()
+        .min_w(tokens::search_min_width())
         .placeholder(placeholder)
         .value(move || Some(SharedString::from(filter.with(|f| f.query.clone()))))
         .on_value_change(move |ev: &InputValueChange| {
