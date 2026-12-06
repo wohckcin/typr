@@ -4,7 +4,7 @@ use nsh_base::tooltip as base_tooltip;
 use nsh_core::element::{ElNode, IntoTooltip, Prop, StyleRefinement};
 use nsh_core::prelude::*;
 
-use crate::ui::{elevation, motion, status::keycap, tokens};
+use crate::ui::{elevation, motion, status::tooltip_keycap, tokens};
 
 /// Props for [`Tooltip`].
 #[derive(Clone, PartialEq, Props)]
@@ -64,7 +64,7 @@ pub fn Tooltip(props: TooltipProps) -> impl IntoElement {
             .chord
             .get()
             .filter(|c| !c.is_empty())
-            .map(|chord| keycap().chord(chord))
+            .map(tooltip_keycap)
     }))
 }
 

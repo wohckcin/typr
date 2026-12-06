@@ -277,6 +277,28 @@ pub fn kbd_foreground() -> AdaptiveColor {
     custom_color("kbd-foreground", |t| t.muted_foreground)
 }
 
+/// Keycap fill on the tooltip bubble, which is dark in both appearances, so it takes the dark keycap.
+pub fn tooltip_kbd_surface() -> AdaptiveColor {
+    dark_in_both(kbd_surface())
+}
+
+/// Keycap border on the tooltip bubble.
+pub fn tooltip_kbd_border() -> AdaptiveColor {
+    dark_in_both(kbd_border())
+}
+
+/// Keycap label on the tooltip bubble.
+pub fn tooltip_kbd_foreground() -> AdaptiveColor {
+    dark_in_both(kbd_foreground())
+}
+
+fn dark_in_both(color: AdaptiveColor) -> AdaptiveColor {
+    AdaptiveColor {
+        light: color.dark,
+        dark: color.dark,
+    }
+}
+
 /// Cloze mask pill background.
 pub fn cloze_surface() -> AdaptiveColor {
     custom_color("cloze-surface", |t| t.muted)

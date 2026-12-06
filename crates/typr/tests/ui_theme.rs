@@ -176,3 +176,34 @@ fn mochi_typed_token_accessors_match_theme() -> Result<(), String> {
     app.wait_for("text:/all_match=true std_match=true rc=8 rk=4 mw=540 rw=708 smin=180 smax=360/")?;
     Ok(())
 }
+/// The tooltip's keycap label reads on its bubble in both appearances (WCAG AA, 4.5:1).
+#[component]
+fn TooltipKeycapContrastProbe() -> impl IntoElement {
+    typr::ui::tokens::install();
+    view().child(text(|| {
+        use typr::ui::tokens;
+        let (bubble, surface, label) = (
+            tokens::tooltip_surface(),
+            tokens::tooltip_kbd_surface(),
+            tokens::tooltip_kbd_foreground(),
+        );
+        let ratio = |bubble: Hsla, surface: Hsla, label: Hsla| {
+            let behind = bubble.blend(surface);
+            behind.blend(label).contrast_ratio(behind)
+        };
+        let light = ratio(bubble.light, surface.light, label.light);
+        let dark = ratio(bubble.dark, surface.dark, label.dark);
+        format!(
+            "readable={} light={light:.2} dark={dark:.2}",
+            light >= 4.5 && dark >= 4.5
+        )
+    }))
+}
+
+#[test]
+fn the_tooltip_keycap_reads_on_its_bubble() -> Result<(), String> {
+    let mut app =
+        Headless::start(EngineConfig::new(Root::of::<TooltipKeycapContrastProbe>())).unwrap();
+    app.wait_for("text:/readable=true/")?;
+    Ok(())
+}
