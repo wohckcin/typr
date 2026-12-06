@@ -11,6 +11,7 @@ pub mod menu;
 pub mod popover;
 pub mod rows;
 pub mod select;
+pub mod separator;
 pub mod status;
 pub mod surface;
 pub mod switch;

@@ -5,10 +5,15 @@
 //! neither a double line nor a stray one.
 
 use nsh_base::button as base_button;
-use nsh_core::element::Prop;
+use nsh_core::element::{ImageSrc, Prop};
 use nsh_core::prelude::*;
 
-use crate::ui::{motion, size::Size, tokens};
+use crate::ui::{
+    icons::{self, IconSize},
+    motion,
+    size::Size,
+    tokens,
+};
 
 /// The card holding `rows`, drawn by the caller as [`setting_row`]s.
 pub fn rows() -> View {
@@ -100,12 +105,30 @@ pub fn ListRow(props: ListRowProps, cx: Scope<ListRowEvent>) -> impl IntoElement
         .py_1()
         .rounded(tokens::radius)
         .bg(move || tokens::row_fill(props.selected.get()))
-        // Hover is a wash weaker than the selected fill, and a press deepens it; a row does not
-        // scale, because its fill is the state.
+        // Hover uses the sidebar hover wash, and a press deepens to the sidebar selection wash; a
+        // row does not scale, because its fill is the state.
         .transition_colors()
         .duration(motion::INSTANT)
-        .hover(|style| style.bg(move || tokens::hover().opacity(0.6)))
-        .active(|style| style.bg(move || tokens::hover().opacity(0.9)))
+        .hover(move |style| {
+            style.bg(move || {
+                if props.disabled.get() {
+                    tokens::row_fill(props.selected.get())
+                } else if props.selected.get() {
+                    tokens::sidebar_selected()
+                } else {
+                    tokens::sidebar_hover()
+                }
+            })
+        })
+        .active(move |style| {
+            style.bg(move || {
+                if props.disabled.get() {
+                    tokens::row_fill(props.selected.get())
+                } else {
+                    tokens::sidebar_selected()
+                }
+            })
+        })
         .focus_visible(tokens::focus_ring)
         .child(dynamic(move || {
             let glyph = props.icon.get();
@@ -114,7 +137,7 @@ pub fn ListRow(props: ListRowProps, cx: Scope<ListRowEvent>) -> impl IntoElement
             } else {
                 view()
                     .text_color(tone)
-                    .child(nsh_icon::icon(glyph))
+                    .child(icons::icon(ImageSrc::from(glyph), IconSize::Md))
                     .into_element()
             }
         }))

@@ -108,3 +108,35 @@ fn the_selected_row_wears_the_row_fill() -> Result<(), String> {
     assert_ne!(chosen, fill(&app, "src/main.rs")?);
     Ok(())
 }
+
+#[component]
+fn BadgeProbe() -> impl IntoElement {
+    typr::ui::tokens::install();
+    view().child(
+        tree()
+            .accessibility_label(Some("Deck counts".into()))
+            .items(vec![
+                TreeItemData::new("due", "Due today").badge("4"),
+                TreeItemData::new("notes", "Notes"),
+            ]),
+    )
+}
+
+#[test]
+fn a_tree_row_renders_its_optional_badge() -> Result<(), String> {
+    let mut app = start::<BadgeProbe>();
+    app.wait_for("role:treeitem[Due today]")?;
+    app.wait_for("4")?;
+    let texts: Vec<String> = app.screen().texts().iter().map(|t| t.to_string()).collect();
+    let due_idx = texts
+        .iter()
+        .position(|t| t == "Due today")
+        .ok_or_else(|| format!("missing Due today in {texts:?}"))?;
+    let badge_idx = texts
+        .iter()
+        .position(|t| t == "4")
+        .ok_or_else(|| format!("missing 4 in {texts:?}"))?;
+    assert!(due_idx < badge_idx, "{texts:?}");
+    assert!(app.screen().shows("Notes"));
+    Ok(())
+}

@@ -4,11 +4,13 @@
 use std::collections::HashMap;
 
 use nsh_base::{TreeEntry, TreeItem as BaseItem, tree as base_tree};
-use nsh_core::element::{JsObject, Prop};
+use nsh_core::element::{ImageSrc, JsObject, Prop};
 use nsh_core::prelude::*;
-use nsh_icon_lucide::Lucide;
 
-use crate::ui::{motion, tokens};
+use crate::ui::{
+    icons::{self, IconSize, Lucide},
+    motion, tokens,
+};
 
 /// An item of a [`Tree`], with the items under it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, JsObject)]
@@ -27,6 +29,9 @@ pub struct TreeItemData {
     /// Optional Lucide icon name drawn before the label.
     #[prop(default)]
     pub icon: Option<SharedString>,
+    /// Optional trailing badge label (such as a due count).
+    #[prop(default)]
+    pub badge: Option<SharedString>,
 }
 
 impl TreeItemData {
@@ -54,6 +59,12 @@ impl TreeItemData {
     /// Sets an icon glyph name for this item.
     pub fn icon(mut self, icon: impl Into<SharedString>) -> Self {
         self.icon = Some(icon.into());
+        self
+    }
+
+    /// Sets an optional trailing badge label for this item.
+    pub fn badge(mut self, badge: impl Into<SharedString>) -> Self {
+        self.badge = Some(badge.into());
         self
     }
 }
@@ -112,19 +123,27 @@ fn base_items(items: &[TreeItemData]) -> Vec<BaseItem> {
         .collect()
 }
 
-fn icons(items: &[TreeItemData], into: &mut HashMap<SharedString, SharedString>) {
+#[derive(Clone, Default, PartialEq, Eq)]
+struct RowMeta {
+    icon: Option<SharedString>,
+    badge: Option<SharedString>,
+}
+
+fn collect_meta(items: &[TreeItemData], into: &mut HashMap<SharedString, RowMeta>) {
     for item in items {
-        if let Some(icon) = item.icon.clone().filter(|g| !g.is_empty()) {
-            into.insert(item.value.clone(), icon);
+        let icon = item.icon.clone().filter(|g| !g.is_empty());
+        let badge = item.badge.clone().filter(|b| !b.is_empty());
+        if icon.is_some() || badge.is_some() {
+            into.insert(item.value.clone(), RowMeta { icon, badge });
         }
-        icons(&item.children, into);
+        collect_meta(&item.children, into);
     }
 }
 
-/// A row: indent, chevron on a folder, icon, label; filled while selected.
+/// A row: indent, chevron on a folder, icon, label, optional trailing badge; filled while selected.
 fn row(
     entry: &TreeEntry,
-    icon: Option<SharedString>,
+    meta: RowMeta,
     value: Prop<Option<SharedString>>,
     expanded: Prop<Vec<SharedString>>,
 ) -> AnyElement {
@@ -156,11 +175,14 @@ fn row(
         .transition_colors()
         .duration(motion::INSTANT)
         .hover(move |style| {
+            let selected = selected.clone();
             style.bg(move || {
                 if disabled {
                     tokens::row_fill(selected())
+                } else if selected() {
+                    tokens::sidebar_selected()
                 } else {
-                    tokens::hover()
+                    tokens::sidebar_hover()
                 }
             })
         });
@@ -174,28 +196,39 @@ fn row(
                 .justify_center()
                 .text_color(tone)
                 .child(dynamic(move || {
-                    nsh_icon::icon(if open() {
-                        Lucide::ChevronDown
-                    } else {
-                        Lucide::ChevronRight
-                    })
+                    icons::icon(
+                        if open() {
+                            Lucide::ChevronDown
+                        } else {
+                            Lucide::ChevronRight
+                        },
+                        IconSize::Sm,
+                    )
                 })),
         );
     }
-    if let Some(glyph) = icon {
-        content = content.child(view().text_color(tone).child(nsh_icon::icon(glyph)));
+    if let Some(glyph) = meta.icon {
+        content = content.child(
+            view()
+                .text_color(tone)
+                .child(icons::icon(ImageSrc::from(glyph), IconSize::Md)),
+        );
     }
-    content
-        .child(text(entry.label.clone()).text_sm().text_color(tone))
-        .into_element()
+    content = content.child(text(entry.label.clone()).text_sm().text_color(tone));
+    if let Some(badge) = meta.badge {
+        content = content
+            .child(view().flex_1())
+            .child(text(badge).text_xs().text_color(tokens::muted_foreground));
+    }
+    content.into_element()
 }
 
 /// Items that hold items, drawn as the app's rows over `nsh_base`'s tree.
 #[component]
 pub fn Tree(props: TreeProps, cx: Scope<TreeEvent>) -> impl IntoElement {
-    let icons = computed(move || {
+    let row_meta = computed(move || {
         let mut map = HashMap::default();
-        props.items.with(|items| icons(items, &mut map));
+        props.items.with(|items| collect_meta(items, &mut map));
         map
     });
     base_tree()
@@ -206,8 +239,8 @@ pub fn Tree(props: TreeProps, cx: Scope<TreeEvent>) -> impl IntoElement {
         .flex_1()
         .item_class("focus-visible:outline-2 focus-visible:outline-ring rounded")
         .render_item(move |entry: &TreeEntry| {
-            let icon = icons.with_untracked(|m| m.get(&entry.id).cloned());
-            row(entry, icon, props.value, props.expanded)
+            let meta = row_meta.with_untracked(|m| m.get(&entry.id).cloned().unwrap_or_default());
+            row(entry, meta, props.value, props.expanded)
         })
         .on_selected_change(move |id: &SharedString| {
             cx.emit(TreeEvent::ValueChange(TreeValueChange {

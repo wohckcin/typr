@@ -52,7 +52,7 @@ where
 #[derive(Clone, Copy)]
 enum Token {
     Foreground,
-    Muted,
+    Tag,
 }
 
 #[component]
@@ -62,16 +62,16 @@ fn ForegroundRef() -> impl IntoElement {
 }
 
 #[component]
-fn MutedRef() -> impl IntoElement {
+fn TagRef() -> impl IntoElement {
     typr::ui::tokens::install();
-    text("ref").text_color(typr::ui::tokens::muted_foreground)
+    text("ref").text_color(typr::ui::tokens::tag_foreground)
 }
 
 /// The packed colour `token` resolves to in `scheme`, read from a text painted with it.
 fn expected(scheme: ColorScheme, token: Token) -> u32 {
     match token {
         Token::Foreground => resolved::<ForegroundRef>(scheme, "text:ref").2,
-        Token::Muted => resolved::<MutedRef>(scheme, "text:ref").2,
+        Token::Tag => resolved::<TagRef>(scheme, "text:ref").2,
     }
 }
 
@@ -281,7 +281,7 @@ check!(
     "diagnostics",
     DiagnosticsScreen,
     "text:Slow commands",
-    Token::Muted
+    Token::Tag
 );
 check!(
     appearance_embed,

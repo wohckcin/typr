@@ -1,4 +1,4 @@
-//! Small status pieces: a badge for a short state, an empty state that names the next action.
+//! Small status pieces: a badge for a short state, a tactile keycap, and an empty state that names the next action.
 
 use nsh_core::element::Prop;
 use nsh_core::prelude::*;
@@ -13,10 +13,19 @@ pub struct BadgeProps {
     pub label: Prop<SharedString>,
 }
 
-/// A short state or count, in the muted colours.
+/// A short state or count, drawn as a borderless pill.
 #[component]
 pub fn Badge(props: BadgeProps) -> impl IntoElement {
-    chip(props.label)
+    view()
+        .px_2()
+        .py(px(1.0))
+        .rounded_full()
+        .bg(tokens::tag_surface)
+        .child(
+            text(props.label)
+                .text_xs()
+                .text_color(tokens::tag_foreground),
+        )
 }
 
 /// An empty state's props.
@@ -48,18 +57,22 @@ pub struct KeycapProps {
     pub chord: Prop<SharedString>,
 }
 
-/// A key's name, drawn as a small keycap: the badge's look on a chord.
+/// A key's name, drawn as a tactile keycap with a bottom lip.
 #[component]
 pub fn Keycap(props: KeycapProps) -> impl IntoElement {
-    chip(props.chord)
-}
-
-/// The small bordered label a badge and a keycap both draw.
-fn chip(label: Prop<SharedString>) -> impl IntoElement {
     view()
         .px_2()
-        .rounded(tokens::radius)
+        .py(px(1.0))
+        .items_center()
+        .justify_center()
+        .rounded(tokens::radius_kbd)
+        .bg(tokens::kbd_surface)
         .border_1()
-        .border_color(tokens::border)
-        .child(text(label).text_xs().text_color(tokens::muted_foreground))
+        .border_b(px(2.0))
+        .border_color(tokens::kbd_border)
+        .child(
+            text(props.chord)
+                .text_xs()
+                .text_color(tokens::kbd_foreground),
+        )
 }
