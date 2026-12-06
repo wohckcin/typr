@@ -706,8 +706,6 @@ fn delete_deck(
     });
 }
 
-/// What fills the workspace when no card is drawn: a filter that hides everything offers its reset,
-/// an empty deck offers its first card, and any other scope says why.
 /// The workspace body for the deck's view. A view without a module of its own shows the grid.
 pub(crate) fn view_switch(
     view: Memo<ViewMode>,
@@ -720,6 +718,8 @@ pub(crate) fn view_switch(
     })
 }
 
+/// What fills the workspace when no card is drawn: a filter that hides everything offers its reset,
+/// an empty deck offers its first card, and any other scope says why.
 fn workspace_empty(
     snapshot: Signal<Snapshot>,
     state: Sidebar,

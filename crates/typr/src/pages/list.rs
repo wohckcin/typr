@@ -130,11 +130,14 @@ fn row(
                 .child(text(named).text_color(tokens::foreground).truncate()),
         )
         .child(dynamic(move || tags().into_element()))
-        .child(text(schedule).text_xs().text_color(move || {
+        .child(dynamic(move || {
             if due() {
-                tokens::foreground()
+                badge().label(schedule()).into_element()
             } else {
-                tokens::muted_foreground()
+                text(schedule())
+                    .text_xs()
+                    .text_color(tokens::muted_foreground)
+                    .into_element()
             }
         }))
         .child(quick)
