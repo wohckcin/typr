@@ -11,33 +11,37 @@ mod store_bridge;
 mod study;
 
 use std::cell::Cell;
+use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::keymap::{Command as Key, Surface, bindings_of};
 use nsh_core::prelude::*;
 use typr_core::library::{deck_contents, selection_after_deck_delete};
-use typr_core::model::{Id, SettingKey, SettingValue, Snapshot, Theme, ViewMode};
+use typr_core::model::{CardMode, Id, SettingKey, SettingValue, Snapshot, Theme, ViewMode};
 use typr_core::session::Queue;
 use typr_core::store::{Command, Handle, Outcome, Store};
 use typr_core::time::{Clock, SystemClock};
 
+use crate::components::child_decks::child_decks_strip;
 use crate::components::deck_header::{HeaderAction, deck_header};
 use crate::components::sidebar::{
     Action, Group, Naming, Sidebar, deck_of_key, due_counts, items_from, key_of_selection, sidebar,
     view_of_key,
 };
 use crate::pages::diagnostics::{SlowCommand, diagnostics};
-use crate::pages::grid::{grid, tile_of};
+use crate::pages::grid::{Tile, grid, tile_of};
 use crate::pages::library::{
-    Filter, empty_message, spec_for_new_view, view_of, workspace_cards, workspace_spec,
+    Filter, child_decks, empty_message, offers_new_card, spec_for_new_view, view_of,
+    workspace_cards, workspace_spec,
 };
 use crate::pages::settings::{LibraryInfo, Values, settings};
 use crate::ui::{
-    button::{Variant, icon_button},
+    button::{Variant, action, button, icon_button},
     dialog,
     input::Input,
     resizable::sidebar_split,
+    status,
     toast::Toasts,
     tokens,
 };
@@ -215,6 +219,43 @@ pub fn shell_over(
         view_of(&snapshot, key_memo.get().as_deref(), scope_view.get())
     });
     let closed = computed(move || stopped.get());
+    let children = computed(move || {
+        let snapshot = snapshot_signal.get();
+        child_decks(&snapshot, key_memo.get().as_deref(), SystemClock.now_ms())
+    });
+    let has_children = computed(move || children.with(|c| !c.is_empty()));
+    let archived_decks = computed(move || {
+        snapshot_signal.with(|s| {
+            s.decks
+                .iter()
+                .filter(|d| d.archived)
+                .map(|d| (d.id, d.name.clone()))
+                .collect::<Vec<_>>()
+        })
+    });
+    // A card in an archived deck shows under Archived too, but only the deck restores it.
+    let archived_cards = computed(move || {
+        snapshot_signal.with(|s| {
+            let own: HashSet<Id> = s
+                .cards
+                .iter()
+                .filter(|c| c.archived)
+                .map(|c| c.id)
+                .collect();
+            tiles.with(|t| {
+                t.iter()
+                    .filter(|t| own.contains(&t.id))
+                    .cloned()
+                    .collect::<Vec<_>>()
+            })
+        })
+    });
+    let nothing_archived = computed(move || archived_decks.with(Vec::is_empty));
+    let archived_scope = computed(move || {
+        key_memo.get().as_deref() == Some("archived")
+            || filter.with(|f| f.mode == CardMode::Archived)
+    });
+    let tiles_empty = computed(move || tiles.with(Vec::is_empty));
     let on_header = header_actions(
         bridge.clone(),
         state,
@@ -240,45 +281,78 @@ pub fn shell_over(
             let editor_new = editor_new.clone();
             let nav_delete = nav_delete.clone();
             let archive_bridge = archive_bridge.clone();
-            let archived = dynamic(move || {
-                if state.selected_key().as_deref() != Some("archived") {
-                    return view().into_element();
-                }
-                let closed = stopped.get();
-                let decks: Vec<(Id, String)> = snapshot_signal.with(|s| {
-                    s.decks
-                        .iter()
-                        .filter(|d| d.archived)
-                        .map(|d| (d.id, d.name.clone()))
-                        .collect()
-                });
-                let mut list = view().gap_2();
-                for (id, name) in decks {
-                    let bridge = archive_bridge.clone();
-                    list = list.child(
-                        view()
-                            .flex_row()
-                            .items_center()
-                            .gap_2()
-                            .child(text(name))
-                            .child(
-                                crate::ui::button::button()
-                                    .variant(crate::ui::button::Variant::Ghost)
-                                    .label("Restore")
-                                    .disabled(move || closed)
-                                    .on_press(move || {
-                                        let command = Command::ArchiveDeck {
-                                            id,
-                                            archived: false,
-                                        };
-                                        submit_then(&bridge, state, command, |_| {});
-                                    }),
-                            ),
-                    );
-                }
-                list.into_element()
-            });
             let key = move || state.selected_key();
+            let open_deck = move |id: Id| state.select(&format!("deck:{id}").into());
+            let restore_deck = {
+                let bridge = archive_bridge.clone();
+                move |id: Id| {
+                    let command = Command::ArchiveDeck {
+                        id,
+                        archived: false,
+                    };
+                    submit_then(&bridge, state, command, |_| {});
+                }
+            };
+            let restore_card = {
+                let bridge = archive_bridge.clone();
+                move |id: Id| {
+                    let command = Command::ArchiveCard {
+                        id,
+                        archived: false,
+                    };
+                    submit_then(&bridge, state, command, |_| {});
+                }
+            };
+            let reset_filter = move || {
+                filter.set(
+                    snapshot_signal
+                        .with_untracked(|s| Filter::for_scope(s, state.selected_key().as_deref())),
+                )
+            };
+            let body = dynamic(move || {
+                let mut column = view().flex_1().gap_3();
+                if has_children.get() {
+                    column = column.child(child_decks_strip(children, open_deck.clone()));
+                }
+                let decks_shown = archived_scope.get() && !nothing_archived.get();
+                if tiles_empty.get() && !decks_shown {
+                    let new_card = editor_new.clone();
+                    return column
+                        .child(workspace_empty(
+                            snapshot_signal,
+                            state,
+                            filter,
+                            reset_filter,
+                            move || new_card.new_card(state),
+                        ))
+                        .into_element();
+                }
+                if archived_scope.get() {
+                    return column
+                        .child(archived_view(
+                            archived_decks,
+                            archived_cards,
+                            closed,
+                            restore_deck.clone(),
+                            restore_card.clone(),
+                        ))
+                        .into_element();
+                }
+                let new_card = editor_new.clone();
+                let open = editor_open.clone();
+                let delete = nav_delete.clone();
+                column
+                    .child(grid(
+                        tiles,
+                        selection,
+                        move || filter.with(|f| empty_message(key().as_deref(), &f.query)),
+                        || false,
+                        move || new_card.new_card(state),
+                        move |id: Id| open.open(id),
+                        move |id: Id| delete.trash_card(id),
+                    ))
+                    .into_element()
+            });
             view()
                 .flex_1()
                 .p_4()
@@ -294,17 +368,7 @@ pub fn shell_over(
                     on_save.clone(),
                     on_header.clone(),
                 ))
-                .child(archived)
-                .child(grid(
-                    tiles,
-                    selection,
-                    move || filter.with(|f| empty_message(key().as_deref(), &f.query)),
-                    // The header's New card is the one offer.
-                    || false,
-                    move || editor_new.new_card(state),
-                    move |id: Id| editor_open.open(id),
-                    move |id: Id| nav_delete.trash_card(id),
-                ))
+                .child(body)
                 .into_element()
         }
     };
@@ -604,6 +668,107 @@ fn delete_deck(
         state.select(&next.into());
         screen.set(Screen::Library);
     });
+}
+
+/// What fills the workspace when no card is drawn: a filter that hides everything offers its reset,
+/// an empty deck offers its first card, and any other scope says why.
+fn workspace_empty(
+    snapshot: Signal<Snapshot>,
+    state: Sidebar,
+    filter: Signal<Filter>,
+    reset: impl Fn() + 'static,
+    new_card: impl Fn() + 'static,
+) -> impl IntoElement {
+    let key = state.selected_key();
+    let (changed, query) = filter.with(|f| {
+        (
+            snapshot.with(|s| !f.is_default_for(s, key.as_deref())),
+            f.query.clone(),
+        )
+    });
+    let deck = key.as_deref().is_some_and(|k| k.starts_with("deck:"));
+    if changed {
+        status::empty()
+            .message("No cards match this filter")
+            .child(action(Variant::Default, "Reset filter", reset))
+            .into_element()
+    } else if deck {
+        let empty = status::empty().message("This deck is empty");
+        if offers_new_card(key.as_deref(), &query) {
+            empty
+                .child(action(Variant::Default, "New card", new_card))
+                .into_element()
+        } else {
+            empty.into_element()
+        }
+    } else {
+        status::empty()
+            .message(empty_message(key.as_deref(), &query))
+            .into_element()
+    }
+}
+
+fn restore_button(closed: Memo<bool>, on_press: impl Fn() + 'static) -> impl IntoElement {
+    button()
+        .variant(Variant::Ghost)
+        .label("Restore")
+        .disabled(move || closed.get())
+        .on_press(on_press)
+}
+
+/// The Archived view's body: the archived decks, then the archived cards, each with Restore.
+fn archived_view(
+    decks: Memo<Vec<(Id, String)>>,
+    cards: Memo<Vec<Tile>>,
+    closed: Memo<bool>,
+    restore_deck: impl Fn(Id) + Clone + 'static,
+    restore_card: impl Fn(Id) + Clone + 'static,
+) -> impl IntoElement {
+    let deck_rows = dynamic(move || {
+        let mut list = view().gap_2();
+        for (id, name) in decks.get() {
+            let restore_deck = restore_deck.clone();
+            list = list.child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .min_h(tokens::list_row_min_height())
+                    .child(text(name))
+                    .child(restore_button(closed, move || restore_deck(id))),
+            );
+        }
+        list.into_element()
+    });
+    let card_rows = virtual_list(
+        move || cards.with(Vec::len),
+        move |at| {
+            let tile = computed(move || cards.with(|t| t.get(at.index()).cloned()));
+            let restore_card = restore_card.clone();
+            view()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .min_h(tokens::list_row_min_height())
+                .child(
+                    view().flex_1().child(
+                        text(move || {
+                            tile.with(|t| t.as_ref().map(|t| t.preview.clone()).unwrap_or_default())
+                        })
+                        .truncate(),
+                    ),
+                )
+                .child(restore_button(closed, move || {
+                    if let Some(id) = tile.with(|t| t.as_ref().map(|t| t.id)) {
+                        restore_card(id);
+                    }
+                }))
+        },
+    )
+    .keys(move || cards.with(|t| t.iter().map(|t| t.id).collect::<Vec<_>>()))
+    .estimated_item_size(tokens::list_row_min_height())
+    .flex_1();
+    view().flex_1().gap_3().child(deck_rows).child(card_rows)
 }
 
 /// Submits `command`; `done` hears its outcome, and a refusal is stated in the sidebar.

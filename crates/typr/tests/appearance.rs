@@ -332,6 +332,30 @@ check!(
 );
 
 #[component]
+fn ChildDecksScreen() -> impl IntoElement {
+    typr::ui::tokens::install();
+    typr::components::child_decks::child_decks_strip(
+        computed(|| {
+            vec![typr::pages::library::ChildDeck {
+                id: 2,
+                name: "Verbs".to_owned(),
+                cards: 3,
+                due: 1,
+            }]
+        }),
+        |_| {},
+    )
+}
+
+check!(
+    appearance_child_decks,
+    "child_decks",
+    ChildDecksScreen,
+    "text:Verbs",
+    Token::Foreground
+);
+
+#[component]
 fn DeckHeaderScreen() -> impl IntoElement {
     typr::ui::tokens::install();
     let mut snapshot = typr_core::model::Snapshot::default();
@@ -404,7 +428,13 @@ fn every_screen_has_a_light_and_dark_check() {
         "a page was added without a light/dark check"
     );
     assert_eq!(
-        ["deck_header", "embed", "filter_popover", "sidebar"],
+        [
+            "child_decks",
+            "deck_header",
+            "embed",
+            "filter_popover",
+            "sidebar"
+        ],
         typr::components::NAMES,
         "a component was added without a light/dark check"
     );

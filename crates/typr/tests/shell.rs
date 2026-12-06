@@ -1184,7 +1184,7 @@ fn deleting_a_diagram_card_from_the_editor_trashes_it() -> Result<(), String> {
     app.wait_for("Clear the diagram…")?;
     app.press("role:button[Delete]")?;
     app.wait_for_gone("Clear the diagram…", std::time::Duration::from_secs(5))?;
-    app.wait_for("This deck has no cards yet")?;
+    app.wait_for("This deck is empty")?;
     let reader = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();
     assert!(
         reader
@@ -1937,5 +1937,125 @@ fn switching_decks_clears_the_search() -> Result<(), String> {
     app.press("role:treeitem[Biology]")?;
     app.wait_for("perro")?;
     assert_eq!(app.screen().input_text("text:/^Search cards/")?, Some(""));
+    Ok(())
+}
+
+#[test]
+fn child_decks_open_on_press() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let mut app = open_library(&nested_on_disk("child-open"));
+    app.wait_for("role:treeitem[Spanish]")?;
+    app.press("role:treeitem[Spanish]")?;
+    app.wait_for("role:button[Open Verbs]")?;
+    app.press("role:button[Open Verbs]")?;
+    // Verbs is empty, and Spanish's own card is no longer shown.
+    app.wait_for("This deck is empty")?;
+    app.wait_for_gone("gato", FIVE)?;
+    assert_eq!(app.screen().count("text:›")?, 2);
+    Ok(())
+}
+
+#[test]
+fn an_archived_child_is_not_shown() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = nested_on_disk("child-archived");
+    let db = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();
+    let verbs = db
+        .snapshot()
+        .unwrap()
+        .decks
+        .iter()
+        .find(|d| d.name == "Verbs")
+        .unwrap()
+        .id;
+    db.apply(
+        &typr_core::store::Command::ArchiveDeck {
+            id: verbs,
+            archived: true,
+        },
+        0,
+    )
+    .unwrap();
+    let mut app = open_library(&root);
+    app.wait_for("role:treeitem[Spanish]")?;
+    app.press("role:treeitem[Spanish]")?;
+    app.wait_for("gato")?;
+    assert_eq!(app.screen().count("role:button[Open Verbs]")?, 0);
+    Ok(())
+}
+
+#[test]
+fn a_filtered_empty_deck_offers_reset() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let mut app = open_library(&filter_on_disk("child-reset"));
+    app.wait_for("gamma")?;
+    app.type_text("text:/^Search cards/", "zzz")?;
+    app.wait_for("No cards match this filter")?;
+    app.press("role:button[Reset filter]")?;
+    app.wait_for("gamma")?;
+    assert_eq!(app.screen().input_text("text:/^Search cards/")?, Some(""));
+    Ok(())
+}
+
+#[test]
+fn an_empty_deck_offers_new_card() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = empty_library_on_disk("child-empty");
+    let mut app = open_library(&root);
+    app.wait_for("role:treeitem[Spanish]")?;
+    app.press("role:treeitem[Spanish]")?;
+    app.wait_for("This deck is empty")?;
+    // The header's button is first; the empty state's is the second.
+    app.press("role:button[New card] >> nth=1")?;
+    app.wait_for("Attach image…")?;
+    let reader = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();
+    assert_eq!(reader.snapshot().unwrap().cards.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn archived_cards_and_decks_restore() -> Result<(), String> {
+    use typr_core::store::Command;
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = nested_on_disk("archived-restore");
+    let db = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();
+    let snapshot = db.snapshot().unwrap();
+    let verbs = snapshot
+        .decks
+        .iter()
+        .find(|d| d.name == "Verbs")
+        .unwrap()
+        .id;
+    let card = snapshot.cards[0].id;
+    db.apply(
+        &Command::ArchiveDeck {
+            id: verbs,
+            archived: true,
+        },
+        0,
+    )
+    .unwrap();
+    db.apply(
+        &Command::ArchiveCard {
+            id: card,
+            archived: true,
+        },
+        0,
+    )
+    .unwrap();
+    let before = db.snapshot().unwrap().cards[0].due_at;
+    let mut app = open_library(&root);
+    app.wait_for("Archived")?;
+    app.press("Archived")?;
+    app.wait_for("role:button[Restore] >> nth=1")?;
+    assert_eq!(app.screen().count("role:button[Restore]")?, 2);
+    app.press("role:button[Restore] >> nth=0")?;
+    app.wait_for_gone("role:button[Restore] >> nth=1", FIVE)?;
+    app.press("role:button[Restore] >> nth=0")?;
+    app.wait_for("Nothing is archived")?;
+    let after = db.snapshot().unwrap();
+    assert!(after.decks.iter().all(|d| !d.archived));
+    assert!(!after.cards[0].archived);
+    assert_eq!(after.cards[0].due_at, before);
     Ok(())
 }
