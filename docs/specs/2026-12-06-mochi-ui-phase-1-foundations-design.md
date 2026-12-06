@@ -144,7 +144,7 @@ Mochi's `colors.css` uses crisp neutral grays (`#ffffff` / `#f7f7f7` in light; `
 | `progress-fill-red` | `rgb(209, 179, 173)` | `rgb(85, 58, 58)` | Danger / overdue progress fill |
 | `switch-off` | `rgba(135, 131, 120, 0.3)` | `rgba(202, 204, 206, 0.25)` | Switch track off |
 | `switch-on` | `rgb(58, 151, 212)` | `rgb(58, 151, 212)` | Switch track on |
-| `sidebar-hover` | `rgba(51, 51, 51, 0.03)` | `rgba(83, 83, 84, 0.2)` | Sidebar item hover |
+| `sidebar-hover` | `rgba(51, 51, 51, 0.03)` | `rgba(83, 83, 84, 0.12)` | Sidebar item hover (dark lowered from Mochi's 0.2, which equals `sidebar-selected` and hid the hover/selected difference) |
 | `sidebar-selected` | `rgba(51, 51, 51, 0.06)` | `rgba(83, 83, 84, 0.2)` | Sidebar item selected |
 | `input-border-active` | `rgba(51, 51, 51, 0.2)` | `rgba(255, 255, 255, 0.3)` | Active input border |
 | `input-placeholder` | `rgba(51, 51, 51, 0.35)` | `rgba(255, 255, 255, 0.35)` | Input placeholder text |
@@ -195,7 +195,7 @@ Because `nsh_core::effects::BoxShadow` takes concrete `Color` layers (not `Adapt
 - **`checkbox.rs`**:
   - `16×16` box, `radius_kbd` (`4pt`), `button_surface` + `button_border` when unchecked, `primary` + `primary_border` + `Lucide::Check` icon when checked.
 - **`dialog.rs`**:
-  - Centered modal dialog over translucent `modal_backdrop` (replacing the current full-screen opaque `background`!), containing a centered card with `modal` bg, `radius`, `border_1` `card_border`, `elevation::popup()`, and `max_w` sensible modal constraint (via token in `tokens.rs`). Preserves `nsh_base::dialog` `on_cancel` (Escape & backdrop click) and existing callers (`shell/mod.rs`, `ui_gallery.rs`).
+  - Centered modal dialog over translucent `modal_backdrop` (replacing the current full-screen opaque `background`!), containing a centered card with `modal` bg, `radius_card` (8pt, as Mochi's cards), `border_1` `card_border`, `elevation::popup()`, and `max_w` sensible modal constraint (via token in `tokens.rs`). Preserves `nsh_base::dialog` `on_cancel` (Escape & backdrop click) and existing callers (`shell/mod.rs`, `ui_gallery.rs`).
 - **`menu.rs`, `popover.rs`, `select.rs`**:
   - Share Mochi's floating popup surface: `popover` bg, `radius`, `border_1` `card_border`, `elevation::popup()`.
 - **`toggle.rs`, `tabs.rs`**:
@@ -204,9 +204,9 @@ Because `nsh_core::effects::BoxShadow` takes concrete `Color` layers (not `Adapt
   - Sidebar/list washes using `sidebar_hover` and `sidebar_selected`, `radius` (`6pt`).
   - `TreeItemData`: add optional `badge: Option<SharedString>` (default `None`) rendered right-aligned in muted text so Phase 2 can display due counts cleanly without encoding them into the label string; existing callers stay unchanged.
 - **`progress.rs` *(new)***:
-  - Wraps `nsh_base::progress`. `6pt` tall rounded track (`progress_track`), animated indicator bar (`ProgressTone::{Muted, Strong, Danger}` -> `progress_fill`, `progress_fill_strong`, `progress_fill_red`), `motion::FAST` width transition (skipped when `reduce_motion()`).
+  - Wraps `nsh_base::progress`. `6pt` tall rounded track (`progress_track`), animated indicator bar (`ProgressTone::{Muted, Strong, Danger}` -> `progress_fill`, `progress_fill_strong`, `progress_fill_red`), `motion::FAST` fill colour transition (skipped when `reduce_motion()`). The determinate width follows `nsh_base::progress` layout directly, with no width motion.
 - **`tooltip.rs` *(new)***:
-  - Wraps `nsh_base::tooltip`. Floating dark pill (`tooltip_surface` bg, `tooltip_foreground` text, `radius_kbd`, `elevation::tooltip()`, optional `Keycap` hint).
+  - Wraps `nsh_base::tooltip`. Floating dark pill (`tooltip_surface` bg, `tooltip_foreground` text, `radius_kbd`, `elevation::tooltip()`, optional `Keycap` hint). The bubble is dark in both appearances, so its keycap takes the dark keycap colours in both (`tokens::tooltip_kbd_*`); the light keycap's label measures 1.28:1 on it.
 - **`separator.rs` *(new)***:
   - `1pt` horizontal or vertical hairline using `tokens::border` (or `sidebar_border`).
 
@@ -214,7 +214,7 @@ Because `nsh_core::effects::BoxShadow` takes concrete `Color` layers (not `Adapt
 
 - **`tests/ui_theme.rs`**: Verify `Theme::from_json_lenient(THEME)` produces zero ignored tokens, `tokens::radius().0 == 6.0`, `tokens::radius_card().0 == 8.0`, `tokens::radius_kbd().0 == 4.0`, and every new Light/Dark custom token resolves cleanly.
 - **`tests/ui_gallery.rs`**: Extend the gallery and its headless tests to render and exercise `Variant::Inverted`, `IconButton`, `DashedCard`, `Keycap`, `Badge`, `Progress`, `Tooltip`, `Separator`, and centered `Dialog` dismissal.
-- **`DESIGN.md`**: Add `Progress` indicator width transition and `Tooltip` entrance/exit to the Motion Inventory, and record the macOS host visual verification of the gallery and app in Light and Dark modes.
+- **`DESIGN.md`**: Add `Progress` fill colour transition and `Tooltip` entrance/exit to the Motion Inventory, and record the macOS host visual verification of the gallery and app in Light and Dark modes.
 - **Full suite**: `cargo test --workspace`, `nsh check`, `nsh test`, and `nsh test --target macos` (including visual inspection on macOS host).
 
 ## What's Left to the Builder
