@@ -88,10 +88,12 @@ explains. The line is revisited if the sidebar measures its rows for another rea
 
 ## Shared controls and overlays
 
+`ui::dialog` plays in the running app (command palette and shortcut panel). `ui::progress` and `ui::tooltip` are Phase 1 primitives exercised in `crates/typr/tests/ui_gallery.rs` until Phases 4 and 6 wire them into screens.
+
 | Change | Motion | Reduced motion | Kind |
 |---|---|---|---|
-| Progress indicator updates | `transition_all` width and fill transition, `FAST` (in `ui::progress`) | instant (no transition) | plays |
-| Tooltip shows and hides | `transition_all` fade and scale from/to `ENTER_SCALE` at `0.0` opacity, `FAST` (in `ui::tooltip`) | instant (no transition) | plays |
+| Progress indicator updates | `transition_all` width and fill transition, `FAST` (in `ui::progress`) | instant (no transition) | plays in `ui_gallery` |
+| Tooltip shows and hides | `transition_all` fade and scale from/to `ENTER_SCALE` at `0.0` opacity, `FAST` (in `ui::tooltip`) | instant (no transition) | plays in `ui_gallery` |
 | Centered dialog opens and closes | `nsh/base`'s `ModalAnimation::Fade` (in `ui::dialog`) | `ModalAnimation::None` (instant) | plays |
 
 ## Elements
@@ -164,3 +166,17 @@ The hover wash and the press scale are the exception that needs a picture, becau
 keeps no view style and cannot take one. `desktop.test.tsx` hovers a button on the macOS host and asserts
 the screenshot changed, and skips that step where the app opens as a phone. The half-point colours and
 the state roles are unit-tested in `ui/components/button.rs`, where they need no reactive runtime.
+
+### Review on the macOS host, 960 × 640 pt, light and dark (Mochi Phase 1)
+
+Run on the macOS development host (`nsh test --target macos`) against a throwaway `TYPR_DATA_DIR` at
+`960 × 640` (`bin/typr_nsh.rs` window size) with Light and Dark toggled in Settings → Theme, inspecting
+captures of Settings, the Library, the centered Command palette (`⌘K`), and the Card editor, alongside
+`tests/desktop.test.tsx`, `tests/appearance.rs`, `tests/ui_theme.rs`, and `tests/ui_gallery.rs`.
+
+| Group | Verdict |
+|---|---|
+| Colour and surfaces | passed: Light and Dark Mochi tokens render with crisp contrast across `card`, `modal`, `modal_backdrop`, recessed `input`, `button_surface`, `primary`/`destructive` fills, `tag_surface` badges, `kbd_surface` keycaps, `1pt` hairlines, and `elevation::{card,button,popup}` shadows; switching Light/Dark in Settings repaints the window cleanly |
+| Radius, typography, spacing | passed at `960 × 640`: `radius` (`6pt`) on buttons/inputs/sidebar rows, `radius_card` (`8pt`) on Settings card and centered Command palette, `radius_kbd` (`4pt`) with `2pt` bottom lip on keycaps, pill `Badge`s, and `16pt` Lucide sidebar icons align without mid-word breaks |
+| Hover, pressed | passed: `tests/desktop.test.tsx` (`a button answers the pointer where there is one`) verified pointer hover screenshot change on `New card` on `--target macos`; `PRESS_SCALE` / `PRESS_SCALE_ICON` and `reduce_motion()` branches are verified in `tests/ui_button.rs` and `tests/ui_gallery.rs` |
+| Phase 1 primitives & pending layout (Phases 2–7) | `Variant::Inverted`, `IconButton`, `DashedCard`, `Tree` badges, `Progress`, and `Tooltip` are verified in `tests/ui_gallery.rs` and await screen integration in Phases 2–7; at `960 × 640` the Settings Diagnostics row still clips at the bottom edge, Library empty state still uses the pre-Phase-3 button, and Editor keeps the pre-Phase-5 split layout |
