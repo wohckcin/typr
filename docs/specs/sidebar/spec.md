@@ -14,13 +14,11 @@ The sidebar SHALL default to `240` points wide, SHALL allow pointer resizing bet
 - **WHEN** the user drags the splitter between the sidebar and the work area
 - **THEN** the sidebar width updates within `180..=360` points and the work area adjusts beside it
 
-#### Known limits
-- Keyboard resizing is not available: `nsh_base` 0.8.0 handles take pointer and screen-reader increment/decrement only; keys reach inputs and surface bindings only.
-- Sidebar width and collapsed state are not persisted yet.
-
 #### Scenario: Collapsing hides the column and offers unhide
 - **WHEN** the user activates the collapse toggle
 - **THEN** the sidebar hides and an unhide button appears in the top-left of the work area
+
+Known limits: keyboard resizing is not available (`nsh_base` 0.8.0 handles take pointer and screen-reader increment/decrement only; keys reach inputs and surface bindings only), and sidebar width and collapsed state are not persisted yet.
 
 ### Requirement: The sidebar groups navigation, decks, tags, views, and utilities
 

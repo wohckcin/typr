@@ -14,6 +14,17 @@ test("the app opens with its navigation", async () => {
   expect(app.texts()).not.toContain("Library open");
 });
 
+test("the search field is on the library screen and the chord reaches it", async () => {
+  const app = await open("..");
+  // `text:` matches an input's placeholder, which is the field's only name.
+  await app.waitFor("text:/^Search cards/");
+  await app.keyboard.press("/");
+  await app.type("text:/^Search cards/", "ga");
+  // The field's contents cannot be read back on the host, so the test proves the field is reachable
+  // and the chord and keystrokes leave the screen standing, not what it then holds.
+  expect(app.texts()).toContain("Home");
+});
+
 test("the Jump-to trigger is on the library screen", async () => {
   const app = await open("..");
   await app.waitFor("text:Jump to…");
