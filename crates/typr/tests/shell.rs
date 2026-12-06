@@ -2524,7 +2524,11 @@ fn TableProbe() -> impl IntoElement {
 }
 
 fn start_table() -> Result<Headless, String> {
-    let mut app = Headless::start(EngineConfig::new(Root::of::<TableProbe>())).unwrap();
+    let mut config = EngineConfig::new(nsh_testing::windowed_root::<TableProbe>());
+    // A desktop, where Tab stops at the table as well as at fields.
+    config.environment.os = nsh_core::platform::Os::MacOs;
+    let mut app = Headless::start(config).unwrap();
+    app.first_render()?;
     in_the_real_window(&mut app)?;
     app.wait_for("text:alfa")?;
     Ok(app)
@@ -2576,6 +2580,20 @@ fn pressing_a_selected_row_opens_it() -> Result<(), String> {
     app.press("text:beta")?;
     app.wait_for("text:chosen=Some(2) opened=None")?;
     app.press("text:beta")?;
+    app.wait_for("text:chosen=Some(2) opened=Some(2)")?;
+    Ok(())
+}
+
+#[test]
+fn the_tables_own_keys_move_the_chosen_card() -> Result<(), String> {
+    let mut app = start_table()?;
+    // Tab gives the table the keyboard; its arrows and Enter act on the workspace's card.
+    app.press_key("tab")?;
+    app.press_key("down")?;
+    app.wait_for("text:chosen=Some(1) opened=None")?;
+    app.press_key("down")?;
+    app.wait_for("text:chosen=Some(2) opened=None")?;
+    app.press_key("enter")?;
     app.wait_for("text:chosen=Some(2) opened=Some(2)")?;
     Ok(())
 }

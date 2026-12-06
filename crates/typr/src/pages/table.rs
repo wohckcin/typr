@@ -97,6 +97,7 @@ pub fn table(
                     chosen.set(Some(*id));
                 }
             })
+            .on_selection_changed(move |id: &Id| chosen.set(Some(*id)))
             .on_header_pressed(move |key: &SharedString| {
                 let Some(sort) = COLUMNS
                     .iter()

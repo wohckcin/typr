@@ -2,6 +2,9 @@
 //! only making the rows in view, column resizing and what a screen reader hears; this names the
 //! columns and rows by the app's ids and paints the header, rows and selection.
 
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
 use nsh_base::text_view::PartStyle;
 use nsh_base::{
     DataTable as BaseTable, DataTableColumn, DataTablePress, DataTableRows, DataTableSelection,
@@ -62,9 +65,12 @@ pub struct Sorted {
 /// What a data table reports.
 #[derive(Debug, Clone, PartialEq, Event)]
 pub enum DataTableEvent {
-    /// A row was pressed: its id.
+    /// A row was pressed, or Enter was pressed on the table's row: its id.
     #[args(id)]
     RowPressed(Id),
+    /// The table's own keys moved its selection to a row: its id.
+    #[args(id)]
+    SelectionChanged(Id),
     /// A sortable column's header was pressed: its key.
     #[args(key)]
     HeaderPressed(SharedString),
@@ -138,6 +144,20 @@ pub fn DataTable(props: DataTableProps, cx: Scope<DataTableEvent>) -> impl IntoE
     // The widths the user dragged to, by key; a column not dragged keeps its own.
     let widths = signal(Vec::<(SharedString, Points)>::new());
     let table = component_ref::<BaseTable>();
+    let id_at = move |row: u32| props.row_ids.with(|ids| ids.get(row as usize).copied());
+    // A press reports its selection before the press itself, so a selection change waits a turn:
+    // the press that follows takes it over, and a key's change is reported on its own.
+    let pending = Rc::new(Cell::new(None::<u32>));
+    let report = Rc::new(RefCell::new(None::<Spawned<()>>));
+    let flush = {
+        let pending = pending.clone();
+        move || {
+            if let Some(id) = pending.take().and_then(id_at) {
+                cx.emit(DataTableEvent::SelectionChanged(id));
+            }
+        }
+    };
+    let (press_pending, activate_flush) = (pending.clone(), flush.clone());
     let columns = move || {
         let dragged = widths.get();
         props.columns.with(|columns| {
@@ -215,10 +235,19 @@ pub fn DataTable(props: DataTableProps, cx: Scope<DataTableEvent>) -> impl IntoE
             if let Some(api) = table.api::<nsh_base::DataTableApi>() {
                 api.blur();
             }
-            if let Some(id) = props
-                .row_ids
-                .with(|ids| ids.get(press.row as usize).copied())
-            {
+            press_pending.set(None);
+            if let Some(id) = id_at(press.row) {
+                cx.emit(DataTableEvent::RowPressed(id));
+            }
+        })
+        .on_selection_change(move |selection: &Option<DataTableSelection>| {
+            pending.set(selection.and_then(|s| s.row));
+            let flush = flush.clone();
+            *report.borrow_mut() = Some(spawn(async move { flush() }));
+        })
+        .on_row_activate(move |row: &u32| {
+            activate_flush();
+            if let Some(id) = id_at(*row) {
                 cx.emit(DataTableEvent::RowPressed(id));
             }
         })
