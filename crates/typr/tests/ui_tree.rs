@@ -230,8 +230,14 @@ fn a_narrow_tree_row_truncates_label_without_clipping_its_badge() -> Result<(), 
         .ok_or("missing layout for badge 99")?;
 
     assert!(!badge.hidden, "badge must stay visible in narrow container");
-    assert!(!badge.clipped, "badge must not be clipped in narrow container");
-    assert!(badge.bounds.size.width.0 > 0.0, "badge must keep non-zero width");
+    assert!(
+        !badge.clipped,
+        "badge must not be clipped in narrow container"
+    );
+    assert!(
+        badge.bounds.size.width.0 > 0.0,
+        "badge must keep non-zero width"
+    );
     assert!(
         label.bounds.size.width.0 < 160.0,
         "label should flex inside 160pt container: {:?}",

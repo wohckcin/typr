@@ -13,13 +13,7 @@ const fn rgba_color(r: u8, g: u8, b: u8, a: f32) -> Color {
     .to_packed()
 }
 
-const fn layer(
-    offset: (f32, f32),
-    blur: f32,
-    spread: f32,
-    color: Color,
-    inset: bool,
-) -> BoxShadow {
+const fn layer(offset: (f32, f32), blur: f32, spread: f32, color: Color, inset: bool) -> BoxShadow {
     BoxShadow {
         offset_x: Points(offset.0),
         offset_y: Points(offset.1),
@@ -112,7 +106,11 @@ mod tests {
         for (name, light, dark) in [
             ("card", CARD_LIGHT, CARD_DARK),
             ("button", BUTTON_LIGHT, BUTTON_DARK),
-            ("inverted_button", INVERTED_BUTTON_LIGHT, INVERTED_BUTTON_DARK),
+            (
+                "inverted_button",
+                INVERTED_BUTTON_LIGHT,
+                INVERTED_BUTTON_DARK,
+            ),
             ("popup", POPUP_LIGHT, POPUP_DARK),
             ("tooltip", TOOLTIP_LIGHT, TOOLTIP_DARK),
         ] {

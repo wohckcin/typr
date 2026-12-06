@@ -219,9 +219,8 @@ fn styled_button(
     // NSH's `disabled(true)` removes a view from Tab order, so `focusable_when_disabled` and
     // `pending` keep `disabled(false)` on the base button while refusing presses and dimming
     // visually, matching ui-sdk.
-    let natively_disabled = move || {
-        disabled.get() && !focusable_when_disabled.is_some_and(|focusable| focusable.get())
-    };
+    let natively_disabled =
+        move || disabled.get() && !focusable_when_disabled.is_some_and(|focusable| focusable.get());
     let blocked = computed(move || disabled.get() || pending.get());
 
     let styled = base_button()
@@ -277,9 +276,7 @@ fn styled_button(
             .border_b(px(2.0))
             .border_color(tokens::button_border),
         Variant::Inverted => elevation::inverted_button(styled),
-        Variant::Destructive => styled
-            .border_1()
-            .border_color(tokens::destructive_border),
+        Variant::Destructive => styled.border_1().border_color(tokens::destructive_border),
         Variant::Ghost => styled,
     }
 }
@@ -524,10 +521,11 @@ mod tests {
             }))
         }
 
-        let mut app = nsh_testing::Headless::start(nsh_engine::EngineConfig::new(
-            nsh_engine::Root::of::<ThemeProbe>(),
-        ))
-        .unwrap();
+        let mut app =
+            nsh_testing::Headless::start(nsh_engine::EngineConfig::new(nsh_engine::Root::of::<
+                ThemeProbe,
+            >()))
+            .unwrap();
         app.wait_for("all-distinct")?;
         Ok(())
     }

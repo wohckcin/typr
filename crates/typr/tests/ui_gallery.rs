@@ -560,20 +560,18 @@ fn tooltip_renders_label_and_keycap_when_open() -> Result<(), String> {
     fn TooltipProbe() -> impl IntoElement {
         typr::ui::tokens::install();
         let shown = signal(false);
-        view()
-            .p_6()
-            .child(
-                button()
-                    .variant(Variant::Default)
-                    .label("Inspect")
-                    .on_press(move || shown.set(true))
-                    .tooltip(
-                        tooltip()
-                            .open(move || Some(shown.get()))
-                            .label("Hint")
-                            .chord("⌘K"),
-                    ),
-            )
+        view().p_6().child(
+            button()
+                .variant(Variant::Default)
+                .label("Inspect")
+                .on_press(move || shown.set(true))
+                .tooltip(
+                    tooltip()
+                        .open(move || Some(shown.get()))
+                        .label("Hint")
+                        .chord("⌘K"),
+                ),
+        )
     }
 
     let mut app = Headless::start(EngineConfig::new(Root::of::<TooltipProbe>())).unwrap();
@@ -615,9 +613,11 @@ fn centered_dialog_closes_via_escape_and_backdrop() -> Result<(), String> {
                         .on_press(move || open.set(false)),
                 )
             }))
-            .child(dialog_sized(sized_open, tokens::reading_max_width(), move || {
-                text("Wide modal")
-            }))
+            .child(dialog_sized(
+                sized_open,
+                tokens::reading_max_width(),
+                move || text("Wide modal"),
+            ))
     }
 
     let mut app = Headless::start(EngineConfig::new(Root::of::<DialogProbe>())).unwrap();
@@ -752,7 +752,10 @@ fn indeterminate_progress_renders_visible_segment_with_none_value() -> Result<()
         .map(|a| (a.min, a.max, a.now))
         .collect();
     assert_eq!(seen.first().copied(), Some((Some(0.0), Some(100.0), None)));
-    assert_eq!(seen.last().copied(), Some((Some(0.0), Some(100.0), Some(75.0))));
+    assert_eq!(
+        seen.last().copied(),
+        Some((Some(0.0), Some(100.0), Some(75.0)))
+    );
     Ok(())
 }
 
@@ -770,7 +773,10 @@ fn menu_highlights_focused_item_on_keyboard_navigation() -> Result<(), String> {
             .p_4()
             .gap_2()
             .child(menu(
-                button().variant(Variant::Default).label("Actions").on_press(|| {}),
+                button()
+                    .variant(Variant::Default)
+                    .label("Actions")
+                    .on_press(|| {}),
                 commands,
             ))
             .child(text(move || format!("chosen={}", chosen.get())))
