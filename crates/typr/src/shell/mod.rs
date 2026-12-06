@@ -200,11 +200,13 @@ pub fn shell_over(
         let study_ctl = study_ctl.clone();
         let nav_delete = nav.clone();
         let deck_bridge = bridge.clone();
+        let archive_bridge = bridge.clone();
         move || {
             let editor_new = editor_new.clone();
             let editor_open = editor_open.clone();
             let nav_delete = nav_delete.clone();
             let deck_bridge = deck_bridge.clone();
+            let archive_bridge = archive_bridge.clone();
             let review = |label: &'static str, count: Memo<usize>, queue: Queue| {
                 let study = study_ctl.clone();
                 dynamic(move || {
@@ -266,6 +268,44 @@ pub fn shell_over(
                     })
                     .into_element()
             });
+            let archived = dynamic(move || {
+                if state.selected_key().as_deref() != Some("archived") {
+                    return view().into_element();
+                }
+                let closed = stopped.get();
+                let decks: Vec<(Id, String)> = snapshot_signal.with(|s| {
+                    s.decks
+                        .iter()
+                        .filter(|d| d.archived)
+                        .map(|d| (d.id, d.name.clone()))
+                        .collect()
+                });
+                let mut list = view().gap_2();
+                for (id, name) in decks {
+                    let bridge = archive_bridge.clone();
+                    list = list.child(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .child(text(name))
+                            .child(
+                                crate::ui::button::button()
+                                    .variant(crate::ui::button::Variant::Ghost)
+                                    .label("Restore")
+                                    .disabled(move || closed)
+                                    .on_press(move || {
+                                        let command = Command::ArchiveDeck {
+                                            id,
+                                            archived: false,
+                                        };
+                                        submit_then(&bridge, state, command, |_| {});
+                                    }),
+                            ),
+                    );
+                }
+                list.into_element()
+            });
             let key = move || state.selected_key();
             view()
                 .flex_1()
@@ -287,6 +327,7 @@ pub fn shell_over(
                         )
                         .child(deck_delete),
                 )
+                .child(archived)
                 .child(
                     input()
                         .component_ref(&search_handle)
@@ -356,19 +397,7 @@ pub fn shell_over(
             Screen::Library => untracked(&library_view),
         }
     });
-    let work_area = view().flex_1().child(screens).child(dynamic(move || {
-        // Hidden, the column leaves one way back: a control over the work area's top-left.
-        (!sidebar_open.get()).then(|| {
-            view().absolute().top_2().left_2().child(
-                icon_button()
-                    .icon(Lucide::PanelLeftOpen)
-                    .accessible("Show sidebar")
-                    .test_id("faux-unhide-sidebar")
-                    .variant(Variant::Ghost)
-                    .on_press(move || sidebar_open.set(true)),
-            )
-        })
-    }));
+    let work_area = view().flex_1().child(screens);
 
     // The system title bar is hidden (`App`'s window): the shell starts below the window buttons, and a
     // strip over that space moves the window.
@@ -393,6 +422,27 @@ pub fn shell_over(
             sidebar(state, act),
             work_area,
         ))
+        .child(dynamic(move || {
+            // Hidden, the column leaves one way back: in the title bar, right of the window buttons
+            // and after the drag strip, so it paints above it and stays pressable.
+            (!sidebar_open.get()).then(|| {
+                view()
+                    .absolute()
+                    .top_0()
+                    .left(tokens::traffic_light_inset())
+                    .h(bar)
+                    .flex_row()
+                    .items_center()
+                    .child(
+                        icon_button()
+                            .icon(Lucide::PanelLeftOpen)
+                            .accessible("Show sidebar")
+                            .test_id("faux-unhide-sidebar")
+                            .variant(Variant::Ghost)
+                            .on_press(move || sidebar_open.set(true)),
+                    )
+            })
+        }))
         .child(dialog::dialog_flush(
             palette_open,
             tokens::jump_to_max_width(),
@@ -412,7 +462,13 @@ pub fn shell_over(
                             // Close first: a command may open a dialog of its own.
                             dismiss();
                             match jump_of(id) {
-                                Some(Jump::Command(command)) => run(command),
+                                Some(Jump::Command(command)) => {
+                                    // Library commands act on the library, so show it first.
+                                    if !matches!(screen.get_untracked(), Screen::Library) {
+                                        screen.set(Screen::Library);
+                                    }
+                                    run(command)
+                                }
                                 Some(Jump::Deck(deck)) => {
                                     state.select(&format!("deck:{deck}").into());
                                     screen.set(Screen::Library);

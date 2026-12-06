@@ -129,7 +129,6 @@ fn the_settings_row_opens_settings_and_escape_returns() -> Result<(), String> {
     Ok(())
 }
 
-/// A library in a temporary folder: one deck with one card, so `App` opens it from the environment.
 /// The headless default viewport is about 390pt wide and drops views whose origin is past its right edge,
 /// so the deck toolbar's "Delete deck" button (at x=390 with the 240pt sidebar) vanishes; the app's real
 /// window is `tokens::window_size()`.
@@ -137,6 +136,7 @@ fn in_the_real_window(app: &mut Headless) -> Result<(), String> {
     app.set_viewport(typr::ui::tokens::window_size())
 }
 
+/// A library in a temporary folder: one deck with one card, so `App` opens it from the environment.
 fn library_on_disk(name: &str) -> std::path::PathBuf {
     let root = std::env::temp_dir().join(format!("typr-shell-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
@@ -1294,6 +1294,37 @@ fn archiving_the_selected_deck_moves_to_its_parent_or_all_cards() -> Result<(), 
     app.press("Deck actions")?;
     app.press("Archive")?;
     wait_selected(&mut app, "role:treeitem[All cards]")?;
+    Ok(())
+}
+
+#[test]
+fn an_archived_deck_is_restored_from_the_archived_view() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let mut app = open_library(&library_on_disk("menu-restore"));
+    app.wait_for("role:treeitem[Spanish]")?;
+    app.press("role:treeitem[Spanish]")?;
+    app.press("Deck actions")?;
+    app.press("Archive")?;
+    app.wait_for_gone("role:treeitem[Spanish]", FIVE)?;
+    app.press("Archived")?;
+    app.wait_for("Restore")?;
+    app.press("Restore")?;
+    app.wait_for("role:treeitem[Spanish]")?;
+    Ok(())
+}
+
+#[test]
+fn a_jump_to_command_from_another_screen_lands_in_the_library() -> Result<(), String> {
+    let mut app = start();
+    app.wait_for("Settings")?;
+    app.press("Settings")?;
+    app.wait_for("New cards a day")?;
+    app.press("Jump to…")?;
+    app.wait_for(JUMP)?;
+    app.type_text(JUMP, "Focus the search field")?;
+    app.press_key("enter")?;
+    app.wait_for_gone("New cards a day", FIVE)?;
+    app.wait_for("role:treeitem[Spanish]")?;
     Ok(())
 }
 
