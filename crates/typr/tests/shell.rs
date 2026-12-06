@@ -1569,7 +1569,7 @@ fn RefreshingHeader() -> impl IntoElement {
     let refreshes = signal(0_u32);
     set_interval(std::time::Duration::from_millis(50), move || {
         refreshes.update(|n| *n += 1);
-        snapshot.update(|s| s.decks[0].reverse = Some(refreshes.get_untracked() % 2 == 0));
+        snapshot.update(|s| s.decks[0].reverse = Some(refreshes.get_untracked().is_multiple_of(2)));
     });
     let key = computed(|| Some(SharedString::from("deck:1")));
     view()

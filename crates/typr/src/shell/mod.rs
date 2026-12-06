@@ -359,7 +359,7 @@ pub fn shell_over(
             let body = dynamic(move || {
                 let mut column = view().flex_1().gap_3();
                 if has_children.get() {
-                    column = column.child(child_decks_strip(children, open_deck.clone()));
+                    column = column.child(child_decks_strip(children, open_deck));
                 }
                 let decks_shown = archived_scope.get() && !nothing_archived.get();
                 if tiles_empty.get() && !decks_shown {

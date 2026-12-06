@@ -154,7 +154,7 @@ pub fn deck_header(
                         on_action(HeaderAction::Rename { id, name });
                     }
                 };
-                let blurred = commit.clone();
+                let blurred = commit;
                 return input()
                     .size(Size::Lg)
                     .auto_focus(true)
