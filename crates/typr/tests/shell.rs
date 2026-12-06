@@ -1358,3 +1358,40 @@ fn deleting_the_selected_view_selects_all_cards() -> Result<(), String> {
     wait_selected(&mut app, "role:treeitem[All cards]")?;
     Ok(())
 }
+
+const JUMP: &str = "Jump to a deck, card, or command…";
+
+#[test]
+fn command_k_jumps_to_a_deck() -> Result<(), String> {
+    let mut app = start();
+    app.wait_for("role:treeitem[Spanish]")?;
+    app.press_key("cmd+k")?;
+    app.wait_for(JUMP)?;
+    app.type_text(JUMP, "Biology")?;
+    app.press_key("enter")?;
+    app.wait_for_gone(JUMP, FIVE)?;
+    wait_selected(&mut app, "role:treeitem[Biology]")
+}
+
+#[test]
+fn escape_closes_jump_to() -> Result<(), String> {
+    let mut app = start();
+    app.wait_for("role:treeitem[Spanish]")?;
+    app.press_key("cmd+k")?;
+    app.wait_for(JUMP)?;
+    app.press_key("escape")?;
+    app.wait_for_gone(JUMP, FIVE)
+}
+
+#[test]
+fn jump_to_opens_a_card_in_the_editor() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let mut app = open_library(&library_on_disk("jump-card"));
+    app.wait_for("gato")?;
+    app.press_key("cmd+k")?;
+    app.wait_for(JUMP)?;
+    app.type_text(JUMP, "gato")?;
+    app.press_key("enter")?;
+    app.wait_for("Attach image…")?;
+    Ok(())
+}

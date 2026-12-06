@@ -7,6 +7,7 @@ pub mod command;
 pub mod dialog;
 pub mod editor;
 pub mod input;
+pub mod jump_to;
 pub mod menu;
 pub mod popover;
 pub mod progress;

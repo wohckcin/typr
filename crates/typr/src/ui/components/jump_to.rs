@@ -1,0 +1,124 @@
+//! The Jump-to modal's list: `nsh_base::command` with a borderless search bar, group headers, a
+//! second line for a card, and a footer that names the keys.
+
+use nsh_base::CommandGroup;
+use nsh_base::command as base_command;
+use nsh_core::element::{Prop, StyleRefinement};
+use nsh_core::prelude::*;
+use nsh_icon_lucide::Lucide;
+
+use crate::ui::command::{CommandAction, CommandEntry, CommandEvent, CommandItem};
+use crate::ui::icons::{self, IconSize};
+use crate::ui::{status::keycap, tokens};
+
+/// A Jump-to list's props.
+#[derive(Clone, PartialEq, Props)]
+#[non_exhaustive]
+pub struct JumpToProps {
+    /// The items, in order: grouped as `Decks`, `Cards` and `Commands`.
+    #[prop(default)]
+    pub items: Prop<Vec<CommandItem>>,
+    /// Placeholder text in the search field.
+    #[prop(default)]
+    pub placeholder: Prop<Option<SharedString>>,
+}
+
+fn row(entry: &CommandEntry) -> AnyElement {
+    let mut label = view().flex_1().child(
+        text(entry.label.clone())
+            .text_sm()
+            .text_color(tokens::foreground)
+            .truncate(),
+    );
+    // A card's first keyword is the rest of its text; a deck's is its path, which the label owns.
+    if entry.group.as_deref() == Some("Cards")
+        && let Some(rest) = entry.keywords.first()
+    {
+        label = label.child(
+            text(rest.clone())
+                .text_xs()
+                .text_color(tokens::muted_foreground)
+                .truncate(),
+        );
+    }
+    let mut row = view().flex_row().items_center().gap_3().child(label);
+    if let Some(chord) = entry.shortcut_label.clone() {
+        row = row.child(keycap().chord(chord));
+    }
+    row.into_element()
+}
+
+fn hint(key: &'static str, what: &'static str) -> impl IntoElement {
+    view()
+        .flex_row()
+        .items_center()
+        .gap_1()
+        .child(keycap().chord(key))
+        .child(text(what).text_xs().text_color(tokens::muted_foreground))
+}
+
+fn footer() -> impl IntoElement {
+    view()
+        .flex_row()
+        .items_center()
+        .gap_3()
+        .px_3()
+        .py_2()
+        .bg(tokens::sidebar_bg)
+        .border_t_1()
+        .border_color(tokens::border)
+        .child(hint("↑↓", "Navigate"))
+        .child(hint("↵", "Open"))
+        .child(hint("Esc", "Close"))
+}
+
+/// A searchable list of decks, cards and commands over `nsh_base::command`, for a flush dialog.
+#[component]
+pub fn JumpTo(props: JumpToProps, cx: Scope<CommandEvent>) -> impl IntoElement {
+    base_command()
+        .items(move || props.items.get())
+        .placeholder(move || props.placeholder.get())
+        .auto_focus(true)
+        .accessibility_label("Jump to")
+        .search_style(|s| s.text_color(tokens::foreground()))
+        .search_prefix(
+            view()
+                .text_color(tokens::muted_foreground)
+                .child(icons::icon(Lucide::Search, IconSize::Md)),
+        )
+        .search_bar_style(|s: StyleRefinement| {
+            s.h(tokens::jump_to_input_height())
+                .px_3()
+                .gap_2()
+                .border_b_1()
+                .border_color(tokens::border())
+        })
+        .list_style(|s: StyleRefinement| s.max_h(tokens::jump_to_list_max_height()).p_2())
+        .item_class("focus:bg-accent disabled:opacity-50")
+        .item_style(|s: StyleRefinement| s.px_2().py_1().rounded(tokens::radius()))
+        .render_group(|group: &CommandGroup| {
+            view()
+                .px_2()
+                .py_1()
+                .child(
+                    text(group.heading.clone())
+                        .text_xs()
+                        .text_color(tokens::muted_foreground),
+                )
+                .into_element()
+        })
+        .render_item(|entry: &CommandEntry| row(entry))
+        .footer(footer())
+        .empty(
+            view().p_4().child(
+                text("No matches")
+                    .text_sm()
+                    .text_color(tokens::muted_foreground),
+            ),
+        )
+        .on_select(move |id: &SharedString| {
+            cx.emit(CommandEvent::Action(CommandAction { value: id.clone() }));
+        })
+        .on_cancel(move || cx.emit(CommandEvent::Cancel))
+        .flex_1()
+}

@@ -5,7 +5,10 @@ use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
 use typr::keymap::{Command, Surface, bindings_of};
-use typr::pages::keymap::{Mode, items, keystroke_of, keystroke_of_chord, panel};
+use typr::pages::keymap::{
+    Jump, Mode, items, jump_items, jump_of, jump_to_page, keystroke_of, keystroke_of_chord, panel,
+};
+use typr_core::model::{CardSummary, Deck, Snapshot};
 
 #[test]
 fn every_binding_is_a_keystroke_nsh_parses() {
@@ -131,5 +134,104 @@ fn typing_narrows_the_list_and_case_does_not_matter() -> Result<(), String> {
         !app.screen().shows("New card"),
         "the query filters the list"
     );
+    Ok(())
+}
+fn library() -> Snapshot {
+    let mut spanish = Deck::new(2, "Spanish");
+    spanish.parent = None;
+    let mut verbs = Deck::new(3, "Verbs");
+    verbs.parent = Some(2);
+    let mut old = Deck::new(4, "Old");
+    old.archived = true;
+    let card = |id: i64, preview: &str| {
+        let mut card = CardSummary::default();
+        card.id = id;
+        card.deck = 1;
+        card.preview = preview.to_owned();
+        card
+    };
+    let mut gone = card(11, "Gone");
+    gone.trashed_at = Some(1);
+    let mut snapshot = Snapshot::default();
+    snapshot.decks = vec![Deck::new(1, "Biology"), spanish, verbs, old];
+    snapshot.cards = vec![card(10, "Mitosis\nCell division"), gone, card(12, "")];
+    snapshot
+}
+
+#[test]
+fn jump_items_list_decks_cards_and_commands() {
+    let listed = jump_items(&library(), Surface::Library);
+    let find = |id: &str| listed.iter().find(|item| item.id == id);
+    let verbs = find("deck:3").expect("a live sub-deck is listed");
+    assert_eq!(verbs.label, "Verbs");
+    assert_eq!(verbs.keywords, vec![SharedString::from("Spanish / Verbs")]);
+    let mitosis = find("card:10").expect("a live card is listed");
+    assert_eq!(mitosis.label, "Mitosis");
+    assert_eq!(mitosis.keywords, vec![SharedString::from("Cell division")]);
+    assert_eq!(
+        find("card:12").expect("an empty card").label,
+        "Untitled card"
+    );
+    assert!(find("cmd:new-card").is_some());
+    assert!(find("deck:4").is_none(), "an archived deck is not listed");
+    assert!(find("card:11").is_none(), "a trashed card is not listed");
+    assert!(
+        find("cmd:show-palette").is_none(),
+        "Jump to does not list itself"
+    );
+    for item in listed.iter().filter(|item| item.id.starts_with("cmd:")) {
+        let command = Command::from_name(item.id.trim_start_matches("cmd:")).expect("a command");
+        assert!(
+            command.runnable(),
+            "{} cannot run, so it is not listed",
+            item.label
+        );
+    }
+    let groups: Vec<_> = listed
+        .iter()
+        .filter_map(|item| item.group.clone())
+        .collect();
+    let first = |name: &str| groups.iter().position(|group| group == name).unwrap();
+    assert!(first("Decks") < first("Cards") && first("Cards") < first("Commands"));
+}
+
+#[test]
+fn jump_of_reads_each_kind() {
+    assert_eq!(
+        jump_of("cmd:new-card"),
+        Some(Jump::Command(Command::NewCard))
+    );
+    assert_eq!(jump_of("deck:3"), Some(Jump::Deck(3)));
+    assert_eq!(jump_of("card:9"), Some(Jump::Card(9)));
+    assert_eq!(jump_of("deck:x"), None);
+    assert_eq!(jump_of("zzz"), None);
+}
+
+#[component]
+fn JumpProbe() -> impl IntoElement {
+    typr::ui::tokens::install();
+    typr::ui::dialog::dialog_flush(signal(true), typr::ui::tokens::jump_to_max_width(), || {
+        jump_to_page(jump_items(&library(), Surface::Library), |_| {}, || {})
+    })
+}
+
+#[test]
+fn jump_to_filters_across_groups() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<JumpProbe>())).unwrap();
+    app.first_render()?;
+    app.set_viewport(typr::ui::tokens::window_size())?;
+    app.wait_for("Jump to a deck, card, or command…")?;
+    for shown in ["Decks", "Cards", "Commands", "Navigate", "Open", "Close"] {
+        app.wait_for(shown)?;
+    }
+    app.type_text("Jump to a deck, card, or command…", "spa")?;
+    app.wait_for("Spanish")?;
+    assert!(
+        !app.screen().shows("Biology"),
+        "the query filters the decks"
+    );
+    app.clear("label:Jump to")?;
+    app.type_text("label:Jump to", "division")?;
+    app.wait_for("Mitosis")?;
     Ok(())
 }

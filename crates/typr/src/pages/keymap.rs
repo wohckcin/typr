@@ -7,9 +7,11 @@
 
 use crate::keymap::{Chord, Command, Key, Mods, Surface, bindings_of, chord_of};
 use crate::ui::command::{CommandAction, command};
+use crate::ui::jump_to::jump_to;
 use crate::ui::tokens;
 use nsh_core::keymap::{Key as NshKey, Keystroke, Modifiers};
 use nsh_core::prelude::*;
+use typr_core::model::{Id, Snapshot, ViewSpec};
 
 pub use crate::ui::command::CommandItem;
 
@@ -166,4 +168,90 @@ pub fn panel(
         );
     }
     palette
+}
+/// What a Jump-to row stands for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Jump {
+    /// Run a command.
+    Command(Command),
+    /// Select a deck.
+    Deck(Id),
+    /// Open a card.
+    Card(Id),
+}
+
+/// The `Jump` an item id names: `cmd:<name>`, `deck:<id>` or `card:<id>`.
+pub fn jump_of(id: &str) -> Option<Jump> {
+    let (kind, rest) = id.split_once(':')?;
+    match kind {
+        "cmd" => Command::from_name(rest).map(Jump::Command),
+        "deck" => rest.parse().ok().map(Jump::Deck),
+        "card" => rest.parse().ok().map(Jump::Card),
+        _ => None,
+    }
+}
+
+/// The deck's name under its parents': `Spanish / Verbs`.
+fn breadcrumb(snapshot: &Snapshot, deck: &typr_core::model::Deck) -> String {
+    let mut names = vec![deck.name.as_str()];
+    let mut parent = deck.parent;
+    // A parent chain is a tree; the bound only keeps a corrupt cycle from looping.
+    while let Some(id) = parent.filter(|_| names.len() <= snapshot.decks.len()) {
+        let Some(up) = snapshot.decks.iter().find(|own| own.id == id) else {
+            break;
+        };
+        names.push(up.name.as_str());
+        parent = up.parent;
+    }
+    names.reverse();
+    names.join(" / ")
+}
+
+/// What Jump to lists: the live decks, every live card, then the commands that run.
+pub fn jump_items(snapshot: &Snapshot, surface: Surface) -> Vec<CommandItem> {
+    let decks = snapshot
+        .decks
+        .iter()
+        .filter(|deck| !deck.archived)
+        .map(|deck| {
+            CommandItem::new(format!("deck:{}", deck.id), deck.name.clone())
+                .keywords([breadcrumb(snapshot, deck)])
+                .group("Decks")
+        });
+    // shortcut: every live card is an item; cap or index when libraries reach ~10k cards
+    let cards = ViewSpec::default().cards(snapshot).into_iter().map(|card| {
+        let mut lines = card
+            .preview
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty());
+        let label = lines.next().unwrap_or("Untitled card").to_owned();
+        let rest = lines.collect::<Vec<_>>().join(" ");
+        CommandItem::new(format!("card:{}", card.id), label)
+            .keywords(Some(rest).filter(|rest| !rest.is_empty()))
+            .group("Cards")
+    });
+    let commands = items(surface)
+        .into_iter()
+        .filter(|item| !item.disabled && item.id != Command::ShowPalette.name())
+        .map(|item| {
+            let id = format!("cmd:{}", item.id);
+            let mut item = item.group("Commands");
+            item.id = id.into();
+            item
+        });
+    decks.chain(cards).chain(commands).collect()
+}
+
+/// The Jump-to list over `items`: `on_run` gets the chosen item's id.
+pub fn jump_to_page(
+    items: Vec<CommandItem>,
+    on_run: impl Fn(&SharedString) + Clone + 'static,
+    on_cancel: impl Fn() + Clone + 'static,
+) -> impl IntoElement {
+    jump_to()
+        .items(items)
+        .placeholder("Jump to a deck, card, or command…")
+        .on_action(move |action: &CommandAction| on_run(&action.value))
+        .on_cancel(on_cancel)
 }

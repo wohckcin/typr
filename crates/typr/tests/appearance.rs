@@ -22,7 +22,7 @@ use typr::pages::diagnostics::{SlowCommand, diagnostics};
 use typr::pages::editor::editor;
 use typr::pages::grid::{Tile, grid};
 use typr::pages::history::{Record, history};
-use typr::pages::keymap::{Mode, panel};
+use typr::pages::keymap::{Mode, jump_items, jump_to_page, panel};
 use typr::pages::settings::{LibraryInfo, Values, settings};
 use typr::pages::study::study;
 use typr::ui::toast::Toasts;
@@ -203,6 +203,19 @@ fn KeymapScreen() -> impl IntoElement {
 }
 
 #[component]
+fn JumpToScreen() -> impl IntoElement {
+    typr::ui::tokens::install();
+    let mut card = typr_core::model::CardSummary::default();
+    card.id = 1;
+    card.deck = 1;
+    card.preview = "Mitosis".into();
+    let mut snapshot = Snapshot::default();
+    snapshot.decks = vec![typr_core::model::Deck::new(1, "Biology")];
+    snapshot.cards = vec![card];
+    jump_to_page(jump_items(&snapshot, Surface::Library), |_| {}, || {})
+}
+
+#[component]
 fn DiagnosticsScreen() -> impl IntoElement {
     typr::ui::tokens::install();
     diagnostics(
@@ -274,6 +287,13 @@ check!(
     "keymap",
     KeymapScreen,
     "text:Review cards that are due",
+    Token::Foreground
+);
+check!(
+    appearance_jump_to,
+    "jump to",
+    JumpToScreen,
+    "text:Mitosis",
     Token::Foreground
 );
 check!(

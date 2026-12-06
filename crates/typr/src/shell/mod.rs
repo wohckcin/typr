@@ -309,6 +309,7 @@ pub fn shell_over(
         }
     };
 
+    let editor_jump = editor_ctl.clone();
     let screens = dynamic(move || {
         match screen.get() {
             Screen::Study(session) => study_ctl.render(session).into_element(),
@@ -392,26 +393,39 @@ pub fn shell_over(
             sidebar(state, act),
             work_area,
         ))
-        .child(dialog::dialog(palette_open, {
-            let run = run.clone();
-            let close = close.clone();
-            move || {
+        .child(dialog::dialog_flush(
+            palette_open,
+            tokens::jump_to_max_width(),
+            {
                 let run = run.clone();
-                let dismiss = close.clone();
-                let cancel = close.clone();
-                crate::pages::keymap::panel(
-                    Surface::Library,
-                    crate::pages::keymap::Mode::Palette,
-                    move |id: &SharedString| {
-                        if let Some(command) = Key::from_name(id) {
-                            run(command);
-                        }
-                        dismiss();
-                    },
-                    move || cancel(),
-                )
-            }
-        }))
+                let close = close.clone();
+                move || {
+                    use crate::pages::keymap::{Jump, jump_items, jump_of, jump_to_page};
+                    let run = run.clone();
+                    let editor_ctl = editor_jump.clone();
+                    let dismiss = close.clone();
+                    let cancel = close.clone();
+                    let items = jump_items(&snapshot_signal.get_untracked(), Surface::Library);
+                    jump_to_page(
+                        items,
+                        move |id: &SharedString| {
+                            // Close first: a command may open a dialog of its own.
+                            dismiss();
+                            match jump_of(id) {
+                                Some(Jump::Command(command)) => run(command),
+                                Some(Jump::Deck(deck)) => {
+                                    state.select(&format!("deck:{deck}").into());
+                                    screen.set(Screen::Library);
+                                }
+                                Some(Jump::Card(card)) => editor_ctl.open(card),
+                                None => {}
+                            }
+                        },
+                        move || cancel(),
+                    )
+                }
+            },
+        ))
         .child(dialog::dialog(panel_open, {
             let close = close.clone();
             move || {
