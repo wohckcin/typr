@@ -4,32 +4,32 @@
 //! The tiles are data; a cell is made once and given other tiles as it is recycled, so it reads its
 //! row through a computed keyed by the index.
 
+use std::rc::Rc;
+
 use nsh_core::prelude::*;
 
 use typr_core::content::{embed, hidden, sides};
-use typr_core::model::{CardKind, CardSummary, Id};
+use typr_core::model::{CardKind, CardSummary, Id, Snapshot};
 pub use typr_core::schedule::{Schedule, schedule_of};
 
 use crate::ui::{
-    button::{Variant, action, button},
+    button::{Variant, icon_button},
+    icons::Lucide,
     size::Size,
     status::badge,
-    surface,
+    surface::{self, dashed_card},
     text_view::text_view,
+    toggle::toggle,
     tokens,
 };
 
-/// The width a tile is given: the window less the page's padding, shared across its columns.
-/// The width the grid has to work with: the window less the sidebar and the page's padding. The
-/// tile count and each tile's width come from this, so a narrow window shows one full tile rather
-/// than two squeezed ones.
-fn content_width() -> f32 {
-    (window().width.0 - tokens::sidebar_width().0 - 32.0).max(0.0)
-}
+/// The key of the trailing New card slot: no card has it, so the list's keys stay unique.
+const NEW_SLOT: i64 = i64::MIN;
 
-fn tile_width() -> f32 {
-    let columns = tokens::grid_columns(content_width()) as f32;
-    (content_width() - (columns - 1.0) * tokens::GRID_GAP) / columns
+/// What a tile is given for a width: `content_width` shared across its columns.
+fn tile_width(content_width: f32) -> f32 {
+    let columns = tokens::grid_columns(content_width) as f32;
+    (content_width - (columns - 1.0) * tokens::GRID_GAP) / columns
 }
 
 /// One card's tile: what it shows, read from the snapshot.
@@ -48,6 +48,10 @@ pub struct Tile {
     pub schedule: Schedule,
     /// Whether the card is pinned to the top of its deck.
     pub pinned: bool,
+    /// The card's own reverse choice; `None` inherits.
+    pub reverse: Option<bool>,
+    /// Whether the card is asked both ways once its deck and the library default are counted.
+    pub both_ways: bool,
 }
 
 impl Tile {
@@ -75,8 +79,23 @@ pub fn first_side(markdown: &str) -> String {
     }
 }
 
-/// The tile a card draws, from its snapshot row.
-pub fn tile_of(card: &CardSummary, now_ms: i64) -> Tile {
+/// Whether `card` is asked both ways: its own choice, else the nearest deck's, else the library
+/// default. This is the walk the store's `deck_reverse` view makes, over the snapshot.
+pub fn both_ways(snapshot: &Snapshot, card: &CardSummary) -> bool {
+    let mut deck = Some(card.deck);
+    let mut inherited = card.reverse;
+    while inherited.is_none() {
+        let Some(found) = deck.and_then(|id| snapshot.decks.iter().find(|d| d.id == id)) else {
+            break;
+        };
+        inherited = found.reverse;
+        deck = found.parent;
+    }
+    inherited.unwrap_or(snapshot.settings.reverse_default)
+}
+
+/// The tile a card draws, from its snapshot row; `both_ways` is [`both_ways`] for the card.
+pub fn tile_of(card: &CardSummary, now_ms: i64, both_ways: bool) -> Tile {
     // A diagram has no text: its tile says what the picture shows.
     let preview = match card.kind {
         CardKind::Diagram => card.caption.clone().unwrap_or_default(),
@@ -93,63 +112,110 @@ pub fn tile_of(card: &CardSummary, now_ms: i64) -> Tile {
             .collect(),
         schedule: schedule_of(card.reviews, card.due_at, now_ms),
         pinned: card.pinned,
+        reverse: card.reverse,
+        both_ways,
     }
 }
 
-/// The grid over `tiles`. An empty grid says `empty`, and offers New card when `offer_new`.
+/// What a tile does, shared by every cell.
+#[derive(Clone)]
+struct Handlers {
+    width: Rc<dyn Fn() -> f32>,
+    new: Rc<dyn Fn()>,
+    open: Rc<dyn Fn(i64)>,
+    delete: Rc<dyn Fn(i64)>,
+    pin: Rc<dyn Fn(Id, bool)>,
+    reverse: Rc<dyn Fn(Id, Option<bool>)>,
+}
+
+/// The grid over `tiles`, then a New card slot. `content_width` is the width the grid has to work
+/// with: the window less the sidebar, as it is now, and the page's padding. The column count and each
+/// tile's width come from it, so a narrow window shows one full tile rather than two squeezed ones.
+#[allow(clippy::too_many_arguments)]
 pub fn grid(
     tiles: Memo<Vec<Tile>>,
     chosen: Signal<Option<Id>>,
-    empty: impl Fn() -> &'static str + 'static,
-    offer_new: impl Fn() -> bool + 'static,
-    on_new: impl Fn() + Clone + 'static,
-    on_open: impl Fn(i64) + Clone + 'static,
-    on_delete: impl Fn(i64) + Clone + 'static,
+    content_width: impl Fn() -> f32 + Clone + 'static,
+    on_new: impl Fn() + 'static,
+    on_open: impl Fn(i64) + 'static,
+    on_delete: impl Fn(i64) + 'static,
+    on_pin: impl Fn(Id, bool) + 'static,
+    on_reverse: impl Fn(Id, Option<bool>) + 'static,
 ) -> impl IntoElement {
-    let empty_new = on_new.clone();
-    let open = on_open.clone();
-    let delete = on_delete.clone();
-    view().flex_1().child(dynamic(move || {
-        if tiles.with(Vec::is_empty) {
-            let mut page = view()
-                .p_4()
-                .child(text(empty()).text_sm().text_color(tokens::muted_foreground));
-            if offer_new() {
-                page = page.child(button_new(empty_new.clone()));
-            }
-            return page.into_element();
-        }
-        let open = open.clone();
-        let delete = delete.clone();
+    let columns = content_width.clone();
+    let handlers = Handlers {
+        width: Rc::new(content_width),
+        new: Rc::new(on_new),
+        open: Rc::new(on_open),
+        delete: Rc::new(on_delete),
+        pin: Rc::new(on_pin),
+        reverse: Rc::new(on_reverse),
+    };
+    view().flex_1().child(
         virtual_list(
-            move || tiles.with(Vec::len),
-            move |at| tile_cell(tiles, at, chosen, open.clone(), delete.clone()),
+            move || tiles.with(Vec::len) + 1,
+            move |at| slot(tiles, at, chosen, handlers.clone()),
         )
-        .columns(move || tokens::grid_columns(content_width()))
+        .columns(move || tokens::grid_columns(columns()))
         .row_gap(tokens::grid_gap())
         .column_gap(tokens::grid_gap())
-        .keys(move || tiles.with(|t| t.iter().map(|t| t.id).collect::<Vec<_>>()))
+        .keys(move || tiles.with(|t| t.iter().map(|t| t.id).chain([NEW_SLOT]).collect::<Vec<_>>()))
         .estimated_item_size(tokens::tile_estimate())
-        .flex_1()
-        .into_element()
-    }))
+        .flex_1(),
+    )
 }
 
-fn button_new(on_new: impl Fn() + 'static) -> impl IntoElement {
-    action(Variant::Default, "New card", on_new)
+/// A cell of the list: a card's tile, or the New card slot after the last. A recycled cell may
+/// move from one to the other, so it chooses by its current index.
+fn slot(
+    tiles: Memo<Vec<Tile>>,
+    at: Position,
+    chosen: Signal<Option<Id>>,
+    handlers: Handlers,
+) -> impl IntoElement {
+    let is_new = computed(move || at.index() >= tiles.with(Vec::len));
+    dynamic(move || {
+        if is_new.get() {
+            let new = handlers.new.clone();
+            dashed_card()
+                .label("New card")
+                .icon(Some(Lucide::Plus.into()))
+                .on_press(move || new())
+                .into_element()
+        } else {
+            tile_cell(tiles, at, chosen, handlers.clone()).into_element()
+        }
+    })
 }
 
-/// A cell of the list. It keeps no state: every binding reads the tile at its current index.
+/// How a tile's name reads to a screen reader: the first side, or "card" when it has none.
+fn spoken(
+    verb: &'static str,
+    preview: impl Fn() -> SharedString + 'static,
+) -> impl Fn() -> SharedString {
+    move || {
+        let name = embed::plain(&preview());
+        if name.is_empty() {
+            format!("{verb} card").into()
+        } else {
+            format!("{verb} {name}").into()
+        }
+    }
+}
+
+/// A cell's tile. It keeps no state: every binding reads the tile at its current index.
 fn tile_cell(
     tiles: Memo<Vec<Tile>>,
     at: Position,
     chosen: Signal<Option<Id>>,
-    on_open: impl Fn(i64) + Clone + 'static,
-    on_delete: impl Fn(i64) + Clone + 'static,
+    handlers: Handlers,
 ) -> impl IntoElement {
     let tile = computed(move || tiles.with(|t| t.get(at.index()).cloned()));
     let preview = move || tile.with(|t| t.as_ref().map(|t| t.preview.clone()).unwrap_or_default());
     let hidden = move || tile.with(|t| t.as_ref().map_or(0, |t| t.hidden_sides));
+    let pinned = move || tile.with(|t| t.as_ref().is_some_and(|t| t.pinned));
+    let both = move || tile.with(|t| t.as_ref().is_some_and(|t| t.both_ways));
+    let id = move || tile.with(|t| t.as_ref().map(|t| t.id));
     let schedule = move || {
         tile.with(|t| match t.as_ref().map(|t| t.schedule) {
             Some(Schedule::New) | None => "New".to_owned(),
@@ -159,11 +225,11 @@ fn tile_cell(
             Some(Schedule::Due) => "Due".to_owned(),
         })
     };
+    let width = handlers.width.clone();
     let tag_row = move || {
         let tags = tile.with(|t| t.as_ref().map(|t| t.tags.clone()).unwrap_or_default());
-        let width = tile_width();
         let names: Vec<&str> = tags.iter().map(|t| t.as_ref()).collect();
-        let shown = tokens::tags_that_fit(width, &names);
+        let shown = tokens::tags_that_fit(tile_width(width()), &names);
         let more = tags.len() - shown;
         let mut row = view().flex_row().gap_1();
         for tag in tags.into_iter().take(shown) {
@@ -174,41 +240,125 @@ fn tile_cell(
         }
         row
     };
-    let opened = move || tile.with(|t| t.as_ref().map(|t| t.id).unwrap_or_default());
-    let press = {
-        let on_open = on_open.clone();
-        move || on_open(opened())
-    };
-    let delete_press = {
-        let on_delete = on_delete.clone();
+    let on = |act: Rc<dyn Fn(i64)>| {
         move || {
-            if let Some(id) = tile.with(|t| t.as_ref().map(|t| t.id)) {
-                on_delete(id);
+            if let Some(id) = id() {
+                act(id);
+            }
+        }
+    };
+    let press = on(handlers.open.clone());
+    let edit = on(handlers.open.clone());
+    let trash = on(handlers.delete.clone());
+    let pin = {
+        let pin = handlers.pin.clone();
+        move || {
+            if let Some(id) = id() {
+                pin(id, !pinned());
+            }
+        }
+    };
+    let reverse = {
+        let reverse = handlers.reverse.clone();
+        move |next: &bool| {
+            if let Some(id) = id() {
+                reverse(id, Some(*next));
             }
         }
     };
     let named = move || -> SharedString { embed::plain(&preview()).into() };
-    let delete_accessible = move || -> Option<SharedString> {
-        let name = embed::plain(&preview());
-        if name.is_empty() {
-            Some("Delete card".into())
-        } else {
-            Some(format!("Delete {name}").into())
-        }
-    };
     // The keyboard's card wears a ring, by identity so a filter or a reorder cannot move it to a
     // different card at the same position.
     let ring = move || {
         let chosen_id = chosen.get();
-        let is_chosen = tile.with(|t| t.as_ref().is_some_and(|t| chosen_id == Some(t.id)));
-        if is_chosen {
+        if tile.with(|t| t.as_ref().is_some_and(|t| chosen_id == Some(t.id))) {
             tokens::selection()
         } else {
             tokens::background()
         }
     };
+    // shortcut: a long preview is guessed from its text, since its height is known only once
+    // drawn; replace with a measured overflow when the text view reports one.
+    let fades = move || {
+        let text = preview();
+        text.lines().count() > 6 || text.len() > 240
+    };
+    let preview_box = view()
+        .relative()
+        .max_h(tokens::tile_preview_max_height())
+        .overflow_hidden()
+        .child(text_view().source(preview))
+        .child(dynamic(move || {
+            fades().then(|| {
+                view()
+                    .absolute()
+                    .bottom_0()
+                    .left_0()
+                    .right_0()
+                    .child(view().h_1().bg(tokens::card().opacity(0.3)))
+                    .child(view().h_1().bg(tokens::card().opacity(0.6)))
+                    .child(view().h_2().bg(tokens::card().opacity(0.9)))
+            })
+        }));
+    // Hidden until the pointer or the keyboard is on it, but always in the tree: a control that is
+    // not drawn still has to be reachable by Tab and by a screen reader.
+    let quick = view()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap_1()
+        .opacity(0.0_f32)
+        .hover(|s| s.opacity(1.0_f32))
+        .focus_within(|s| s.opacity(1.0_f32))
+        .child(
+            toggle()
+                .size(Size::Sm)
+                .label("Ask both ways")
+                .icon(Some(Lucide::ArrowLeftRight.into()))
+                .pressed(both)
+                .on_change(reverse),
+        )
+        .child(
+            view()
+                .flex_row()
+                .gap_1()
+                .child(
+                    icon_button()
+                        .variant(Variant::Ghost)
+                        .size(Size::Sm)
+                        .icon(Lucide::Pencil)
+                        .accessible(spoken("Edit", preview))
+                        .on_press(edit),
+                )
+                .child(
+                    icon_button()
+                        .variant(Variant::Ghost)
+                        .size(Size::Sm)
+                        .icon(move || -> SharedString {
+                            if pinned() {
+                                Lucide::PinOff
+                            } else {
+                                Lucide::Pin
+                            }
+                            .into()
+                        })
+                        .accessible(move || {
+                            let verb = if pinned() { "Unpin" } else { "Pin" };
+                            spoken(verb, preview)()
+                        })
+                        .on_press(pin),
+                )
+                .child(
+                    icon_button()
+                        .variant(Variant::Ghost)
+                        .size(Size::Sm)
+                        .icon(Lucide::Trash)
+                        .accessible(spoken("Trash", preview))
+                        .on_press(trash),
+                ),
+        );
     view()
-        .rounded(tokens::radius)
+        .rounded(tokens::radius_card)
         .border_1()
         .border_color(ring)
         .child(
@@ -222,9 +372,9 @@ fn tile_cell(
                             .child(
                                 view()
                                     .gap_2()
-                                    .child(text_view().source(preview))
+                                    .child(preview_box)
                                     .child(dynamic(move || {
-                                        if !tile.with(|t| t.as_ref().is_some_and(|t| t.pinned)) {
+                                        if !pinned() {
                                             return view().into_element();
                                         }
                                         badge().label("Pinned").into_element()
@@ -251,22 +401,19 @@ fn tile_cell(
                         view()
                             .flex_row()
                             .items_center()
-                            .justify_between()
                             .gap_2()
                             .child(
                                 text(schedule)
                                     .text_xs()
                                     .text_color(tokens::muted_foreground),
                             )
-                            .child(
-                                button()
-                                    .variant(Variant::Ghost)
-                                    .size(Size::Sm)
-                                    .label("Delete")
-                                    .accessible(delete_accessible)
-                                    .on_press(delete_press),
-                            ),
-                    ),
+                            .child(dynamic(move || {
+                                both().then(|| {
+                                    text("⇄").text_xs().text_color(tokens::muted_foreground)
+                                })
+                            })),
+                    )
+                    .child(quick),
             ),
         )
 }

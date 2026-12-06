@@ -1067,7 +1067,7 @@ fn a_tile_delete_button_trashes_the_card_and_blocks_deck_delete_until_trash_is_e
     );
     app.press_key("escape")?;
 
-    app.press("role:button[Delete gato]")?;
+    app.press("role:button[Trash gato]")?;
     app.wait_for_gone("gato", std::time::Duration::from_secs(5))?;
     app.press("role:button[Deck menu]")?;
     app.wait_for("role:menuitem[Delete deck (has 1 card in Trash)]")?;
@@ -2070,5 +2070,99 @@ fn archived_cards_and_decks_restore() -> Result<(), String> {
     assert!(!after.cards[0].archived);
     // An archived card's summary hides its due date, so it is read once the card is live again.
     assert_eq!(after.cards[0].due_at, scheduled);
+    Ok(())
+}
+
+fn cards_on_disk(root: &std::path::Path) -> Vec<typr_core::model::CardSummary> {
+    typr_core::store::Db::open(&root.join("typr.sqlite3"))
+        .unwrap()
+        .snapshot()
+        .unwrap()
+        .cards
+}
+
+#[test]
+fn a_tile_toggle_sets_the_cards_reverse_and_not_the_decks() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = library_on_disk("tile-reverse");
+    let mut app = open_spanish(&root)?;
+    app.wait_for("gato")?;
+    app.press("Ask both ways")?;
+    for _ in 0..40 {
+        if cards_on_disk(&root)[0].reverse == Some(true) {
+            assert_eq!(decks_on_disk(&root)[0].reverse, None);
+            app.wait_for("⇄")?;
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    Err("the card did not take the reverse choice".into())
+}
+
+#[test]
+fn pin_from_the_tile() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = library_on_disk("tile-pin");
+    let mut app = open_spanish(&root)?;
+    app.wait_for("gato")?;
+    app.press("role:button[Pin gato]")?;
+    for _ in 0..40 {
+        if cards_on_disk(&root)[0].pinned {
+            app.wait_for("role:button[Unpin gato]")?;
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    Err("the card was not pinned".into())
+}
+
+/// How many of `names` share the first row of the grid.
+fn first_row(app: &Headless, names: &[&str]) -> usize {
+    let ys: Vec<i64> = names
+        .iter()
+        .filter_map(|name| {
+            let at = app.screen().layout(&format!("text:{name}")).ok()??.bounds;
+            Some(at.origin.y.0 as i64)
+        })
+        .collect();
+    let top = ys.iter().min().copied().unwrap_or_default();
+    ys.iter().filter(|y| **y == top).count()
+}
+
+#[test]
+fn grid_columns_follow_the_sidebar() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let mut app = open_library(&filter_on_disk("columns-sidebar"));
+    let names = ["alfa", "beta", "gamma", "gato"];
+    app.wait_for("gamma")?;
+    let open = first_row(&app, &names);
+    app.press("Hide sidebar")?;
+    app.wait_for_gone("Jump to…", FIVE)?;
+    for _ in 0..40 {
+        if first_row(&app, &names) > open {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    Err(format!(
+        "{} per row with the sidebar open, {} with it hidden",
+        open,
+        first_row(&app, &names)
+    ))
+}
+
+#[test]
+fn arrow_keys_follow_grid_order() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let mut app = open_library(&filter_on_disk("arrows-order"));
+    let names = ["alfa", "beta", "gamma"];
+    app.wait_for("gamma")?;
+    let drawn = drawn_order(&app, &names);
+    // Right selects the first drawn card and steps to the next; the card opened is the second drawn.
+    app.press_key("right")?;
+    app.press_key("right")?;
+    app.press_key("enter")?;
+    app.wait_for("Attach image…")?;
+    app.wait_for(&format!("text:{}", drawn[1]))?;
     Ok(())
 }

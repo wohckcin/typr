@@ -27,27 +27,12 @@ fn Probe() -> impl IntoElement {
     view().flex_1().child(grid(
         memo,
         signal(None),
-        || "This deck has no cards yet",
-        || true,
+        || 300.0,
         || {},
         |_| {},
         |_| {},
-    ))
-}
-
-#[component]
-fn Empty() -> impl IntoElement {
-    typr::ui::tokens::install();
-    let data = signal(Vec::<Tile>::new());
-    let memo = computed(move || data.get());
-    view().flex_1().child(grid(
-        memo,
-        signal(None),
-        || "This deck has no cards yet",
-        || true,
-        || {},
-        |_| {},
-        |_| {},
+        |_, _| {},
+        |_, _| {},
     ))
 }
 
@@ -58,14 +43,6 @@ fn a_tile_shows_its_first_side_its_hidden_sides_and_its_tags() -> Result<(), Str
     app.wait_for("2 hidden sides")?;
     app.wait_for("verbs")?;
     app.wait_for("New")?;
-    Ok(())
-}
-
-#[test]
-fn an_empty_deck_offers_a_new_card() -> Result<(), String> {
-    let mut app = Headless::start(EngineConfig::new(Root::of::<Empty>())).unwrap();
-    app.wait_for("This deck has no cards yet")?;
-    app.wait_for("role:button[New card]")?;
     Ok(())
 }
 
@@ -80,11 +57,12 @@ fn SoonDue() -> impl IntoElement {
     view().flex_1().child(grid(
         memo,
         signal(None),
-        || "This deck has no cards yet",
-        || true,
+        || 300.0,
         || {},
         |_| {},
         |_| {},
+        |_, _| {},
+        |_, _| {},
     ))
 }
 
@@ -101,21 +79,14 @@ fn a_card_due_within_a_day_does_not_read_as_zero_days() -> Result<(), String> {
 fn a_recycled_cell_shows_the_row_it_is_given() -> Result<(), String> {
     let mut app = Headless::start(EngineConfig::new(Root::of::<Probe>())).unwrap();
     app.wait_for("card 0")?;
-    app.scroll("card 0", px(20000.0))?;
-    // Measured tiles can exceed the initial estimate, growing scroll_end as rows are visited.
-    if !app.screen().shows("card 199") {
-        let anchor = app
-            .screen()
-            .texts()
-            .into_iter()
-            .find(|text| text.starts_with("card "))
-            .map(str::to_owned)
-            .ok_or_else(|| String::from("no card visible after scrolling"))?;
-        app.scroll(&anchor, px(20000.0))?;
-    }
-    app.wait_for("card 199")?;
+    scroll_to_the_last_card(&mut app)?;
+    // A cell kept off screen is clipped; only a row that is drawn counts as still showing.
+    let still_drawn = app
+        .screen()
+        .layout("text:card 0")?
+        .is_some_and(|layout| !layout.clipped);
     assert!(
-        !app.screen().shows("card 0"),
+        !still_drawn,
         "the first row is still on screen after scrolling away"
     );
     Ok(())
@@ -194,11 +165,12 @@ fn DeleteProbe() -> impl IntoElement {
         .child(grid(
             memo,
             signal(None),
-            || "This deck has no cards yet",
-            || true,
+            || 300.0,
             || {},
             move |id| opened.set(id.to_string()),
             move |id| deleted.set(id.to_string()),
+            |_, _| {},
+            |_, _| {},
         ))
 }
 
@@ -206,7 +178,7 @@ fn DeleteProbe() -> impl IntoElement {
 fn pressing_delete_on_a_tile_reports_only_delete_not_open() -> Result<(), String> {
     let mut app = Headless::start(EngineConfig::new(Root::of::<DeleteProbe>())).unwrap();
     app.wait_for("card 0")?;
-    app.press("role:button[Delete card 0]")?;
+    app.press("role:button[Trash card 0]")?;
     app.wait_for("text:/opened=none deleted=0/")?;
     app.press("role:button[card 1]")?;
     app.wait_for("text:/opened=1 deleted=0/")?;
@@ -217,19 +189,85 @@ fn pressing_delete_on_a_tile_reports_only_delete_not_open() -> Result<(), String
 fn deleting_a_recycled_tile_reports_its_current_card() -> Result<(), String> {
     let mut app = Headless::start(EngineConfig::new(Root::of::<DeleteProbe>())).unwrap();
     app.wait_for("card 0")?;
+    scroll_to_the_last_card(&mut app)?;
+    app.press("role:button[Trash card 199]")?;
+    app.wait_for("text:/deleted=199/")?;
+    Ok(())
+}
+#[component]
+fn Actions() -> impl IntoElement {
+    typr::ui::tokens::install();
+    let mut two_way = Tile::new(0, "both");
+    two_way.both_ways = true;
+    let data = signal(vec![two_way, Tile::new(1, "one way")]);
+    let memo = computed(move || data.get());
+    let news = signal(0_u32);
+    let said = signal(String::from("none"));
+    view()
+        .flex_1()
+        .child(text(move || {
+            format!("news={} said={}", news.get(), said.get())
+        }))
+        .child(grid(
+            memo,
+            signal(None),
+            || 300.0,
+            move || news.update(|n| *n += 1),
+            |_| {},
+            |_| {},
+            move |id, pinned| said.set(format!("pin {id} {pinned}")),
+            move |id, reverse| said.set(format!("reverse {id} {reverse:?}")),
+        ))
+}
+
+#[test]
+fn the_dashed_tile_creates_a_card() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<Actions>())).unwrap();
+    app.wait_for("text:/news=0/")?;
+    app.press("role:button[New card]")?;
+    app.wait_for("text:/news=1/")?;
+    Ok(())
+}
+
+#[test]
+fn a_two_way_card_says_so_and_toggles() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<Actions>())).unwrap();
+    app.wait_for("both")?;
+    app.wait_for("⇄")?;
+    // Only the card that asks both ways carries the indicator.
+    assert_eq!(
+        app.screen().texts().iter().filter(|t| **t == "⇄").count(),
+        1
+    );
+    app.press("Ask both ways >> nth=0")?;
+    app.wait_for("text:/reverse 0 Some\\(false\\)/")?;
+    Ok(())
+}
+
+#[test]
+fn a_tile_pins_and_unpins_itself() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<Actions>())).unwrap();
+    app.wait_for("one way")?;
+    app.press("role:button[Pin one way]")?;
+    app.wait_for("text:/pin 1 true/")?;
+    Ok(())
+}
+/// Measured tiles are taller than the estimate, so each scroll reveals more of the list than the
+/// last: keep scrolling from the lowest card on screen until the last card shows.
+fn scroll_to_the_last_card(app: &mut Headless) -> Result<(), String> {
     app.scroll("card 0", px(20000.0))?;
-    if !app.screen().shows("card 199") {
+    for _ in 0..8 {
+        if app.screen().shows("card 199") {
+            break;
+        }
         let anchor = app
             .screen()
             .texts()
             .into_iter()
-            .find(|text| text.starts_with("card "))
+            .rfind(|text| text.starts_with("card "))
             .map(str::to_owned)
             .ok_or_else(|| String::from("no card visible after scrolling"))?;
         app.scroll(&anchor, px(20000.0))?;
     }
-    app.wait_for("card 199")?;
-    app.press("role:button[Delete card 199]")?;
-    app.wait_for("text:/deleted=199/")?;
-    Ok(())
+    app.wait_for("card 199")
 }

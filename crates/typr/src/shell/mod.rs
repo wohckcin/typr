@@ -30,7 +30,7 @@ use crate::components::sidebar::{
     view_of_key,
 };
 use crate::pages::diagnostics::{SlowCommand, diagnostics};
-use crate::pages::grid::{Tile, grid, tile_of};
+use crate::pages::grid::{Tile, both_ways, grid, tile_of};
 use crate::pages::library::{
     Filter, child_decks, empty_message, offers_new_card, spec_for_new_view, view_of,
     workspace_cards, workspace_spec,
@@ -142,7 +142,7 @@ pub fn shell_over(
         let view = view_of(&snapshot, key.as_deref(), scope_view.get());
         workspace_cards(&snapshot, key.as_deref(), &filter.get(), view, now)
             .iter()
-            .map(|card| tile_of(card, now))
+            .map(|card| tile_of(card, now, both_ways(&snapshot, card)))
             .collect::<Vec<_>>()
     });
 
@@ -281,7 +281,6 @@ pub fn shell_over(
             let editor_new = editor_new.clone();
             let nav_delete = nav_delete.clone();
             let archive_bridge = archive_bridge.clone();
-            let key = move || state.selected_key();
             let open_deck = move |id: Id| state.select(&format!("deck:{id}").into());
             let restore_deck = {
                 let bridge = archive_bridge.clone();
@@ -341,15 +340,33 @@ pub fn shell_over(
                 let new_card = editor_new.clone();
                 let open = editor_open.clone();
                 let delete = nav_delete.clone();
+                let pin_bridge = archive_bridge.clone();
+                let reverse_bridge = archive_bridge.clone();
                 column
                     .child(grid(
                         tiles,
                         selection,
-                        move || filter.with(|f| empty_message(key().as_deref(), &f.query)),
-                        || false,
+                        // The window less the sidebar as it is now (none once hidden) and the
+                        // page's padding.
+                        move || {
+                            let sidebar = if sidebar_open.get() {
+                                sidebar_width.get().0
+                            } else {
+                                0.0
+                            };
+                            (window().width.0 - sidebar - 32.0).max(0.0)
+                        },
                         move || new_card.new_card(state),
                         move |id: Id| open.open(id),
                         move |id: Id| delete.trash_card(id),
+                        move |card: Id, pinned: bool| {
+                            let command = Command::SetPinned { card, pinned };
+                            submit_then(&pin_bridge, state, command, |_| {});
+                        },
+                        move |card: Id, reverse: Option<bool>| {
+                            let command = Command::SetCardReverse { card, reverse };
+                            submit_then(&reverse_bridge, state, command, |_| {});
+                        },
                     ))
                     .into_element()
             });
