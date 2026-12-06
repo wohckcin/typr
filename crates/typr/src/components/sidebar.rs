@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 use crate::keymap::{Command, Surface, chord_of};
 use nsh_core::prelude::*;
 use typr_core::library::{Inbox, Selection, deck_name, inbox_cards};
-use typr_core::model::{Id, Snapshot};
+use typr_core::model::{Id, Snapshot, TagBranch};
 
 use nsh_icon::Icon;
 use nsh_icon_lucide::Lucide;
@@ -28,24 +28,36 @@ pub const NEW_DECK_PREFIX: &str = "new-deck:";
 /// The groups of rows, drawn in this order. A group with no visible row draws nothing.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Group {
-    /// The way in: the inbox of cards that are waiting, and its two filters.
+    /// The way in: Home, the cards due today and every card.
     #[default]
     Navigation,
     /// The decks, each with the prompts due in its subtree.
     Decks,
-    /// Settings and the trash.
+    /// The tags, nested by path, each with the cards under it.
+    Tags,
+    /// The saved views.
+    Views,
+    /// Archived, Settings and the trash.
     Utilities,
 }
 
 impl Group {
     /// Every group, in drawing order.
-    pub const ALL: [Group; 3] = [Group::Navigation, Group::Decks, Group::Utilities];
+    pub const ALL: [Group; 5] = [
+        Group::Navigation,
+        Group::Decks,
+        Group::Tags,
+        Group::Views,
+        Group::Utilities,
+    ];
 
     /// The heading the group draws above its rows; empty for a group that has none.
     pub fn label(self) -> &'static str {
         match self {
             Group::Navigation | Group::Utilities => "",
             Group::Decks => "Decks",
+            Group::Tags => "Tags",
+            Group::Views => "Views",
         }
     }
 }
@@ -62,7 +74,7 @@ pub struct Item {
     pub group: Group,
     /// The row this one is nested under, if any.
     pub parent: Option<SharedString>,
-    /// The count this row states at the last refresh; zero draws no count.
+    /// The count the row states; zero draws no count.
     pub due: usize,
     /// Whether any row is nested under this one, so it offers a fold control.
     pub has_children: bool,
@@ -116,11 +128,11 @@ fn label_with_due(name: &str, due: usize) -> SharedString {
 impl Sidebar {
     /// A sidebar over `items`, with the library open or closed.
     pub fn new(items: Vec<Item>, library_open: bool) -> Self {
-        // The Inbox is in force until another row is chosen, so the grid and the sidebar agree about
-        // what is shown; a column with no Inbox starts on its first row.
+        // Home is in force until another row is chosen, so the grid and the sidebar agree about
+        // what is shown; a column with no Home starts on its first row.
         let first = items
             .iter()
-            .find(|item| item.key == "inbox")
+            .find(|item| item.key == "home")
             .or_else(|| items.first())
             .map(|item| item.key.clone());
         Self {
@@ -328,10 +340,9 @@ fn group_tree(
         .items(move || state.tree_items(group))
         .expanded(move || state.expanded(group))
         .value(move || state.selected_key())
-        .accessibility_label(Some(SharedString::from(if group == Group::Decks {
-            "Decks"
-        } else {
-            "Navigation"
+        .accessibility_label(Some(SharedString::from(match group {
+            Group::Navigation | Group::Utilities => "Navigation",
+            other => other.label(),
         })))
         .on_value_change(move |ev: &crate::ui::tree::TreeValueChange| {
             if let Some(id) = ev.value.as_ref() {
@@ -366,7 +377,7 @@ fn groups_view(state: Sidebar, pick: impl Fn(&SharedString) + Clone + 'static) -
                 );
             }
             match group {
-                Group::Navigation => {
+                Group::Navigation | Group::Tags | Group::Views => {
                     section = section.child(group_tree(state, group, pick.clone()))
                 }
                 Group::Decks => {
@@ -482,10 +493,9 @@ fn row_view(
     row
 }
 
-/// The rows the column shows for a library at `now_ms`: the Inbox with the cards that are due or
-/// new, and its two filters as rows of their own, every live deck with its due count (`due`
-/// comes from [`typr_core`]'s subtree counts, so a parent counts its children), and Settings and
-/// Trash.
+/// The rows the column shows for a library at `now_ms`: Home, Due today and All cards, every live
+/// deck with its due count (`due` comes from [`typr_core`]'s subtree counts, so a parent counts its
+/// children), the tags nested by path, the saved views, and Archived, Settings and Trash.
 pub fn items_from(snapshot: &Snapshot, due: &HashMap<Id, u32>, now_ms: i64) -> Vec<Item> {
     let live: Vec<_> = snapshot
         .decks
@@ -498,18 +508,13 @@ pub fn items_from(snapshot: &Snapshot, due: &HashMap<Id, u32>, now_ms: i64) -> V
         .filter_map(|deck| deck.parent)
         .filter(|p| live_ids.contains(p))
         .collect();
-    let count = |which| inbox_cards(snapshot, now_ms, which).len();
-    // Flat rows: a press on the Inbox opens it and never folds its filters away.
-    let inbox_row = |key: &str, label: &str, glyph, which| {
-        let mut item =
-            Item::new(key.to_owned(), label.to_owned(), Group::Navigation).with_icon(glyph);
-        item.due = count(which);
-        item
-    };
+    let mut due_today =
+        Item::new("inbox:due", "Due today", Group::Navigation).with_icon(Lucide::Clock);
+    due_today.due = inbox_cards(snapshot, now_ms, Inbox::Due).len();
     let mut items = vec![
-        inbox_row("inbox", "Inbox", Lucide::Inbox, Inbox::All),
-        inbox_row("inbox:due", "Due today", Lucide::CircleCheck, Inbox::Due),
-        inbox_row("inbox:new", "New cards", Lucide::CircleDashed, Inbox::New),
+        Item::new("home", "Home", Group::Navigation).with_icon(Lucide::House),
+        due_today,
+        Item::new("all", "All cards", Group::Navigation).with_icon(Lucide::Layers),
     ];
     for deck in &live {
         let mut item = Item::new(format!("deck:{}", deck.id), deck.name.clone(), Group::Decks)
@@ -526,8 +531,38 @@ pub fn items_from(snapshot: &Snapshot, due: &HashMap<Id, u32>, now_ms: i64) -> V
         item.has_children = parents.contains(&deck.id);
         items.push(item);
     }
+    fn tags(branches: &[TagBranch], parent: Option<&str>, into: &mut Vec<Item>) {
+        for branch in branches {
+            let label = branch.path.rsplit('/').next().unwrap_or(&branch.path);
+            let mut item = Item::new(
+                format!("tag:{}", branch.path),
+                label.to_owned(),
+                Group::Tags,
+            )
+            .with_icon(Lucide::Tag);
+            item.parent = parent.map(|p| SharedString::from(format!("tag:{p}")));
+            item.due = branch.cards as usize;
+            item.has_children = !branch.children.is_empty();
+            into.push(item);
+            tags(&branch.children, Some(&branch.path), into);
+        }
+    }
+    tags(&snapshot.tag_tree(), None, &mut items);
+    for view in &snapshot.views {
+        items.push(
+            Item::new(format!("view:{}", view.id), view.name.clone(), Group::Views)
+                .with_icon(Lucide::Bookmark),
+        );
+    }
+    items.push(Item::new("archived", "Archived", Group::Utilities).with_icon(Lucide::Archive));
     items.push(Item::new("settings", "Settings", Group::Utilities).with_icon(Lucide::Settings));
-    items.push(Item::new("trash", "Trash", Group::Utilities).with_icon(Lucide::Trash));
+    let mut trash = Item::new("trash", "Trash", Group::Utilities).with_icon(Lucide::Trash);
+    trash.due = snapshot
+        .cards
+        .iter()
+        .filter(|card| card.trashed_at.is_some())
+        .count();
+    items.push(trash);
     items
 }
 
@@ -558,7 +593,7 @@ pub fn selection_of_key(key: Option<&str>) -> Selection {
 /// Format a backend [`Selection`] back into a sidebar row key.
 pub fn key_of_selection(selection: Selection) -> String {
     match selection {
-        Selection::Inbox(Inbox::All) | Selection::All => "inbox".to_owned(),
+        Selection::Inbox(Inbox::All) | Selection::All => "all".to_owned(),
         Selection::Inbox(Inbox::Due) => "inbox:due".to_owned(),
         Selection::Inbox(Inbox::New) => "inbox:new".to_owned(),
         Selection::Deck(id) => format!("deck:{id}"),

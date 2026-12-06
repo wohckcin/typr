@@ -3,7 +3,11 @@
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
-use typr::pages::library::{cards_in, empty_message, offers_new_card, tiles_for};
+use typr::components::sidebar::key_of_selection;
+use typr::pages::library::{
+    cards_in, empty_message, offers_new_card, spec_for_new_view, spec_of, tiles_for,
+};
+use typr_core::library::{Inbox, Selection};
 use typr_core::model::{CardSummary, Deck, Snapshot};
 
 fn card(id: i64, deck: i64, preview: &str, pinned: bool, position: i64) -> CardSummary {
@@ -183,4 +187,73 @@ fn only_the_filters_hide_the_new_card_button() {
     // The Inbox is where a new library opens, so it keeps the way to a first card.
     assert!(offers_new_card(Some("inbox"), ""));
     assert!(offers_new_card(Some("deck:3"), ""));
+}
+
+#[test]
+fn due_today_excludes_future_cards_and_all_cards_holds_both() {
+    let snapshot = inbox_fixture();
+    assert_eq!(ids(cards_in(&snapshot, Some("inbox:due"), NOW)), vec![1, 4]);
+    let all = ids(cards_in(&snapshot, Some("all"), NOW));
+    for held in [1, 2, 3, 4] {
+        assert!(all.contains(&held), "card {held} missing from {all:?}");
+    }
+}
+
+#[test]
+fn trashed_and_archived_deck_cards_stay_out() {
+    let snapshot = inbox_fixture();
+    let all = ids(cards_in(&snapshot, Some("all"), NOW));
+    let due = ids(cards_in(&snapshot, Some("inbox:due"), NOW));
+    for gone in [5, 8, 9] {
+        assert!(!all.contains(&gone) && !due.contains(&gone), "card {gone}");
+    }
+    // A note has no prompts: it is in All cards only.
+    assert!(all.contains(&6) && !due.contains(&6));
+}
+
+#[test]
+fn a_tag_scope_includes_child_tags() {
+    let mut es = studyable(1, 1, None, 0);
+    es.tags = vec!["lang/es".to_owned()];
+    let mut other = studyable(2, 1, None, 0);
+    other.tags = vec!["math".to_owned()];
+    let mut snapshot = Snapshot::default();
+    snapshot.decks = vec![deck_of(1, None, false)];
+    snapshot.cards = vec![es, other];
+    assert_eq!(ids(cards_in(&snapshot, Some("tag:lang"), NOW)), vec![1]);
+    assert_eq!(spec_of(&snapshot, Some("tag:lang")).unwrap().tags, ["lang"]);
+}
+
+#[test]
+fn a_view_scope_uses_its_saved_spec() {
+    let mut view = typr_core::model::SavedView::default();
+    view.id = 7;
+    view.spec.deck = Some(2);
+    let mut snapshot = Snapshot::default();
+    snapshot.decks = vec![deck_of(1, None, false), deck_of(2, None, false)];
+    snapshot.cards = vec![studyable(1, 1, None, 0), studyable(2, 2, None, 0)];
+    snapshot.views = vec![view];
+    assert_eq!(ids(cards_in(&snapshot, Some("view:7"), NOW)), vec![2]);
+    assert!(spec_of(&snapshot, Some("view:8")).is_none());
+    assert_eq!(
+        spec_for_new_view(&snapshot, Some("deck:2"), "q").deck,
+        Some(2)
+    );
+    assert_eq!(spec_for_new_view(&snapshot, Some("view:7"), "q").query, "q");
+}
+
+#[test]
+fn archived_lists_archived_cards() {
+    let snapshot = inbox_fixture();
+    let archived = ids(cards_in(&snapshot, Some("archived"), NOW));
+    assert!(archived.contains(&7), "{archived:?}");
+    assert!(!archived.contains(&1));
+    assert_eq!(empty_message(Some("archived"), ""), "Nothing is archived");
+    assert!(!offers_new_card(Some("archived"), ""));
+}
+
+#[test]
+fn a_deleted_decks_fallback_is_all_cards() {
+    assert_eq!(key_of_selection(Selection::Inbox(Inbox::All)), "all");
+    assert_eq!(key_of_selection(Selection::All), "all");
 }

@@ -212,11 +212,12 @@ fn a_new_library_reads_as_the_reference_layout() {
     assert_eq!(
         labels(&items),
         [
-            "Inbox",
+            "Home",
             "Due today",
-            "New cards",
+            "All cards",
             "Flashcards",
             "Notes",
+            "Archived",
             "Settings",
             "Trash"
         ]
@@ -234,7 +235,7 @@ fn a_new_library_reads_as_the_reference_layout() {
 }
 
 #[test]
-fn the_inbox_rows_count_their_cards() {
+fn the_due_today_row_counts_due_cards() {
     let card = |id, due_at, unscheduled| {
         let mut card = CardSummary::default();
         card.id = id;
@@ -255,9 +256,11 @@ fn the_inbox_rows_count_their_cards() {
     let due = typr::components::sidebar::due_counts(&snapshot, NOW);
     let items = typr::components::sidebar::items_from(&snapshot, &due, NOW);
     let count = |label: &str| items.iter().find(|i| i.label == label).unwrap().due;
-    assert_eq!(
-        (count("Inbox"), count("Due today"), count("New cards")),
-        (5, 2, 3)
+    assert_eq!(count("Due today"), 2);
+    assert!(
+        !items
+            .iter()
+            .any(|i| i.key == "inbox" || i.key == "inbox:new")
     );
 
     let quiet =
@@ -268,6 +271,51 @@ fn the_inbox_rows_count_their_cards() {
             .filter(|i| i.group == Group::Navigation)
             .all(|i| i.due == 0)
     );
+}
+
+fn tagged(id: i64, tag: &str) -> CardSummary {
+    let mut card = CardSummary::default();
+    card.id = id;
+    card.deck = 1;
+    card.tags = vec![tag.to_owned()];
+    card
+}
+
+fn rows_of(snapshot: &Snapshot) -> Vec<Item> {
+    let due = typr::components::sidebar::due_counts(snapshot, NOW);
+    typr::components::sidebar::items_from(snapshot, &due, NOW)
+}
+
+#[test]
+fn tags_nest_by_path_and_count_their_cards() {
+    let snapshot = snapshot_with(vec![
+        tagged(1, "lang/es"),
+        tagged(2, "lang/es"),
+        tagged(3, "lang/fr"),
+    ]);
+    let items = rows_of(&snapshot);
+    let row = |key: &str| items.iter().find(|i| i.key == key).unwrap();
+    let lang = row("tag:lang");
+    assert_eq!(
+        (lang.due, lang.has_children, lang.group),
+        (3, true, Group::Tags)
+    );
+    let es = row("tag:lang/es");
+    assert_eq!((es.label.as_str(), es.due), ("es", 2));
+    assert_eq!(es.parent.as_deref(), Some("tag:lang"));
+    assert_eq!(row("tag:lang/fr").due, 1);
+}
+
+#[test]
+fn saved_views_are_rows() {
+    let mut view = typr_core::model::SavedView::default();
+    view.id = 7;
+    view.name = "Verbs".to_owned();
+    let mut snapshot = snapshot_with(Vec::new());
+    snapshot.views = vec![view];
+    let items = rows_of(&snapshot);
+    let row = items.iter().find(|i| i.key == "view:7").unwrap();
+    assert_eq!((row.label.as_str(), row.group), ("Verbs", Group::Views));
 }
 
 #[component]
