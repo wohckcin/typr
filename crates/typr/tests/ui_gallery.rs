@@ -10,7 +10,7 @@ use nsh_testing::Headless;
 use typr::ui::{
     button::{ButtonState, Variant, button, icon_button},
     checkbox::checkbox,
-    dialog::{dialog, dialog_sized},
+    dialog::{dialog, dialog_flush, dialog_sized},
     icons::Lucide,
     input::{InputValueChange, input},
     menu::menu,
@@ -560,20 +560,18 @@ fn tooltip_renders_label_and_keycap_when_open() -> Result<(), String> {
     fn TooltipProbe() -> impl IntoElement {
         typr::ui::tokens::install();
         let shown = signal(false);
-        view()
-            .p_6()
-            .child(
-                button()
-                    .variant(Variant::Default)
-                    .label("Inspect")
-                    .on_press(move || shown.set(true))
-                    .tooltip(
-                        tooltip()
-                            .open(move || Some(shown.get()))
-                            .label("Hint")
-                            .chord("⌘K"),
-                    ),
-            )
+        view().p_6().child(
+            button()
+                .variant(Variant::Default)
+                .label("Inspect")
+                .on_press(move || shown.set(true))
+                .tooltip(
+                    tooltip()
+                        .open(move || Some(shown.get()))
+                        .label("Hint")
+                        .chord("⌘K"),
+                ),
+        )
     }
 
     let mut app = Headless::start(EngineConfig::new(Root::of::<TooltipProbe>())).unwrap();
@@ -615,9 +613,11 @@ fn centered_dialog_closes_via_escape_and_backdrop() -> Result<(), String> {
                         .on_press(move || open.set(false)),
                 )
             }))
-            .child(dialog_sized(sized_open, tokens::reading_max_width(), move || {
-                text("Wide modal")
-            }))
+            .child(dialog_sized(
+                sized_open,
+                tokens::reading_max_width(),
+                move || text("Wide modal"),
+            ))
     }
 
     let mut app = Headless::start(EngineConfig::new(Root::of::<DialogProbe>())).unwrap();
@@ -634,6 +634,33 @@ fn centered_dialog_closes_via_escape_and_backdrop() -> Result<(), String> {
     app.wait_for("Wide modal")?;
     app.press_at("id:dialog-backdrop", point(px(4.0), px(4.0)))?;
     app.wait_for_gone("Wide modal", std::time::Duration::from_secs(2))?;
+    Ok(())
+}
+
+#[test]
+fn a_flush_dialog_closes_on_escape() -> Result<(), String> {
+    #[component]
+    fn FlushProbe() -> impl IntoElement {
+        typr::ui::tokens::install();
+        let open = signal(false);
+        view()
+            .p_4()
+            .child(
+                button()
+                    .variant(Variant::Primary)
+                    .label("OpenFlush")
+                    .on_press(move || open.set(true)),
+            )
+            .child(dialog_flush(open, tokens::reading_max_width(), move || {
+                text("Flush body")
+            }))
+    }
+    let mut app = Headless::start(EngineConfig::new(Root::of::<FlushProbe>())).unwrap();
+    app.wait_for("role:button[OpenFlush]")?;
+    app.press("role:button[OpenFlush]")?;
+    app.wait_for("Flush body")?;
+    app.press_key("escape")?;
+    app.wait_for_gone("Flush body", std::time::Duration::from_secs(2))?;
     Ok(())
 }
 
@@ -725,7 +752,10 @@ fn indeterminate_progress_renders_visible_segment_with_none_value() -> Result<()
         .map(|a| (a.min, a.max, a.now))
         .collect();
     assert_eq!(seen.first().copied(), Some((Some(0.0), Some(100.0), None)));
-    assert_eq!(seen.last().copied(), Some((Some(0.0), Some(100.0), Some(75.0))));
+    assert_eq!(
+        seen.last().copied(),
+        Some((Some(0.0), Some(100.0), Some(75.0)))
+    );
     Ok(())
 }
 
@@ -743,7 +773,10 @@ fn menu_highlights_focused_item_on_keyboard_navigation() -> Result<(), String> {
             .p_4()
             .gap_2()
             .child(menu(
-                button().variant(Variant::Default).label("Actions").on_press(|| {}),
+                button()
+                    .variant(Variant::Default)
+                    .label("Actions")
+                    .on_press(|| {}),
                 commands,
             ))
             .child(text(move || format!("chosen={}", chosen.get())))

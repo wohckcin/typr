@@ -10,6 +10,7 @@ pub mod input;
 pub mod menu;
 pub mod popover;
 pub mod progress;
+pub mod resizable;
 pub mod rows;
 pub mod select;
 pub mod separator;

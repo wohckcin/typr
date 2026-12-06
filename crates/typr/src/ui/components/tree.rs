@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use nsh_base::{TreeEntry, TreeItem as BaseItem, tree as base_tree};
-use nsh_core::element::{ImageSrc, JsObject, Prop};
+use nsh_core::element::{ImageSrc, JsObject, Prop, Renderer};
 use nsh_core::prelude::*;
 
 use crate::ui::{
@@ -110,6 +110,9 @@ pub struct TreeProps {
     /// What a screen reader calls the tree.
     #[prop(default)]
     pub accessibility_label: Prop<Option<SharedString>>,
+    /// Drawn at the end of every row, after the badge, told the row's id (as `value`).
+    #[prop(default)]
+    pub trailing: Prop<Option<Renderer<TreeValueChange>>>,
 }
 
 fn base_items(items: &[TreeItemData]) -> Vec<BaseItem> {
@@ -146,6 +149,7 @@ fn row(
     meta: RowMeta,
     value: Prop<Option<SharedString>>,
     expanded: Prop<Vec<SharedString>>,
+    trailing: Prop<Option<Renderer<TreeValueChange>>>,
 ) -> AnyElement {
     let id = entry.id.clone();
     let disabled = entry.disabled;
@@ -232,6 +236,16 @@ fn row(
                 .text_color(tokens::muted_foreground),
         );
     }
+    if let Some(render) = trailing.get() {
+        let change = TreeValueChange {
+            value: Some(entry.id.clone()),
+        };
+        content = content.child(
+            view()
+                .flex_shrink_0()
+                .child(render.render(format!("trailing:{}", entry.id), change)),
+        );
+    }
     content.into_element()
 }
 
@@ -252,7 +266,7 @@ pub fn Tree(props: TreeProps, cx: Scope<TreeEvent>) -> impl IntoElement {
         .item_class("focus-visible:outline-2 focus-visible:outline-ring rounded")
         .render_item(move |entry: &TreeEntry| {
             let meta = row_meta.with_untracked(|m| m.get(&entry.id).cloned().unwrap_or_default());
-            row(entry, meta, props.value, props.expanded)
+            row(entry, meta, props.value, props.expanded, props.trailing)
         })
         .on_selected_change(move |id: &SharedString| {
             cx.emit(TreeEvent::ValueChange(TreeValueChange {

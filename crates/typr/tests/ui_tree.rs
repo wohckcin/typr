@@ -111,6 +111,30 @@ fn the_selected_row_wears_the_row_fill() -> Result<(), String> {
 }
 
 #[component]
+fn TrailingProbe() -> impl IntoElement {
+    typr::ui::tokens::install();
+    view().flex_1().p_4().child(
+        tree()
+            .items(vec![
+                TreeItemData::new("a", "alpha"),
+                TreeItemData::new("b", "beta"),
+            ])
+            .trailing(|ev: &TreeValueChange| {
+                let id = ev.value.clone().unwrap_or_default();
+                view().children((id == "b").then(|| text(format!("act:{id}"))))
+            }),
+    )
+}
+
+#[test]
+fn a_trailing_renderer_draws_after_the_row() -> Result<(), String> {
+    let mut app = start::<TrailingProbe>();
+    app.wait_for("text:act:b")?;
+    assert!(!app.screen().shows("act:a"));
+    Ok(())
+}
+
+#[component]
 fn BadgeProbe() -> impl IntoElement {
     typr::ui::tokens::install();
     view().child(
@@ -206,8 +230,14 @@ fn a_narrow_tree_row_truncates_label_without_clipping_its_badge() -> Result<(), 
         .ok_or("missing layout for badge 99")?;
 
     assert!(!badge.hidden, "badge must stay visible in narrow container");
-    assert!(!badge.clipped, "badge must not be clipped in narrow container");
-    assert!(badge.bounds.size.width.0 > 0.0, "badge must keep non-zero width");
+    assert!(
+        !badge.clipped,
+        "badge must not be clipped in narrow container"
+    );
+    assert!(
+        badge.bounds.size.width.0 > 0.0,
+        "badge must keep non-zero width"
+    );
     assert!(
         label.bounds.size.width.0 < 160.0,
         "label should flex inside 160pt container: {:?}",

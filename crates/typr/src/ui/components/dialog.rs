@@ -22,6 +22,25 @@ pub fn dialog_sized<V: IntoElement + 'static>(
     max_width: Points,
     content: impl Fn() -> V + 'static,
 ) -> impl IntoElement {
+    dialog_card(open, max_width, true, content)
+}
+
+/// [`dialog_sized`] with a card that has no padding and clips its content, for content that draws
+/// its own edge-to-edge sections (a command palette).
+pub fn dialog_flush<V: IntoElement + 'static>(
+    open: Signal<bool>,
+    max_width: Points,
+    content: impl Fn() -> V + 'static,
+) -> impl IntoElement {
+    dialog_card(open, max_width, false, content)
+}
+
+fn dialog_card<V: IntoElement + 'static>(
+    open: Signal<bool>,
+    max_width: Points,
+    padded: bool,
+    content: impl Fn() -> V + 'static,
+) -> impl IntoElement {
     when(
         move || open.get(),
         move || {
@@ -58,7 +77,9 @@ pub fn dialog_sized<V: IntoElement + 'static>(
                             .rounded(tokens::radius_card)
                             .border_1()
                             .border_color(tokens::card_border)
-                            .p_4(),
+                            .style_with(
+                                move |s| if padded { s.p_4() } else { s.overflow_hidden() },
+                            ),
                     )
                     .child(content()),
                 )
