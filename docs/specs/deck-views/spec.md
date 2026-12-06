@@ -89,3 +89,13 @@ the next and previous match, and SHALL report when there is no match.
 
 - **WHEN** the user searches for text present twice in the selected card
 - **THEN** each match can be reached in turn and the view states which match is current
+
+## Known limits
+
+- Scope views (Due today, All cards, tags, saved views, Archived) keep their view mode and filter in memory only; they are not persisted across launches (R4). Only a deck remembers its view.
+- The move keys reorder a card only while the sort is deck order; under any other sort they do nothing (R5).
+- Find in card steps through matches and states `{i} of {n}`, but paints no highlight in the card text (R7).
+- Deck template editing is deferred to Phase 5 (R6).
+- Batch actions from the selection bar write once per card, one command each (R8), so a large selection is many writes, not one transaction.
+- Picking in the table is a Shift-press on a row. There is no checkbox column because the base data table cannot host a control in a cell.
+- The selection bar leaves only when no card is picked: after any bar action, after Clear, when a picked card leaves the list, or when the scope changes. There is no Escape binding for it.

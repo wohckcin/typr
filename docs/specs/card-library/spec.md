@@ -227,7 +227,7 @@ restored.
 
 ### Requirement: The list can be ordered
 
-The system SHALL order the list by last edited, created, first side, next due date, review count, or a
+The system SHALL order the list by deck order, last edited, created, first side, next due date, review count, or a
 shuffle, in either direction where an order exists, and SHALL keep the chosen order when the list
 refreshes.
 
@@ -235,6 +235,11 @@ refreshes.
 
 - **WHEN** the user orders a list by due date
 - **THEN** cards with the earliest due prompts come first and cards with no prompt come last
+
+#### Scenario: Deck order follows position
+
+- **WHEN** a list is ordered by deck order
+- **THEN** cards are in their stored position, ascending; a card created in or moved to a deck takes the position after the last card there (R9), so it appears at the end
 
 #### Scenario: A shuffle does not persist
 

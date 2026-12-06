@@ -35,6 +35,17 @@ explains. The line is revisited if the sidebar measures its rows for another rea
 | Recycled cell or data tick | none: a recycled cell plays nothing | n/a | no motion |
 | Empty library | none: the empty state draws at once, because nothing was awaited | n/a | no motion |
 
+## Deck workspace
+
+| Change | Motion | Reduced motion | Kind |
+|---|---|---|---|
+| Tile hover (grid, child decks) | colour wash, `INSTANT`; the tile does not move | instant | plays |
+| Tile press | scale to `PRESS_SCALE`, `FAST` | no scale | plays |
+| Selection bar appears / leaves | fade and an `8pt` slide, `FAST`; the bar stays mounted through its exit | appears and leaves at once | plays |
+| View switch (grid, list, column, notebook, table) | none: the new view is the answer, and a cross-fade would show two layouts at once | n/a | no motion |
+| Filter popover opens / closes | `popover` fade | none | plays |
+| Row hover (list, table) | colour wash, `INSTANT` | instant | plays |
+
 ## Card editor
 
 | Change | Motion | Reduced motion | Kind |
@@ -116,6 +127,11 @@ base element owns the keyboard model, the states it reports and what a screen re
 | Card source, embeds | `editor`, `text_view` | `ui/components/editor.rs`, `ui/components/text_view` |
 | Dialogs, menus, popovers, toasts | `dialog`, `menu`, `popover`, `toast` | `ui/components/dialog.rs`, `ui/components/menu.rs`, `ui/components/popover.rs`, `ui/components/toast.rs`, `ui/components/status.rs` |
 | Progress indicators and tooltips | `progress`, `tooltip` | `ui/components/progress.rs`, `ui/components/tooltip.rs` |
+| Deck header | `28pt` bold title, breadcrumbs, toolbar and view tabs | `components/deck_header.rs` |
+| Filter & Sort popover | `popover` over `select` and `input` | `components/filter_popover.rs` |
+| Child decks | tiles with a `2pt` stacked rim | `components/child_decks.rs` |
+| Selection bar | the app's buttons in a floating pill | `components/selection_bar.rs` |
+| Card table | base `data_table` with sortable columns (virtualised) | `ui/components/data_table.rs`, `pages/table.rs` |
 | Buttons, icon buttons, dashed cards, and tiles | `button` under the app's props | `ui/components/button.rs`, `ui/components/surface.rs` |
 
 Hand-built, and why:
