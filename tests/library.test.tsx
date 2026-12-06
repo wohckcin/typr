@@ -8,14 +8,14 @@ test("a library that cannot open says so and still shows the app", async () => {
   const app = await open("..");
   await app.waitFor("text:/^Library closed/");
   // The rows are the app's navigation whatever the library's state.
-  for (const label of ["Inbox", "Due today", "New cards", "Settings", "Trash"]) {
+  for (const label of ["Home", "Due today", "All cards", "Settings", "Trash"]) {
     expect(app.texts()).toContain(label);
   }
 });
 
 test("an empty deck offers the one action and says what is missing", async () => {
   const app = await open("..");
-  await app.waitFor("text:No cards are due or new");
+  await app.waitFor("text:No cards yet");
   expect(app.texts()).toContain("New card");
   // The action is a control, not a badge: the badge above the sentence is the wrong element for it.
   expect(app.count("role:button[New card]")).toBe(1);

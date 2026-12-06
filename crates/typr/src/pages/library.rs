@@ -17,15 +17,13 @@ pub fn spec_of(snapshot: &Snapshot, key: Option<&str>) -> Option<ViewSpec> {
         Some(other) => {
             if let Some(path) = other.strip_prefix("tag:") {
                 spec.tags = vec![path.to_owned()];
-            } else if let Some(id) = other.strip_prefix("view:") {
-                let id: i64 = id.parse().ok()?;
+            } else {
+                let id: i64 = other.strip_prefix("view:")?.parse().ok()?;
                 return snapshot
                     .views
                     .iter()
                     .find(|v| v.id == id)
                     .map(|v| v.spec.clone());
-            } else {
-                return None;
             }
         }
     }

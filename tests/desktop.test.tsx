@@ -7,22 +7,17 @@ import { expect, open, test } from "nsh/test";
 
 test("the app opens with its navigation", async () => {
   const app = await open("..");
-  for (const label of ["Inbox", "Due today", "New cards", "Settings", "Trash"]) {
+  for (const label of ["Home", "Due today", "All cards", "Settings", "Trash"]) {
     expect(app.texts()).toContain(label);
   }
   // Only a closed library is stated (a headless run has no data folder); an open one says nothing.
   expect(app.texts()).not.toContain("Library open");
 });
 
-test("the search field is on the library screen and the chord reaches it", async () => {
+test("the Jump-to trigger is on the library screen", async () => {
   const app = await open("..");
-  // `text:` matches an input's placeholder, which is the field's only name.
-  await app.waitFor("text:/^Search cards/");
-  await app.keyboard.press("/");
-  await app.type("text:/^Search cards/", "ga");
-  // The field's contents cannot be read back on the host, so the test proves the field is reachable
-  // and the chord and keystrokes leave the screen standing, not what it then holds.
-  expect(app.texts()).toContain("Inbox");
+  await app.waitFor("text:Jump to…");
+  expect(app.texts()).toContain("Home");
 });
 
 test("Settings opens and Escape returns to the library", async () => {
@@ -31,7 +26,7 @@ test("Settings opens and Escape returns to the library", async () => {
   await app.waitFor("text:Theme");
   expect(app.texts()).toContain("Apply");
   await app.keyboard.press("escape");
-  await app.waitFor("text:Inbox");
+  await app.waitFor("text:Home");
   expect(app.texts()).not.toContain("Apply");
 });
 
