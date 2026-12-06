@@ -16,20 +16,21 @@ use std::sync::Arc;
 
 use crate::keymap::{Command as Key, Surface, bindings_of};
 use nsh_core::prelude::*;
+use typr_core::library::{Inbox, Selection as LibrarySelection};
 use typr_core::library::{deck_contents, selection_after_deck_delete};
-use typr_core::model::{Id, SettingKey, SettingValue, Snapshot, Theme};
+use typr_core::model::{Id, SettingKey, SettingValue, Snapshot, Theme, ViewMode};
 use typr_core::session::Queue;
 use typr_core::store::{Command, Handle, Outcome, Store};
 use typr_core::time::{Clock, SystemClock};
 
 use crate::components::sidebar::{
     Action, Group, Sidebar, deck_of_key, due_counts, items_from, key_of_selection, search_chord,
-    sidebar, view_of_key,
+    selection_of_key, sidebar, view_of_key,
 };
 use crate::pages::diagnostics::{SlowCommand, diagnostics};
-use crate::pages::grid::grid;
+use crate::pages::grid::{grid, tile_of};
 use crate::pages::library::{
-    cards_in, empty_message, offers_new_card, spec_for_new_view, tiles_for,
+    Filter, empty_message, offers_new_card, spec_for_new_view, view_of, workspace_cards,
 };
 use crate::pages::settings::{LibraryInfo, Values, settings};
 use crate::ui::{
@@ -93,14 +94,26 @@ pub fn shell_over(
         state.note(notice);
     }
 
-    let query = signal(String::new());
+    // The narrowing the user has applied to the scope on screen, and the layout of every scope that
+    // is not a deck (a deck's own layout is stored).
+    let filter = signal(Filter::for_scope(
+        &snapshot_signal.get_untracked(),
+        state.selected_key().as_deref(),
+    ));
+    let scope_view = signal(ViewMode::Grid);
+    // A new scope opens with its own default filter, and the search text goes with it.
+    effect(move || {
+        let key = state.selected_key();
+        filter.set(snapshot_signal.with_untracked(|s| Filter::for_scope(s, key.as_deref())));
+    });
     let search_handle = component_ref::<Input>();
     let selection = signal(None::<Id>);
 
     let nav = LibraryNav::new(
         snapshot_signal,
         state,
-        query,
+        filter,
+        scope_view,
         selection,
         screen,
         search_handle,
@@ -117,8 +130,12 @@ pub fn shell_over(
     let tiles = computed(move || {
         let snapshot = snapshot_signal.get();
         let now = SystemClock.now_ms();
-        let cards = cards_in(&snapshot, state.selected_key().as_deref(), now);
-        tiles_for(&cards, &query.get(), now)
+        let key = state.selected_key();
+        let view = view_of(&snapshot, key.as_deref(), scope_view.get());
+        workspace_cards(&snapshot, key.as_deref(), &filter.get(), view, now)
+            .iter()
+            .map(|card| tile_of(card, now))
+            .collect::<Vec<_>>()
     });
 
     // The appearance the window follows is the library's `theme`, not `nsh.json`'s. One effect
@@ -167,7 +184,7 @@ pub fn shell_over(
         state,
         screen,
         snapshot_signal,
-        query,
+        filter,
         palette_open,
         sidebar_open,
     );
@@ -180,7 +197,10 @@ pub fn shell_over(
     // Memos, so a snapshot that leaves a count alone does not rebuild its button.
     let queued_in = move |key: &'static str| {
         computed(move || {
-            snapshot_signal.with(|s| cards_in(s, Some(key), SystemClock.now_ms()).len())
+            snapshot_signal.with(|s| {
+                typr_core::library::cards_in(s, selection_of_key(Some(key)), SystemClock.now_ms())
+                    .len()
+            })
         })
     };
     let due_n = queued_in("inbox:due");
@@ -189,9 +209,13 @@ pub fn shell_over(
     // so a spent cap above zero still enables the button; move a learned-today count into Snapshot.
     let new_n = computed(move || {
         snapshot_signal.with(|s| {
-            cards_in(s, Some("inbox:new"), SystemClock.now_ms())
-                .len()
-                .min(s.settings.new_per_day as usize)
+            typr_core::library::cards_in(
+                s,
+                LibrarySelection::Inbox(Inbox::New),
+                SystemClock.now_ms(),
+            )
+            .len()
+            .min(s.settings.new_per_day as usize)
         })
     });
     let library_view = {
@@ -332,16 +356,16 @@ pub fn shell_over(
                     input()
                         .component_ref(&search_handle)
                         .placeholder(search_placeholder.clone())
-                        .value(move || Some(SharedString::from(query.get())))
+                        .value(move || Some(SharedString::from(filter.with(|f| f.query.clone()))))
                         .on_value_change(move |ev: &InputValueChange| {
-                            query.set(ev.value.to_string())
+                            filter.update(|f| f.query = ev.value.to_string())
                         }),
                 )
                 .child(grid(
                     tiles,
                     selection,
-                    move || query.with(|q| empty_message(key().as_deref(), q)),
-                    move || query.with(|q| offers_new_card(key().as_deref(), q)),
+                    move || filter.with(|f| empty_message(key().as_deref(), &f.query)),
+                    move || filter.with(|f| offers_new_card(key().as_deref(), &f.query)),
                     move || editor_new.new_card(state),
                     move |id: Id| editor_open.open(id),
                     move |id: Id| nav_delete.trash_card(id),
@@ -634,7 +658,7 @@ fn sidebar_actions(
     state: Sidebar,
     screen: Signal<Screen>,
     snapshot_signal: Signal<Snapshot>,
-    query: Signal<String>,
+    filter: Signal<Filter>,
     palette_open: Signal<bool>,
     sidebar_open: Signal<bool>,
 ) -> impl Fn(&Action) + Clone + 'static {
@@ -689,7 +713,11 @@ fn sidebar_actions(
             Action::DeleteDeck(id) => delete_deck(&bridge, state, screen, &snapshot, *id),
             Action::CreateView(name) => {
                 let key = state.selected_key();
-                let spec = spec_for_new_view(&snapshot, key.as_deref(), &query.get_untracked());
+                let spec = spec_for_new_view(
+                    &snapshot,
+                    key.as_deref(),
+                    &filter.with_untracked(|f| f.query.clone()),
+                );
                 let command = Command::CreateView {
                     spec,
                     name: name.to_owned(),

@@ -223,6 +223,18 @@ fn mochi_elevations_render_in_light_and_dark() -> Result<(), String> {
 }
 
 #[test]
+fn the_workspace_geometry_is_mochis() {
+    assert_eq!(tokens::deck_title_size(), tokens::points(28.0));
+    assert_eq!(tokens::child_deck_min_width(), tokens::points(180.0));
+    assert_eq!(tokens::tile_preview_max_height(), tokens::points(140.0));
+    assert_eq!(tokens::list_row_min_height(), tokens::points(44.0));
+    assert_eq!(tokens::column_list_width(), tokens::points(280.0));
+    assert_eq!(tokens::column_list_min_width(), tokens::points(220.0));
+    assert_eq!(tokens::column_list_max_width(), tokens::points(420.0));
+    assert_eq!(tokens::reading_width(), tokens::points(708.0));
+}
+
+#[test]
 fn the_shell_geometry_is_mochis() {
     assert_eq!(tokens::sidebar_width(), tokens::points(240.0));
     assert_eq!(tokens::sidebar_min_width(), tokens::points(180.0));

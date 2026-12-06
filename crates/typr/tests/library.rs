@@ -5,10 +5,17 @@ use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
 use typr::components::sidebar::key_of_selection;
 use typr::pages::library::{
-    cards_in, empty_message, offers_new_card, spec_for_new_view, spec_of, tiles_for,
+    Filter, child_decks, crumbs, empty_message, offers_new_card, review_counts, spec_for_new_view,
+    spec_of, title_of, view_of, workspace_cards,
 };
 use typr_core::library::{Inbox, Selection};
-use typr_core::model::{CardSummary, Deck, Snapshot};
+use typr_core::model::{CardSummary, Deck, Snapshot, Sort, SortDir, ViewMode};
+
+/// The cards `key` opens with in a grid: its scope's default filter, nothing narrowed.
+fn cards_in(snapshot: &Snapshot, key: Option<&str>, now: i64) -> Vec<CardSummary> {
+    let filter = Filter::for_scope(snapshot, key);
+    workspace_cards(snapshot, key, &filter, ViewMode::Grid, now)
+}
 
 fn card(id: i64, deck: i64, preview: &str, pinned: bool, position: i64) -> CardSummary {
     let mut card = CardSummary::default();
@@ -16,6 +23,7 @@ fn card(id: i64, deck: i64, preview: &str, pinned: bool, position: i64) -> CardS
     card.deck = deck;
     card.preview = preview.to_owned();
     card.markdown = preview.to_owned();
+    card.search_text = preview.to_lowercase();
     card.pinned = pinned;
     card.position = position;
     // A new prompt, so the Inbox the app opens on holds the card.
@@ -80,9 +88,12 @@ fn pinned_cards_come_first_and_archived_cards_are_not_listed() {
     let mut cards = fixture().cards;
     cards.push(archived);
     let mut snapshot = Snapshot::default();
+    snapshot.decks = fixture().decks;
     snapshot.cards = cards.clone();
-    let tiles = tiles_for(&cards_in(&snapshot, Some("deck:1"), 0), "", 0);
-    let order: Vec<&str> = tiles.iter().map(|t| t.preview.as_ref()).collect();
+    let order: Vec<String> = cards_in(&snapshot, Some("deck:1"), 0)
+        .into_iter()
+        .map(|c| c.preview)
+        .collect();
     assert_eq!(order, vec!["adios", "hola"]);
 }
 
@@ -258,4 +269,160 @@ fn archived_lists_archived_cards() {
 fn a_deleted_decks_fallback_is_all_cards() {
     assert_eq!(key_of_selection(Selection::Inbox(Inbox::All)), "all");
     assert_eq!(key_of_selection(Selection::All), "all");
+}
+
+fn tree() -> Snapshot {
+    let mut snapshot = Snapshot::default();
+    let mut verbs = Deck::new(2, "Verbs");
+    verbs.parent = Some(1);
+    let mut nouns = Deck::new(3, "Nouns");
+    nouns.parent = Some(1);
+    let mut old = Deck::new(4, "Old");
+    old.parent = Some(1);
+    old.archived = true;
+    snapshot.decks = vec![Deck::new(1, "Spanish"), verbs, nouns, old];
+    snapshot.cards = vec![
+        studyable(1, 2, Some(0), 0),
+        studyable(2, 2, None, 1),
+        studyable(3, 3, Some(0), 0),
+        studyable(4, 4, Some(0), 0),
+        studyable(5, 1, None, 0),
+    ];
+    snapshot
+}
+
+#[test]
+fn a_new_scope_starts_unfiltered() {
+    let snapshot = tree();
+    let deck = Filter::for_scope(&snapshot, Some("deck:1"));
+    assert_eq!(deck.query, "");
+    assert_eq!((deck.sort, deck.dir), (Sort::Position, SortDir::Ascending));
+    let all = Filter::for_scope(&snapshot, Some("all"));
+    assert_eq!((all.sort, all.dir), (Sort::LastEdited, SortDir::Descending));
+    assert!(!deck.is_default_for(&snapshot, Some("all")));
+    let mut typed = deck.clone();
+    typed.query = "x".into();
+    assert!(!typed.is_default_for(&snapshot, Some("deck:1")));
+    assert!(deck.is_default_for(&snapshot, Some("deck:1")));
+}
+
+#[test]
+fn deck_search_folds_accents_and_reads_tags() {
+    let mut snapshot = Snapshot::default();
+    snapshot.decks = vec![Deck::new(1, "Spanish")];
+    let mut song = card(1, 1, "Canción", false, 0);
+    song.search_text = "cancion".into();
+    let mut tagged = card(2, 1, "other", false, 1);
+    tagged.tags = vec!["grammar".into()];
+    snapshot.cards = vec![song, tagged];
+    let found = |query: &str| {
+        let mut filter = Filter::for_scope(&snapshot, Some("deck:1"));
+        filter.query = query.into();
+        ids(workspace_cards(
+            &snapshot,
+            Some("deck:1"),
+            &filter,
+            ViewMode::Grid,
+            0,
+        ))
+    };
+    assert_eq!(found("cancion"), vec![1]);
+    assert_eq!(found("gram"), vec![2]);
+}
+
+fn drawn(snapshot: &Snapshot, view: ViewMode) -> Vec<i64> {
+    let filter = Filter::for_scope(snapshot, Some("deck:1"));
+    ids(workspace_cards(snapshot, Some("deck:1"), &filter, view, 0))
+}
+
+#[test]
+fn keyboard_order_is_drawn_order() -> Result<(), String> {
+    let mut snapshot = Snapshot::default();
+    snapshot.decks = vec![Deck::new(1, "Spanish")];
+    snapshot.cards = vec![
+        card(1, 1, "one", false, 0),
+        card(2, 1, "two", false, 1),
+        card(3, 1, "three", true, 2),
+    ];
+    assert_eq!(drawn(&snapshot, ViewMode::Grid), vec![3, 1, 2]);
+    assert_eq!(drawn(&snapshot, ViewMode::Notebook), vec![1, 2, 3]);
+
+    // The keyboard walks the same list: Down from nothing lands on the first drawn card.
+    #[component]
+    fn Ordered() -> impl IntoElement {
+        typr::ui::tokens::install();
+        let mut snapshot = Snapshot::default();
+        snapshot.decks = vec![Deck::new(1, "Spanish")];
+        snapshot.cards = vec![
+            card(1, 1, "one", false, 0),
+            card(2, 1, "two", false, 1),
+            card(3, 1, "three", true, 2),
+        ];
+        typr::shell::shell(snapshot, true)
+    }
+    let mut app = Headless::start(EngineConfig::new(Root::of::<Ordered>())).unwrap();
+    app.wait_for("one")?;
+    app.press("Spanish")?;
+    app.press_key("down")?;
+    app.press_key("enter")?;
+    app.wait_for("Attach image…")?;
+    app.wait_for("text:three")?;
+    assert!(!app.screen().shows("text:one"));
+    Ok(())
+}
+
+#[test]
+fn crumbs_walk_the_deck_path() {
+    let snapshot = tree();
+    let labels = |key: &str| -> Vec<String> {
+        crumbs(&snapshot, Some(key))
+            .into_iter()
+            .map(|c| c.label)
+            .collect()
+    };
+    assert_eq!(labels("deck:2"), vec!["Home", "Spanish", "Verbs"]);
+    assert_eq!(labels("tag:exam"), vec!["Home", "Tag: exam"]);
+    assert_eq!(labels("inbox:due"), vec!["Home", "Due today"]);
+    assert_eq!(labels("archived"), vec!["Home", "Archived"]);
+    assert_eq!(title_of(&snapshot, Some("all")), "All cards");
+    assert_eq!(crumbs(&snapshot, Some("deck:2"))[1].key.as_ref(), "deck:1");
+}
+
+#[test]
+fn child_decks_list_live_children_with_counts() {
+    let snapshot = tree();
+    let children = child_decks(&snapshot, Some("deck:1"), NOW);
+    let summary: Vec<_> = children
+        .iter()
+        .map(|c| (c.name.as_str(), c.cards, c.due))
+        .collect();
+    // Old is archived; Nouns sorts before Verbs.
+    assert_eq!(summary, vec![("Nouns", 1, 1), ("Verbs", 2, 1)]);
+    assert!(child_decks(&snapshot, Some("all"), NOW).is_empty());
+}
+
+#[test]
+fn review_counts_follow_the_deck() {
+    let snapshot = tree();
+    assert_eq!(review_counts(&snapshot, Some("deck:2"), NOW), (1, 1));
+    // The whole library: archived Old's card is in no queue.
+    assert_eq!(review_counts(&snapshot, Some("all"), NOW), (2, 1));
+}
+
+#[test]
+fn view_of_reads_the_deck_then_the_scope() {
+    let mut snapshot = tree();
+    snapshot.decks[0].view = ViewMode::Table;
+    assert_eq!(
+        view_of(&snapshot, Some("deck:1"), ViewMode::List),
+        ViewMode::Table
+    );
+    assert_eq!(
+        view_of(&snapshot, Some("all"), ViewMode::List),
+        ViewMode::List
+    );
+    assert_eq!(
+        view_of(&snapshot, Some("deck:9"), ViewMode::Column),
+        ViewMode::Column
+    );
 }

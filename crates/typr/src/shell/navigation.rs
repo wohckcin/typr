@@ -3,12 +3,12 @@
 use nsh_core::keymap::When;
 use nsh_core::prelude::*;
 use typr_core::library::selection_after_trash;
-use typr_core::model::{Id, Snapshot};
+use typr_core::model::{Id, Snapshot, ViewMode};
 use typr_core::store::Command;
 use typr_core::time::{Clock, SystemClock};
 
 use crate::components::sidebar::Sidebar;
-use crate::pages::library::{cards_in, tiles_for};
+use crate::pages::library::{Filter, view_of, workspace_cards};
 
 use super::screen::Screen;
 use super::store_bridge::StoreBridge;
@@ -18,7 +18,8 @@ use super::store_bridge::StoreBridge;
 pub(super) struct LibraryNav {
     snapshot_signal: Signal<Snapshot>,
     state: Sidebar,
-    query: Signal<String>,
+    filter: Signal<Filter>,
+    scope_view: Signal<ViewMode>,
     selection: Signal<Option<Id>>,
     screen: Signal<Screen>,
     search_handle: ComponentRef<crate::ui::input::Input>,
@@ -29,7 +30,8 @@ impl LibraryNav {
     pub(super) fn new(
         snapshot_signal: Signal<Snapshot>,
         state: Sidebar,
-        query: Signal<String>,
+        filter: Signal<Filter>,
+        scope_view: Signal<ViewMode>,
         selection: Signal<Option<Id>>,
         screen: Signal<Screen>,
         search_handle: ComponentRef<crate::ui::input::Input>,
@@ -38,7 +40,8 @@ impl LibraryNav {
         let nav = Self {
             snapshot_signal,
             state,
-            query,
+            filter,
+            scope_view,
             selection,
             screen,
             search_handle,
@@ -53,11 +56,18 @@ impl LibraryNav {
     pub(super) fn visible(&self) -> Vec<Id> {
         let snapshot = self.snapshot_signal.get_untracked();
         let now = SystemClock.now_ms();
-        let cards = cards_in(&snapshot, self.state.selected_key().as_deref(), now);
-        tiles_for(&cards, &self.query.get_untracked(), now)
-            .into_iter()
-            .map(|tile| tile.id)
-            .collect()
+        let key = self.state.selected_key();
+        let view = view_of(&snapshot, key.as_deref(), self.scope_view.get_untracked());
+        workspace_cards(
+            &snapshot,
+            key.as_deref(),
+            &self.filter.get_untracked(),
+            view,
+            now,
+        )
+        .into_iter()
+        .map(|card| card.id)
+        .collect()
     }
 
     /// Moves the selection by `delta` steps in the visible list.
@@ -130,7 +140,8 @@ impl LibraryNav {
                 return;
             };
             nav.snapshot_signal.get();
-            nav.query.get();
+            nav.filter.get();
+            nav.scope_view.get();
             nav.state.selected_key();
             if !nav.visible().contains(&id) {
                 nav.selection.set(None);

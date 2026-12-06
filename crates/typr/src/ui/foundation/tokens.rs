@@ -437,6 +437,46 @@ pub fn row_fill(selected: bool) -> AdaptiveColor {
     }
 }
 
+/// The workspace's deck title size (`28pt`).
+pub fn deck_title_size() -> Points {
+    px(28.0)
+}
+
+/// The narrowest a child-deck tile may be (`180pt`).
+pub fn child_deck_min_width() -> Points {
+    px(180.0)
+}
+
+/// Where a card tile's preview is clipped (`140pt`).
+pub fn tile_preview_max_height() -> Points {
+    px(140.0)
+}
+
+/// The least height of a list row (`44pt`).
+pub fn list_row_min_height() -> Points {
+    px(44.0)
+}
+
+/// The Column view's list pane at first (`280pt`).
+pub fn column_list_width() -> Points {
+    px(280.0)
+}
+
+/// The narrowest the Column view's list pane may be (`220pt`).
+pub fn column_list_min_width() -> Points {
+    px(220.0)
+}
+
+/// The widest the Column view's list pane may be (`420pt`).
+pub fn column_list_max_width() -> Points {
+    px(420.0)
+}
+
+/// Maximum width of the Notebook and Column reading columns (`708pt`).
+pub fn reading_width() -> Points {
+    px(708.0)
+}
+
 /// The height a card tile is estimated at before it is measured: the list's scroll bar uses it.
 pub fn tile_estimate() -> Points {
     px(106.0)
