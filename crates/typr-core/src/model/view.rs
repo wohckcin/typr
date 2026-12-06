@@ -18,15 +18,18 @@ pub enum ViewMode {
     Notebook,
     /// One card's contents at reading width.
     Column,
+    /// One row per card, with sortable columns.
+    Table,
 }
 
 impl ViewMode {
     /// Every view, in the order the switcher shows them.
-    pub const ALL: [ViewMode; 4] = [
+    pub const ALL: [ViewMode; 5] = [
         ViewMode::Grid,
         ViewMode::List,
-        ViewMode::Notebook,
         ViewMode::Column,
+        ViewMode::Notebook,
+        ViewMode::Table,
     ];
 
     /// The name the store writes, and the name a settings file would show.
@@ -36,6 +39,7 @@ impl ViewMode {
             ViewMode::List => "list",
             ViewMode::Notebook => "notebook",
             ViewMode::Column => "column",
+            ViewMode::Table => "table",
         }
     }
 
@@ -45,6 +49,7 @@ impl ViewMode {
             "list" => ViewMode::List,
             "notebook" => ViewMode::Notebook,
             "column" => ViewMode::Column,
+            "table" => ViewMode::Table,
             _ => ViewMode::Grid,
         }
     }
@@ -56,6 +61,7 @@ impl ViewMode {
             ViewMode::List => "List",
             ViewMode::Notebook => "Notebook",
             ViewMode::Column => "Column",
+            ViewMode::Table => "Table",
         }
     }
 }
@@ -72,6 +78,8 @@ pub enum CardMode {
 /// How a list is ordered.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Sort {
+    /// The order cards sit in their deck.
+    Position,
     #[default]
     LastEdited,
     Created,
@@ -82,7 +90,8 @@ pub enum Sort {
 
 impl Sort {
     /// Every order the control offers, in the order it offers them.
-    pub const ALL: [Sort; 5] = [
+    pub const ALL: [Sort; 6] = [
+        Sort::Position,
         Sort::LastEdited,
         Sort::Created,
         Sort::FirstSide,
@@ -94,12 +103,13 @@ impl Sort {
     pub fn natural(self) -> SortDir {
         match self {
             Sort::LastEdited | Sort::Created | Sort::Reviews => SortDir::Descending,
-            Sort::FirstSide | Sort::DueDate => SortDir::Ascending,
+            Sort::Position | Sort::FirstSide | Sort::DueDate => SortDir::Ascending,
         }
     }
 
     pub fn as_str(self) -> &'static str {
         match self {
+            Sort::Position => "position",
             Sort::LastEdited => "edited",
             Sort::Created => "created",
             Sort::FirstSide => "first-side",
@@ -111,6 +121,7 @@ impl Sort {
     /// The label the sort control shows.
     pub fn label(self) -> &'static str {
         match self {
+            Sort::Position => "Deck order",
             Sort::LastEdited => "Last edited",
             Sort::Created => "Created",
             Sort::FirstSide => "First side",
@@ -150,6 +161,7 @@ impl Sort {
 
     fn key(&self, card: &CardSummary) -> Option<Key> {
         match self {
+            Sort::Position => Some(Key::Pair(card.deck, card.position)),
             Sort::LastEdited => Some(Key::Int(card.updated_at)),
             Sort::Created => Some(Key::Int(card.created_at)),
             Sort::FirstSide => Some(Key::Text(folded(&card.preview))),
@@ -161,6 +173,7 @@ impl Sort {
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Key {
+    Pair(i64, i64),
     Int(i64),
     Count(u32),
     Text(String),
@@ -207,6 +220,8 @@ pub struct ViewSpec {
     pub tags: Vec<String>,
     pub mode: CardMode,
     pub pinned_only: bool,
+    /// Lifts pinned cards above the rest, keeping each group's order. Not saved with a view.
+    pub pinned_first: bool,
     pub sort: Sort,
     pub dir: SortDir,
 }
@@ -241,7 +256,11 @@ impl ViewSpec {
                     || card.tags.iter().any(|own| folded(own).contains(&needle))
             })
             .collect();
-        self.sort.order(cards, self.dir)
+        let mut ordered = self.sort.order(cards, self.dir);
+        if self.pinned_first {
+            ordered.sort_by_key(|card| !card.pinned); // stable
+        }
+        ordered
     }
 }
 
@@ -338,8 +357,10 @@ mod tests {
     }
 
     #[test]
-    fn the_switcher_lists_four_views_each_once() {
-        assert_eq!(ViewMode::ALL.len(), 4);
+    fn the_switcher_lists_five_views_each_once() {
+        assert_eq!(ViewMode::ALL.len(), 5);
+        assert_eq!(ViewMode::ALL[4], Table);
+        assert_eq!(ViewMode::parse("table"), Table);
         for (index, view) in ViewMode::ALL.iter().enumerate() {
             assert_eq!(
                 ViewMode::ALL.iter().position(|other| other == view),
@@ -469,6 +490,34 @@ mod tests {
             }
             .scope_missing(&snapshot)
         );
+    }
+
+    #[test]
+    fn deck_order_reads_position_within_each_deck() {
+        let mut snapshot = library(3);
+        for (card, position) in snapshot.cards.iter_mut().zip([2, 0, 1]) {
+            card.position = position;
+        }
+        let all = |dir| ids(&Sort::Position.order(snapshot.cards.iter().collect(), dir));
+        assert_eq!(all(SortDir::Ascending), vec![2, 3, 1]);
+        assert_eq!(all(SortDir::Descending), vec![1, 3, 2]);
+        assert_eq!(Sort::Position.natural(), SortDir::Ascending);
+    }
+
+    #[test]
+    fn pinned_first_lifts_pins_without_reordering_the_rest() {
+        let mut snapshot = library(4);
+        for (card, position) in snapshot.cards.iter_mut().zip(1..) {
+            card.position = position;
+        }
+        snapshot.cards[2].pinned = true;
+        let mut spec = ViewSpec {
+            sort: Sort::Position,
+            ..ViewSpec::default()
+        };
+        assert_eq!(ids(&spec.cards(&snapshot)), vec![1, 2, 3, 4]);
+        spec.pinned_first = true;
+        assert_eq!(ids(&spec.cards(&snapshot)), vec![3, 1, 2, 4]);
     }
 
     #[test]

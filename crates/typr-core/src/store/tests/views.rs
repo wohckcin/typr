@@ -10,6 +10,7 @@ fn spec() -> ViewSpec {
         tags: vec!["exam".to_string(), "biology".to_string()],
         mode: CardMode::Active,
         pinned_only: true,
+        pinned_first: false,
         sort: Sort::DueDate,
         dir: SortDir::Descending,
     }

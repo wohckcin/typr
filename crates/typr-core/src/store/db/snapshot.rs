@@ -233,6 +233,7 @@ impl Db {
                     tags: decode_tags(&row.get::<_, String>(4)?),
                     mode: mode_parse(&row.get::<_, String>(5)?)?,
                     pinned_only: row.get::<_, i64>(6)? != 0,
+                    pinned_first: false,
                     sort: Sort::parse(&row.get::<_, String>(7)?).unwrap_or_default(),
                     dir: SortDir::parse(&row.get::<_, String>(8)?).unwrap_or_default(),
                 },

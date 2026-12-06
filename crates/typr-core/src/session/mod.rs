@@ -225,6 +225,19 @@ pub fn entries_for(cards: &[CardSummary], prompts: &[(Id, String, i64)]) -> Vec<
         .collect()
 }
 
+/// One entry per prompt of every card that queues, in input order, for a cram run.
+pub fn cram_entries(cards: &[CardSummary]) -> Vec<Entry> {
+    cards
+        .iter()
+        .filter(|card| card.prompts > 0)
+        .flat_map(|card| {
+            card.prompt_keys()
+                .into_iter()
+                .filter_map(|key| entry_for(card, &key, 0))
+        })
+        .collect()
+}
+
 /// What a session walks: the two queues the scheduler serves, or a cram run over a filter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {

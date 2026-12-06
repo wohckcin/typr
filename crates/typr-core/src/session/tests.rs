@@ -1,4 +1,4 @@
-use super::{Entry, Mode, Queue, Session, entries_for, entry_for};
+use super::{Entry, Mode, Queue, Session, cram_entries, entries_for, entry_for};
 use crate::model::{CardSummary, Grade, Id, MaskRect, MaskRow};
 use crate::time::LEARNING_STEP_MS;
 
@@ -715,4 +715,28 @@ fn builds_entries_for_sides_reverse_cloze_and_masks() {
         ],
     );
     assert_eq!(entries.len(), 2);
+}
+
+#[test]
+fn cram_entries_ask_every_prompt_and_skip_notes() {
+    let two_way = CardSummary {
+        id: 1,
+        markdown: "front\n---\nback".into(),
+        prompts: 2,
+        ..CardSummary::default()
+    };
+    let note = CardSummary {
+        id: 2,
+        markdown: "just a note".into(),
+        prompts: 0,
+        ..CardSummary::default()
+    };
+    let entries = cram_entries(&[two_way, note]);
+    assert_eq!(entries.len(), 2, "forward and reverse, no note");
+    assert!(
+        entries
+            .iter()
+            .all(|entry| entry.card == 1 && entry.overdue == 0)
+    );
+    assert!(!Session::cram(entries).finished());
 }
