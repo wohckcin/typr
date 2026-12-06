@@ -2843,3 +2843,60 @@ fn pin_turns_to_unpin_when_all_are_pinned() -> Result<(), String> {
     assert!(cards.iter().all(|c| !c.pinned), "{cards:?}");
     Ok(())
 }
+
+/// A table over two cards with the action bar, to see a Shift-press pick a row.
+#[component]
+fn PickTableProbe() -> impl IntoElement {
+    use typr::pages::library::Filter;
+    typr::ui::tokens::install();
+    let filter = signal(Filter::for_scope(&Snapshot::default(), None));
+    let chosen = signal(None::<i64>);
+    let picked = signal(std::collections::BTreeSet::<i64>::new());
+    let cards = computed(|| {
+        [(1, "alfa"), (2, "beta")]
+            .into_iter()
+            .map(|(id, markdown)| {
+                let mut card = CardSummary::default();
+                card.id = id;
+                card.markdown = markdown.to_owned();
+                card.sides = 1;
+                card
+            })
+            .collect::<Vec<_>>()
+    });
+    view()
+        .flex_1()
+        .relative()
+        .child(typr::pages::table::table(
+            cards,
+            filter,
+            chosen,
+            picked,
+            |_| {},
+        ))
+        .child(typr::components::selection_bar::selection_bar(
+            computed(move || picked.with(|p| p.len())),
+            computed(|| false),
+            computed(Vec::new),
+            |_| {},
+        ))
+}
+
+#[test]
+fn a_shift_press_on_a_table_row_picks_it() -> Result<(), String> {
+    let mut config = EngineConfig::new(nsh_testing::windowed_root::<PickTableProbe>());
+    config.environment.os = nsh_core::platform::Os::MacOs;
+    let mut app = Headless::start(config).unwrap();
+    app.first_render()?;
+    in_the_real_window(&mut app)?;
+    app.wait_for("text:alfa")?;
+    app.hold_keys("shift", true)?;
+    app.press("text:alfa")?;
+    app.hold_keys("shift", false)?;
+    app.wait_for("1 selected")?;
+    // A plain press picks nothing more.
+    app.press("text:beta")?;
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert!(app.screen().shows("1 selected"));
+    Ok(())
+}

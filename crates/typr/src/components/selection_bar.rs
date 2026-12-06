@@ -2,6 +2,10 @@
 //! own: it reads how many are picked, says what the person asked as a [`BarAction`], and leaves the
 //! doing to its owner.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::Duration;
+
 use nsh_core::prelude::*;
 use typr_core::model::Id;
 
@@ -41,21 +45,48 @@ pub fn selection_bar(
     decks: Memo<Vec<(Id, String)>>,
     on_action: impl Fn(BarAction) + Clone + 'static,
 ) -> impl IntoElement {
-    // Shown only on the edge between none and some, so a count that changes does not enter again.
     let shown = computed(move || picked.get() > 0);
+    // `mounted` keeps the bar in the tree through its exit; `entered` drives the fade and slide.
+    let mounted = signal(false);
+    let entered = signal(false);
+    // The count the bar last stated, so it does not read "0 selected" while it fades out.
+    let last = signal(0usize);
+    let timer = Rc::new(RefCell::new(None::<Spawned<()>>));
+    effect(move || {
+        if shown.get() {
+            last.set(picked.get());
+        }
+    });
+    effect(move || {
+        let on = shown.get();
+        if reduce_motion() {
+            mounted.set(on);
+            entered.set(on);
+        } else if on {
+            mounted.set(true);
+            *timer.borrow_mut() = Some(request_animation_frame(move |_| entered.set(true)));
+        } else {
+            entered.set(false);
+            *timer.borrow_mut() = Some(set_timeout(
+                Duration::from_millis(motion::FAST as u64),
+                move || mounted.set(false),
+            ));
+        }
+    });
     dynamic(move || {
-        if !shown.get() {
+        if !mounted.get() {
             return view().into_element();
         }
         // Built untracked: a read while building must not rebuild the bar, which would drop its
         // buttons before they first render.
-        untracked(|| bar(picked, all_pinned, decks, on_action.clone()))
+        untracked(|| bar(last, entered, all_pinned, decks, on_action.clone()))
     })
 }
 
 /// The bar itself, over the same memos as [`selection_bar`].
 fn bar(
-    picked: Memo<usize>,
+    picked: Signal<usize>,
+    entered: Signal<bool>,
     all_pinned: Memo<bool>,
     decks: Memo<Vec<(Id, String)>>,
     on_action: impl Fn(BarAction) + Clone + 'static,
@@ -121,13 +152,10 @@ fn bar(
                 .test_id("selection-bar")
                 .pointer_events(PointerEvents::BoxOnly),
         );
-        // The bar mounts faded and lowered by `motion::SLIDE` and settles on the next frame.
-        // shortcut: it leaves at once, since nothing keeps a removed element drawn for an exit.
+        // Faded and lowered by `motion::SLIDE` until `entered`, in both directions.
         let pill = if reduce_motion() {
             pill
         } else {
-            let entered = signal(false);
-            stored(request_animation_frame(move |_| entered.set(true)));
             pill.transition_all()
                 .duration(motion::FAST)
                 .opacity(move || if entered.get() { 1.0_f32 } else { 0.0_f32 })
@@ -135,6 +163,7 @@ fn bar(
                     tokens::points(if entered.get() { 0.0 } else { motion::SLIDE })
                 })
         };
+        let pill = pill.accessibility_elements_hidden(move || !entered.get());
         view()
             .absolute()
             .left_0()

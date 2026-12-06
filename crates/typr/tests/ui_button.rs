@@ -752,3 +752,48 @@ fn icon_button_announces_pending_after_one_second_with_custom_and_empty_messages
     assert!(announcements(&app).is_empty());
     Ok(())
 }
+
+#[component]
+fn TileProbe() -> impl IntoElement {
+    typr::ui::tokens::install();
+    let said = signal(String::from("idle"));
+    view().flex_1().child(text(move || said.get())).child(
+        typr::ui::button::tile()
+            .label("Card")
+            .on_press(move || said.set("opened".into()))
+            .on_shift_press(move || said.set("toggled".into()))
+            .child(text("body")),
+    )
+}
+
+fn tile_app() -> Result<Headless, String> {
+    let mut config = EngineConfig::new(nsh_testing::windowed_root::<TileProbe>());
+    config.environment.os = Os::MacOs;
+    let mut app = Headless::start(config).unwrap();
+    app.first_render()?;
+    app.set_viewport(typr::ui::tokens::window_size())?;
+    app.wait_for("text:idle")?;
+    Ok(app)
+}
+
+#[test]
+fn a_shift_click_on_a_tile_is_a_shift_press() -> Result<(), String> {
+    let mut app = tile_app()?;
+    app.hold_keys("shift", true)?;
+    app.hover("role:button[Card]")?;
+    app.press("role:button[Card]")?;
+    app.wait_for("text:toggled")
+}
+
+#[test]
+fn a_key_press_on_a_tile_after_a_shift_hover_opens_it() -> Result<(), String> {
+    let mut app = tile_app()?;
+    app.hold_keys("shift", true)?;
+    app.hover("role:button[Card]")?;
+    app.hold_keys("shift", false)?;
+    // The pointer leaves the tile, then the keyboard takes it.
+    app.hover("text:idle")?;
+    app.press_key("tab")?;
+    app.press_key("enter")?;
+    app.wait_for("text:opened")
+}

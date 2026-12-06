@@ -418,12 +418,15 @@ pub fn Tile(props: TileProps, cx: Scope<TileEvent>) -> impl IntoElement {
     // is held. shortcut: a Shift pressed while the pointer rests on the tile is seen at the next
     // pointer event; replace with the press's own modifiers when the base button reports them.
     let shifted = Rc::new(Cell::new(false));
-    let (moved, released) = (shifted.clone(), shifted.clone());
+    let (moved, released, left) = (shifted.clone(), shifted.clone(), shifted.clone());
     base_button()
         .on_mouse_move(move |at: &MouseEvent| moved.set(at.modifiers.shift))
         .on_mouse_up(move |at: &MouseEvent| released.set(at.modifiers.shift))
+        // Gone from the tile, the pointer says nothing: a key press on it later is not a Shift-press.
+        .on_mouse_leave(move |_: &MouseEvent| left.set(false))
         .on_press(move || {
-            cx.emit(if shifted.get() {
+            // Taken, so a press by key after a Shift-click is a plain press.
+            cx.emit(if shifted.take() {
                 TileEvent::ShiftPress
             } else {
                 TileEvent::Press
