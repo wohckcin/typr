@@ -13,8 +13,11 @@ movement would cost more than it explains.
 | Change | Motion | Reduced motion | Kind |
 |---|---|---|---|
 | Sidebar row hover | colour transition, `INSTANT` | instant | plays |
+| Sidebar hover controls and row fills | colour, `INSTANT` | instant | plays |
+| Sidebar collapse / expand | none: the panel `visible` snaps; `nsh_base::resizable` does not animate | n/a | no motion |
+| Splitter indicator | colour to `primary` at 20%, `INSTANT`; 9pt band (base's) | none (no indicator colour wash) | plays |
+| Jump-to opens / closes | dialog `Fade` | none | plays |
 | Group count changes | none: a number updating is not motion | n/a | no motion |
-| Sidebar keeps its width | none: the sidebar does not collapse, so there is no layout change to follow | n/a | no motion |
 | Current row changes | none: the row's own fill changes in place | n/a | no motion |
 
 No fill slides to the current row. A slide needs each row's measured offset, and the sidebar keeps no

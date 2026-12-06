@@ -8,11 +8,15 @@ Give the library screen a resizable, collapsible Mochi-style navigation rail tha
 
 ### Requirement: The sidebar is resizable and collapsible
 
-The sidebar SHALL default to `240` points wide, SHALL allow pointer and keyboard resizing between `180` and `360` points via a vertical splitter handle, and SHALL collapse and restore via a toggle button and keyboard shortcut. When collapsed, a compact unhide control SHALL sit in the top-left of the work area.
+The sidebar SHALL default to `240` points wide, SHALL allow pointer resizing between `180` and `360` points via a vertical splitter handle, and SHALL collapse and restore via a toggle button and keyboard shortcut. When collapsed, a compact unhide control SHALL sit in the top-left of the work area.
 
 #### Scenario: Dragging the splitter resizes the sidebar
 - **WHEN** the user drags the splitter between the sidebar and the work area
 - **THEN** the sidebar width updates within `180..=360` points and the work area adjusts beside it
+
+#### Known limits
+- Keyboard resizing is not available: `nsh_base` 0.8.0 handles take pointer and screen-reader increment/decrement only; keys reach inputs and surface bindings only.
+- Sidebar width and collapsed state are not persisted yet.
 
 #### Scenario: Collapsing hides the column and offers unhide
 - **WHEN** the user activates the collapse toggle
