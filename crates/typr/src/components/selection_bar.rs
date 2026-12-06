@@ -74,7 +74,7 @@ pub fn selection_bar(
         } else {
             entered.set(false);
             *timer.borrow_mut() = Some(set_timeout(
-                Duration::from_millis(motion::FAST as u64),
+                Duration::from_secs_f32(motion::FAST / 1000.0),
                 move || mounted.set(false),
             ));
         }

@@ -2,6 +2,10 @@
     clippy::let_underscore_must_use,
     reason = "tests clean up temp dirs and drive the UI best-effort"
 )]
+#![allow(
+    clippy::cast_possible_truncation,
+    reason = "on-screen points and row indexes in a test window are far inside i64 and u32"
+)]
 //! The shell over a library snapshot: the sidebar's rows come from the snapshot, and a library
 //! that did not open is said so.
 

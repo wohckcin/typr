@@ -211,7 +211,7 @@ pub fn DataTable(props: DataTableProps, cx: Scope<DataTableEvent>) -> impl IntoE
             .row_ids
             .with(|ids| ids.iter().position(|id| *id == selected))?;
         let mut selection = DataTableSelection::default();
-        selection.row = Some(row as u32);
+        selection.row = u32::try_from(row).ok();
         Some(selection)
     };
     let sort = move || {

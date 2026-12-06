@@ -194,7 +194,12 @@ pub(crate) fn follow_chosen(
         } else {
             return;
         };
-        handle.scroll_to_index(at as u32, Percentage(edge), Points::ZERO, false);
+        handle.scroll_to_index(
+            u32::try_from(at).unwrap_or(u32::MAX),
+            Percentage(edge),
+            Points::ZERO,
+            false,
+        );
     });
     list.viewability(Viewability {
         item_visible_threshold: Some(Percentage(1.0)),
