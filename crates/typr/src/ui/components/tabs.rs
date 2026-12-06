@@ -2,11 +2,15 @@
 //! selected one. The app owns which tab is `selected`, follows `Press`, and shows the content.
 
 use nsh_base::{tab as base_tab, tabs as base_tabs};
-use nsh_core::element::{Prop, StyleRefinement};
+use nsh_core::element::{ImageSrc, Prop, StyleRefinement};
 use nsh_core::geometry::Axis;
 use nsh_core::prelude::*;
 
-use crate::ui::{motion, tokens};
+use crate::ui::{
+    elevation,
+    icons::{self, IconSize},
+    motion, tokens,
+};
 
 /// Props for [`Tabs`].
 #[derive(Clone, PartialEq, Props)]
@@ -32,8 +36,15 @@ pub fn Tabs(props: TabsProps) -> impl IntoElement {
         .gap_1()
         .p_1()
         .rounded(tokens::radius)
-        .bg(tokens::hover);
-    let pill = |s: StyleRefinement| s.rounded(tokens::radius()).bg(tokens::card());
+        .bg(tokens::muted);
+    let pill = |s: StyleRefinement| {
+        elevation::button(
+            s.rounded(tokens::radius())
+                .bg(tokens::card())
+                .border_1()
+                .border_color(tokens::button_border()),
+        )
+    };
     let list = match orientation {
         Some(Axis::Vertical) => list
             .flex_col()
@@ -105,7 +116,7 @@ pub fn Tab(props: TabProps, cx: Scope<TabEvent>) -> impl IntoElement {
             props
                 .icon
                 .get()
-                .map(|glyph| view().text_color(tone).child(nsh_icon::icon(glyph)))
+                .map(|glyph| icons::icon(ImageSrc::from(glyph), IconSize::Md).text_color(tone))
         }))
         .child(text(props.label).text_sm().text_color(tone))
 }

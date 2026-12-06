@@ -37,22 +37,25 @@ pub fn Switch(props: SwitchProps, cx: Scope<SwitchEvent>) -> impl IntoElement {
         .gap_3()
         .focus_visible(tokens::focus_ring)
         .track_style(|s| {
-            s.w(px(36.0))
-                .h(px(20.0))
+            s.w(px(28.0))
+                .h(px(16.0))
                 .p(px(2.0))
                 .rounded_full()
-                .bg(tokens::hover)
-                .checked(|s| s.bg(tokens::selection))
+                .bg(tokens::switch_off)
+                .checked(|s| s.bg(tokens::switch_on))
         })
         .thumb_style(|s| {
-            let s = s.size(px(16.0)).rounded_full().bg(tokens::card);
+            let s = s
+                .size(px(12.0))
+                .rounded_full()
+                .bg(tokens::selection_foreground);
             // Reduced motion: the thumb jumps to its side; the state change stays.
             let s = if reduce_motion() {
                 s
             } else {
                 s.transition_transform().duration(motion::BASE)
             };
-            s.checked(|s| s.translate_x(px(16.0)))
+            s.checked(|s| s.translate_x(px(12.0)))
         })
         .child(text(props.label).text_sm().text_color(tokens::foreground))
 }

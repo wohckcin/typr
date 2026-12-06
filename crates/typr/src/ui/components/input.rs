@@ -86,7 +86,7 @@ pub fn Input(props: InputProps, cx: Scope<InputEvent>) -> impl IntoElement {
         .flex_1()
         .min_w(px(0.0))
         .text_color(move || color(tokens::foreground()))
-        .placeholder_color(move || color(tokens::muted_foreground()))
+        .placeholder_color(move || color(tokens::input_placeholder()))
         .caret_color(move || color(tokens::foreground()))
         .selection_color(move || color(tokens::selection()))
         .default_value(move || props.default_value.get().to_string())
@@ -124,11 +124,11 @@ pub fn Input(props: InputProps, cx: Scope<InputEvent>) -> impl IntoElement {
         .px(sized.pad_x())
         .py(sized.pad_y())
         .rounded(sized.radius())
-        .bg(tokens::card)
+        .bg(tokens::input)
         .border_1()
         .border_color(move || {
             if focused.get() {
-                tokens::ring()
+                tokens::input_border_active()
             } else {
                 tokens::border()
             }

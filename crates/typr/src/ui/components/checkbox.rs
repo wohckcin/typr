@@ -5,7 +5,10 @@ use nsh_base::checkbox as base_checkbox;
 use nsh_core::element::Prop;
 use nsh_core::prelude::*;
 
-use crate::ui::tokens;
+use crate::ui::{
+    icons::{self, IconSize, Lucide},
+    tokens,
+};
 
 /// A checkbox's props.
 #[derive(Clone, PartialEq, Props)]
@@ -29,8 +32,9 @@ pub enum CheckEvent {
 /// A checkbox bound to `checked`.
 #[component]
 pub fn Checkbox(props: CheckProps, cx: Scope<CheckEvent>) -> impl IntoElement {
+    let checked = props.checked;
     base_checkbox()
-        .checked(props.checked)
+        .checked(checked)
         .on_change(move |next: &bool| cx.emit(CheckEvent::Change(*next)))
         .flex_row()
         .items_center()
@@ -40,10 +44,16 @@ pub fn Checkbox(props: CheckProps, cx: Scope<CheckEvent>) -> impl IntoElement {
             s.size(px(16.0))
                 .items_center()
                 .justify_center()
-                .rounded(tokens::radius)
+                .rounded(tokens::radius_kbd)
                 .border_1()
-                .border_color(tokens::border)
-                .checked(|s| s.bg(tokens::selection).border_color(tokens::selection))
+                .bg(tokens::button_surface)
+                .border_color(tokens::button_border)
+                .checked(|s| s.bg(tokens::selection).border_color(tokens::primary_border))
         })
+        .indicator(when(checked, || {
+            icons::icon(Lucide::Check, IconSize::Sm)
+                .text_color(tokens::selection_foreground)
+                .test_id("checkbox-check")
+        }))
         .child(text(props.label).text_sm().text_color(tokens::foreground))
 }

@@ -2,11 +2,17 @@
 //! colours. The app owns `pressed` and follows `Change`.
 
 use nsh_base::{toggle as base_toggle, toggle_group as base_toggle_group};
-use nsh_core::element::Prop;
+use nsh_core::element::{ImageSrc, Prop};
 use nsh_core::geometry::Axis;
 use nsh_core::prelude::*;
 
-use crate::ui::{motion, size::Size, tokens};
+use crate::ui::{
+    elevation,
+    icons::{self, IconSize},
+    motion,
+    size::Size,
+    tokens,
+};
 
 /// What a [`Toggle`] reports.
 #[derive(Event)]
@@ -54,22 +60,47 @@ pub struct ToggleProps {
     pub accessibility_label: Prop<Option<SharedString>>,
 }
 
+#[derive(Clone, Copy)]
+enum PointerState {
+    Rest,
+    Hover,
+    Press,
+}
+
+fn fill_for(segment: bool, pressed: bool, state: PointerState) -> AdaptiveColor {
+    match (segment, pressed, state) {
+        (true, true, _) => tokens::card(),
+        (true, false, PointerState::Rest) => tokens::background().opacity(0.0),
+        (true, false, PointerState::Hover | PointerState::Press) => tokens::hover(),
+        (false, true, PointerState::Rest) => tokens::selection(),
+        (false, true, PointerState::Hover) => tokens::primary_hover(),
+        (false, true, PointerState::Press) => tokens::primary_active(),
+        (false, false, PointerState::Rest) => tokens::button_surface(),
+        (false, false, PointerState::Hover) => tokens::button_hover(),
+        (false, false, PointerState::Press) => tokens::button_active(),
+    }
+}
+
 /// A pressed or unpressed button, alone or inside a [`ToggleGroup`].
 #[component]
 pub fn Toggle(props: ToggleProps, cx: Scope<ToggleEvent>) -> impl IntoElement {
     let sized = props.size.get_untracked();
+    let icon_size = match sized {
+        Size::Sm => IconSize::Sm,
+        Size::Md => IconSize::Md,
+        Size::Lg => IconSize::Lg,
+    };
     let pressed = props.pressed;
     let disabled = props.disabled;
     let segment = props.variant.get_untracked() == ToggleVariant::Segment;
-    // What the background is for a pressed state and a resting one, over the pointer states.
-    let wash = move |on: f32, off: f32| {
-        move || match (disabled.get(), pressed.get()) {
-            (_, true) if segment => tokens::card(),
-            (_, false) if segment => tokens::hover(),
-            (true, true) => tokens::selection(),
-            (true, false) => tokens::card(),
-            (false, true) => tokens::selection().opacity(on),
-            (false, false) => tokens::hover().opacity(off),
+    let fill = move |state: PointerState| {
+        move || {
+            let effective = if disabled.get() {
+                PointerState::Rest
+            } else {
+                state
+            };
+            fill_for(segment, pressed.get(), effective)
         }
     };
     let tone = move || match (segment, pressed.get()) {
@@ -93,25 +124,19 @@ pub fn Toggle(props: ToggleProps, cx: Scope<ToggleEvent>) -> impl IntoElement {
         .gap_2()
         .rounded(sized.radius())
         .border_1()
-        .border_color(move || {
-            if segment && !pressed.get() {
-                tokens::hover()
-            } else {
-                tokens::border()
-            }
+        .border_color(move || match (segment, pressed.get()) {
+            (true, true) | (false, false) => tokens::button_border(),
+            (true, false) => tokens::background().opacity(0.0),
+            (false, true) => tokens::primary_border(),
         })
-        .bg(move || match (segment, pressed.get()) {
-            (true, true) => tokens::card(),
-            (true, false) => tokens::hover(),
-            (false, true) => tokens::selection(),
-            (false, false) => tokens::card(),
-        })
+        .bg(fill(PointerState::Rest))
+        .style_when(move || !segment || pressed.get(), elevation::button)
         .transition_colors()
         .transition_transform()
         .duration(motion::INSTANT)
-        .hover(move |s| s.bg(wash(0.85, 1.0)))
+        .hover(move |s| s.bg(fill(PointerState::Hover)))
         .active(move |s| {
-            let s = s.bg(wash(0.75, 0.9));
+            let s = s.bg(fill(PointerState::Press));
             if reduce_motion() {
                 s
             } else {
@@ -135,7 +160,7 @@ pub fn Toggle(props: ToggleProps, cx: Scope<ToggleEvent>) -> impl IntoElement {
                     props
                         .icon
                         .get()
-                        .map(|glyph| view().text_color(tone).child(nsh_icon::icon(glyph)))
+                        .map(|glyph| icons::icon(ImageSrc::from(glyph), icon_size).text_color(tone))
                 }))
                 .child(sized.text(props.label).text_color(tone)),
         )
@@ -166,7 +191,7 @@ pub fn ToggleGroup(props: ToggleGroupProps) -> impl IntoElement {
         .gap_1()
         .p_1()
         .rounded(tokens::radius)
-        .bg(tokens::hover);
+        .bg(tokens::muted);
     let group = match axis {
         Some(Axis::Vertical) => group.flex_col().items_stretch(),
         _ => group.flex_row().items_center(),
