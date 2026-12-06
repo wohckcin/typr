@@ -761,6 +761,10 @@ fn the_trash_row_lists_a_trashed_card_and_restore_brings_it_back() -> Result<(),
     }
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    app.set_viewport(Size {
+        width: px(1000.0),
+        height: px(1600.0),
+    })?;
     app.wait_for("Trash")?;
     assert!(
         !app.screen().shows("gato"),
@@ -1032,6 +1036,10 @@ fn a_tile_delete_button_trashes_the_card_and_blocks_deck_delete_until_trash_is_e
     let root = library_on_disk("tile-delete-and-deck");
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    app.set_viewport(Size {
+        width: px(1000.0),
+        height: px(1600.0),
+    })?;
     app.wait_for("gato")?;
     assert_eq!(app.screen().count("role:button[Delete deck]")?, 0);
 
@@ -1108,6 +1116,10 @@ fn deleting_a_card_from_the_editor_trashes_it_and_clears_its_draft() -> Result<(
     let root = library_on_disk("editor-delete");
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    app.set_viewport(Size {
+        width: px(1000.0),
+        height: px(1600.0),
+    })?;
     app.wait_for("role:button[gato]")?;
     app.press("role:button[gato]")?;
     app.wait_for("Card source")?;

@@ -394,7 +394,22 @@ pub fn sidebar_max_width() -> Points {
 
 /// The width of the sidebar: a layout measurement the screens take rather than write.
 pub fn sidebar_width() -> Points {
-    px(220.0)
+    px(240.0)
+}
+
+/// Maximum width of the Jump-to dialog (`600pt`).
+pub fn jump_to_max_width() -> Points {
+    px(600.0)
+}
+
+/// Height of the Jump-to search input (`50pt`).
+pub fn jump_to_input_height() -> Points {
+    px(50.0)
+}
+
+/// Maximum height of the Jump-to result list (`480pt`).
+pub fn jump_to_list_max_height() -> Points {
+    px(480.0)
 }
 
 /// The height of the app's own title bar strip, the system's window controls centred in it.

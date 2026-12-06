@@ -221,3 +221,13 @@ fn mochi_elevations_render_in_light_and_dark() -> Result<(), String> {
     }
     Ok(())
 }
+
+#[test]
+fn the_shell_geometry_is_mochis() {
+    assert_eq!(tokens::sidebar_width(), tokens::points(240.0));
+    assert_eq!(tokens::sidebar_min_width(), tokens::points(180.0));
+    assert_eq!(tokens::sidebar_max_width(), tokens::points(360.0));
+    assert_eq!(tokens::jump_to_max_width(), tokens::points(600.0));
+    assert_eq!(tokens::jump_to_input_height(), tokens::points(50.0));
+    assert_eq!(tokens::jump_to_list_max_height(), tokens::points(480.0));
+}

@@ -65,6 +65,7 @@ pub enum Command {
     AddCardAbove,
     MoveCardUp,
     MoveCardDown,
+    ToggleSidebar,
 }
 
 struct CommandInfo {
@@ -273,6 +274,12 @@ const COMMANDS: &[CommandInfo] = &[
         label: "Move the card down its deck",
         runnable: false,
     },
+    CommandInfo {
+        command: Command::ToggleSidebar,
+        name: "toggle-sidebar",
+        label: "Show or hide the sidebar",
+        runnable: true,
+    },
 ];
 
 impl Command {
@@ -337,6 +344,7 @@ pub const ALL: &[Command] = &[
     Command::AddCardAbove,
     Command::MoveCardUp,
     Command::MoveCardDown,
+    Command::ToggleSidebar,
 ];
 
 /// A key, in terms a table can be written in.
@@ -541,6 +549,11 @@ const TABLE: &[Binding] = &[
         Surface::Library,
         Command::MoveCardDown,
         Chord::alt(Key::Down),
+    ),
+    row(
+        Surface::Library,
+        Command::ToggleSidebar,
+        Chord::command(Key::Char('\\')),
     ),
     row(Surface::Editor, Command::Leave, Chord::key(Key::Escape)),
     row(Surface::Editor, Command::Save, Chord::key(Key::Char('s'))),
@@ -834,6 +847,23 @@ mod tests {
     #[test]
     fn no_chord_is_bound_twice_on_one_surface() {
         assert_eq!(conflicts(bindings()), Vec::new());
+    }
+
+    #[test]
+    fn the_sidebar_toggles_on_command_backslash() {
+        assert_eq!(
+            dispatch(Surface::Library, Chord::command(Key::Char('\\'))),
+            Some(Command::ToggleSidebar)
+        );
+        assert_eq!(
+            Command::from_name("toggle-sidebar"),
+            Some(Command::ToggleSidebar)
+        );
+        assert_eq!(Command::ToggleSidebar.label(), "Show or hide the sidebar");
+        assert_eq!(ALL.len(), COMMANDS.len());
+        for (i, command) in ALL.iter().enumerate() {
+            assert_eq!(*command as usize, i);
+        }
     }
 
     #[test]
