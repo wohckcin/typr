@@ -86,6 +86,14 @@ explains. The line is revisited if the sidebar measures its rows for another rea
 | Import or export in flight | none: the result line states the outcome when it arrives | n/a | no motion |
 | Result line appears | the toast's own entrance and exit from `nsh/base` | the platform's | plays |
 
+## Shared controls and overlays
+
+| Change | Motion | Reduced motion | Kind |
+|---|---|---|---|
+| Progress indicator updates | `transition_all` width and fill transition, `FAST` (in `ui::progress`) | instant (no transition) | plays |
+| Tooltip shows and hides | `transition_all` fade and scale from/to `ENTER_SCALE` at `0.0` opacity, `FAST` (in `ui::tooltip`) | instant (no transition) | plays |
+| Centered dialog opens and closes | `nsh/base`'s `ModalAnimation::Fade` (in `ui::dialog`) | `ModalAnimation::None` (instant) | plays |
+
 ## Elements
 
 A surface `nsh/base` already ships is built from it, wrapped in `crates/typr/src/ui` so a page or app component imports
@@ -103,7 +111,8 @@ base element owns the keyboard model, the states it reports and what a screen re
 | Card text fields | `input` | `ui/components/input.rs` |
 | Card source, embeds | `editor`, `text_view` | `ui/components/editor.rs`, `ui/components/text_view` |
 | Dialogs, menus, popovers, toasts | `dialog`, `menu`, `popover`, `toast` | `ui/components/dialog.rs`, `ui/components/menu.rs`, `ui/components/popover.rs`, `ui/components/toast.rs`, `ui/components/status.rs` |
-| Buttons and tiles | `button` under the app's props | `ui/components/button.rs` |
+| Progress indicators and tooltips | `progress`, `tooltip` | `ui/components/progress.rs`, `ui/components/tooltip.rs` |
+| Buttons, icon buttons, dashed cards, and tiles | `button` under the app's props | `ui/components/button.rs`, `ui/components/surface.rs` |
 
 Hand-built, and why:
 
@@ -112,6 +121,7 @@ Hand-built, and why:
 | `Keycap` (`ui/components/status.rs:53`) | The base crate has `keys.rs`, which reads and binds keystrokes but draws no keycap: a chord is a bordered name with the app's radius and type. |
 | `list_row` (`ui/components/rows.rs`) | The base `listbox` is a selection model; a sidebar row is a label with a chosen state the app owns. |
 | `badge`, `status_line` | A count and a state are text with the app's tokens, not controls. |
+| `Separator`, `Surface` (`ui/components/separator.rs`, `ui/components/surface.rs`) | Layout hairlines and card containers built from views with the app's tokens and `elevation::card`, not interactive controls. |
 
 ## Appearance, without pictures
 

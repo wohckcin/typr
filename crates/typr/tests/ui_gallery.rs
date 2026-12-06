@@ -7,20 +7,25 @@ use nsh_core::{AccessibilityValue, MountItem, prelude::*};
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
 use typr::ui::{
-    button::{ButtonState, Variant, button},
+    button::{ButtonState, Variant, button, icon_button},
     checkbox::checkbox,
     dialog::{dialog, dialog_sized},
+    icons::Lucide,
     input::{InputValueChange, input},
     menu::menu,
     popover::popover,
     progress::{ProgressTone, progress},
     rows::list_row,
     select::{SelectItem, select},
+    separator::{Orientation, separator},
+    status::{badge, keycap},
+    surface::{dashed_card, surface},
     switch::switch,
     tabs::{tab, tabs},
     toast::{Toasts, toast_stack},
     tokens,
     tooltip::tooltip,
+    tree::{TreeExpandedChange, TreeItemData, TreeValueChange, tree},
 };
 
 #[component]
@@ -37,9 +42,14 @@ fn Gallery() -> impl IntoElement {
     let sound = signal(false);
     let saving = signal(false);
     let save_runs = signal(0_u32);
+    let inverted_clicks = signal(0_u32);
+    let icon_clicks = signal(0_u32);
+    let dashed_clicks = signal(0_u32);
+    let tree_selected = signal(None::<SharedString>);
+    let tree_expanded = signal(vec![SharedString::from("inbox")]);
     let commands: typr::ui::menu::Commands = vec![("Rename", Box::new(move || renamed.set(true)))];
     view()
-        .gap_3()
+        .gap_2()
         .p_4()
         .child(
             input()
@@ -50,16 +60,22 @@ fn Gallery() -> impl IntoElement {
                 }),
         )
         .child(
-            checkbox()
-                .label("Remember")
-                .checked(move || ticked.get())
-                .on_change(move |next: &bool| ticked.set(*next)),
-        )
-        .child(
-            switch()
-                .label("Sound")
-                .checked(move || sound.get())
-                .on_change(move |next: &bool| sound.set(*next)),
+            view()
+                .flex_row()
+                .items_center()
+                .gap_3()
+                .child(
+                    checkbox()
+                        .label("Remember")
+                        .checked(move || ticked.get())
+                        .on_change(move |next: &bool| ticked.set(*next)),
+                )
+                .child(
+                    switch()
+                        .label("Sound")
+                        .checked(move || sound.get())
+                        .on_change(move |next: &bool| sound.set(*next)),
+                ),
         )
         .child(text(move || {
             format!(
@@ -99,10 +115,80 @@ fn Gallery() -> impl IntoElement {
         )
         .child(text(move || format!("row={}", row.get())))
         .child(
-            button()
-                .variant(Variant::Primary)
-                .label("Open")
-                .on_press(move || open.set(true)),
+            view()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .child(
+                    button()
+                        .variant(Variant::Primary)
+                        .label("Open")
+                        .on_press(move || open.set(true)),
+                )
+                .child(
+                    button()
+                        .variant(Variant::Inverted)
+                        .label("Continue")
+                        .on_press(move || inverted_clicks.update(|n| *n += 1)),
+                )
+                .child(
+                    button()
+                        .variant(Variant::Destructive)
+                        .label("Notify")
+                        .on_press(move || results.push("Saved".into())),
+                )
+                .child(menu(
+                    button()
+                        .variant(Variant::Ghost)
+                        .label("More")
+                        .on_press(|| {}),
+                    commands,
+                ))
+                .child(popover(
+                    button()
+                        .variant(Variant::Ghost)
+                        .label("Details")
+                        .on_press(|| {}),
+                    text("Shipped"),
+                ))
+                .child(
+                    button()
+                        .variant(Variant::Default)
+                        .label("Locked")
+                        .disabled(|| true)
+                        .on_press(|| {}),
+                )
+                .child(
+                    button()
+                        .variant(Variant::Primary)
+                        .pending(saving)
+                        .on_press(move || {
+                            saving.set(true);
+                            save_runs.update(|n| *n += 1);
+                            spawn(async move {
+                                timer(std::time::Duration::from_millis(250)).await;
+                                saving.try_set(false);
+                            });
+                        })
+                        .render(|state: &ButtonState| {
+                            text(if state.pending { "Working…" } else { "Save" })
+                        }),
+                )
+                .child(
+                    icon_button()
+                        .icon(Lucide::Plus)
+                        .accessible("Add item")
+                        .variant(Variant::Default)
+                        .on_press(move || icon_clicks.update(|n| *n += 1)),
+                )
+                .child(
+                    button()
+                        .variant(Variant::Default)
+                        .label("Tip target")
+                        .on_press(|| {})
+                        .tooltip(tooltip().label("Hint").chord("⌘K")),
+                ),
         )
         .child(dialog(open, move || {
             view().gap_2().child(text("Confirm the change?")).child(
@@ -112,27 +198,7 @@ fn Gallery() -> impl IntoElement {
                     .on_press(move || open.set(false)),
             )
         }))
-        .child(
-            button()
-                .variant(Variant::Destructive)
-                .label("Notify")
-                .on_press(move || results.push("Saved".into())),
-        )
         .child(toast_stack(&results))
-        .child(menu(
-            button()
-                .variant(Variant::Ghost)
-                .label("More")
-                .on_press(|| {}),
-            commands,
-        ))
-        .child(popover(
-            button()
-                .variant(Variant::Ghost)
-                .label("Details")
-                .on_press(|| {}),
-            text("Shipped"),
-        ))
         .child(
             select()
                 .items(vec![
@@ -144,31 +210,48 @@ fn Gallery() -> impl IntoElement {
                 .accessibility_label("Choose")
                 .on_change(move |next: &Option<SharedString>| chosen.set(next.clone())),
         )
-        .child(text(move || format!("renamed={}", renamed.get())))
+        .child(text(move || {
+            format!(
+                "renamed={} save_runs={} inverted={} icon={} dashed={} tree={}",
+                renamed.get(),
+                save_runs.get(),
+                inverted_clicks.get(),
+                icon_clicks.get(),
+                dashed_clicks.get(),
+                tree_selected.get().as_deref().unwrap_or("none"),
+            )
+        }))
         .child(
-            button()
-                .variant(Variant::Default)
-                .label("Locked")
-                .disabled(|| true)
-                .on_press(|| {}),
+            surface().child(
+                view()
+                    .gap_2()
+                    .child(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .child(badge().label("New"))
+                            .child(
+                                view().h(px(14.0)).test_id("gallery-sep-vertical").child(
+                                    separator().orientation(Orientation::Vertical).subtle(true),
+                                ),
+                            )
+                            .child(keycap().chord("⌘⇧P")),
+                    )
+                    .child(
+                        view()
+                            .w_full()
+                            .test_id("gallery-sep-horizontal")
+                            .child(separator()),
+                    )
+                    .child(
+                        dashed_card()
+                            .label("New card")
+                            .icon(Some(Lucide::Plus.into()))
+                            .on_press(move || dashed_clicks.update(|n| *n += 1)),
+                    ),
+            ),
         )
-        .child(
-            button()
-                .variant(Variant::Primary)
-                .pending(saving)
-                .on_press(move || {
-                    saving.set(true);
-                    save_runs.update(|n| *n += 1);
-                    spawn(async move {
-                        timer(std::time::Duration::from_millis(250)).await;
-                        saving.try_set(false);
-                    });
-                })
-                .render(|state: &ButtonState| {
-                    text(if state.pending { "Working…" } else { "Save" })
-                }),
-        )
-        .child(text(move || format!("save_runs={}", save_runs.get())))
         .child(
             progress()
                 .value(25.0)
@@ -188,11 +271,21 @@ fn Gallery() -> impl IntoElement {
                 .accessibility_label("Danger progress"),
         )
         .child(
-            button()
-                .variant(Variant::Default)
-                .label("Tip target")
-                .on_press(|| {})
-                .tooltip(tooltip().label("Hint").chord("⌘K")),
+            tree()
+                .accessibility_label(Some("Decks".into()))
+                .items(vec![
+                    TreeItemData::new("inbox", "Inbox")
+                        .icon(Lucide::Inbox)
+                        .badge("4")
+                        .children([TreeItemData::new("today", "Due today").badge("2")]),
+                    TreeItemData::new("notes", "Notes"),
+                ])
+                .expanded(move || tree_expanded.get())
+                .value(move || tree_selected.get())
+                .on_value_change(move |ev: &TreeValueChange| tree_selected.set(ev.value.clone()))
+                .on_expanded_change(move |ev: &TreeExpandedChange| {
+                    tree_expanded.set(ev.expanded.clone())
+                }),
         )
 }
 
@@ -247,6 +340,54 @@ fn a_menu_runs_its_command() -> Result<(), String> {
     app.wait_for("Rename")?;
     app.press("Rename")?;
     app.wait_for("text:/renamed=true/")?;
+    Ok(())
+}
+
+#[test]
+fn an_inverted_button_and_icon_button_respond_to_presses() -> Result<(), String> {
+    let mut app = start();
+    app.wait_for("role:button[Continue]")?;
+    app.press("role:button[Continue]")?;
+    app.wait_for("text:/inverted=1/")?;
+    app.press("role:button[Add item]")?;
+    app.wait_for("text:/icon=1/")?;
+    Ok(())
+}
+
+#[test]
+fn surface_dashed_card_badge_keycap_and_separator_render() -> Result<(), String> {
+    let mut app = start();
+    app.wait_for("role:button[New card]")?;
+    assert!(app.screen().shows("New"));
+    assert!(app.screen().shows("⌘⇧P"));
+    assert!(
+        app.screen()
+            .view_style("id:gallery-sep-horizontal")?
+            .is_some()
+    );
+    assert!(
+        app.screen()
+            .view_style("id:gallery-sep-vertical")?
+            .is_some()
+    );
+    app.press("role:button[New card]")?;
+    app.wait_for("text:/dashed=1/")?;
+    Ok(())
+}
+
+#[test]
+fn gallery_progress_bars_and_tree_with_badge_render_and_select() -> Result<(), String> {
+    let mut app = start();
+    app.wait_for("role:progressbar[Muted progress]")?;
+    app.wait_for("role:progressbar[Strong progress]")?;
+    app.wait_for("role:progressbar[Danger progress]")?;
+    assert!(app.screen().count("role:progressbar")? >= 3);
+    app.wait_for("role:tree[Decks]")?;
+    app.wait_for("role:treeitem[Due today]")?;
+    assert!(app.screen().shows("4"));
+    assert!(app.screen().shows("2"));
+    app.press("role:treeitem[Due today]")?;
+    app.wait_for("text:/tree=today/")?;
     Ok(())
 }
 
