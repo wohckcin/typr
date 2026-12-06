@@ -7,7 +7,13 @@ use nsh_core::element::{Prop, StyleRefinement};
 use nsh_core::prelude::*;
 use nsh_icon_lucide::Lucide;
 
-use crate::ui::{motion, size::Size, tokens};
+use crate::ui::{
+    icons::{self, IconSize},
+    motion,
+    popover::popup_surface,
+    size::Size,
+    tokens,
+};
 
 /// What a [`Select`] reports.
 #[derive(Event)]
@@ -116,7 +122,7 @@ pub fn Select(props: SelectProps, cx: Scope<SelectEvent>) -> impl IntoElement {
         .child(
             view()
                 .text_color(tokens::muted_foreground)
-                .child(nsh_icon::icon(Lucide::ChevronDown)),
+                .child(icons::icon(Lucide::ChevronDown, IconSize::Sm)),
         );
 
     let base = base_select()
@@ -127,12 +133,7 @@ pub fn Select(props: SelectProps, cx: Scope<SelectEvent>) -> impl IntoElement {
         .on_change(move |next: &Option<SharedString>| cx.emit(SelectEvent::Change(next.clone())))
         .offset(px(4.0))
         .popup_style(|s: StyleRefinement| {
-            let s = s
-                .p_1()
-                .rounded(tokens::radius())
-                .border_1()
-                .border_color(tokens::border())
-                .bg(tokens::popover());
+            let s = popup_surface(s.p_1());
             if reduce_motion() {
                 s
             } else {
@@ -157,7 +158,7 @@ pub fn Select(props: SelectProps, cx: Scope<SelectEvent>) -> impl IntoElement {
                     value.with(|v| v.as_ref() == Some(&item_value)).then(|| {
                         view()
                             .text_color(tokens::foreground)
-                            .child(nsh_icon::icon(Lucide::Check))
+                            .child(icons::icon(Lucide::Check, IconSize::Sm))
                     })
                 }))
                 .into_element()

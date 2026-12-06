@@ -3,17 +3,11 @@
 use nsh_base::{menu as base_menu, menu_item};
 use nsh_core::{element::StyleRefinement, prelude::*};
 
-use crate::ui::tokens;
+use crate::ui::{popover::popup_surface, tokens};
 
 /// The popup surface every anchored overlay shares.
-fn popup() -> nsh_core::element::StyleRefinement {
-    StyleRefinement::default()
-        .min_w(px(192.0))
-        .p_1()
-        .rounded(tokens::radius)
-        .border_1()
-        .border_color(tokens::border)
-        .bg(tokens::popover())
+fn popup() -> StyleRefinement {
+    popup_surface(StyleRefinement::default().min_w(px(192.0)).p_1())
 }
 
 /// A menu opened from `trigger`, with commands as its items.
