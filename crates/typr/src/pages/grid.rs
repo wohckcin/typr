@@ -4,6 +4,7 @@
 //! The tiles are data; a cell is made once and given other tiles as it is recycled, so it reads its
 //! row through a computed keyed by the index.
 
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use nsh_core::prelude::*;
@@ -14,6 +15,7 @@ pub use typr_core::schedule::{Schedule, schedule_of};
 
 use crate::ui::{
     button::{Variant, icon_button},
+    checkbox::checkbox,
     icons::Lucide,
     size::Size,
     status::badge,
@@ -128,6 +130,49 @@ pub(crate) fn schedule_text(schedule: Option<Schedule>) -> String {
     }
 }
 
+/// Adds `id` to the picked cards, or takes it out when it is there.
+pub(crate) fn toggle_picked(picked: Signal<BTreeSet<Id>>, id: Id) {
+    picked.update(|set| {
+        if !set.remove(&id) {
+            set.insert(id);
+        }
+    });
+}
+
+/// A tile or row's box for picking its card: drawn while the pointer or the keyboard is on the card
+/// or any card is picked, and always in the tree so Tab and a screen reader reach it.
+pub(crate) fn pick_box(
+    shown: impl Fn() -> bool + 'static,
+    picked: Signal<BTreeSet<Id>>,
+    id: impl Fn() -> Option<Id> + Clone + 'static,
+    name: impl Fn() -> SharedString + 'static,
+) -> impl IntoElement {
+    let checked = {
+        let id = id.clone();
+        move || id().is_some_and(|id| picked.with(|set| set.contains(&id)))
+    };
+    view()
+        .opacity(move || {
+            if shown() || picked.with(|set| !set.is_empty()) {
+                1.0_f32
+            } else {
+                0.0_f32
+            }
+        })
+        .focus_within(|s| s.opacity(1.0_f32))
+        .child(
+            checkbox()
+                .compact(true)
+                .label(name)
+                .checked(checked)
+                .on_change(move |_: &bool| {
+                    if let Some(id) = id() {
+                        toggle_picked(picked, id);
+                    }
+                }),
+        )
+}
+
 /// What a tile does, shared by every cell.
 #[derive(Clone)]
 struct Handlers {
@@ -146,6 +191,7 @@ struct Handlers {
 pub fn grid(
     tiles: Memo<Vec<Tile>>,
     chosen: Signal<Option<Id>>,
+    picked: Signal<BTreeSet<Id>>,
     content_width: impl Fn() -> f32 + Clone + 'static,
     on_new: impl Fn() + 'static,
     on_open: impl Fn(i64) + 'static,
@@ -165,7 +211,7 @@ pub fn grid(
     view().flex_1().child(
         virtual_list(
             move || tiles.with(Vec::len) + 1,
-            move |at| slot(tiles, at, chosen, handlers.clone()),
+            move |at| slot(tiles, at, chosen, picked, handlers.clone()),
         )
         .columns(move || tokens::grid_columns(columns()))
         .row_gap(tokens::grid_gap())
@@ -182,6 +228,7 @@ fn slot(
     tiles: Memo<Vec<Tile>>,
     at: Position,
     chosen: Signal<Option<Id>>,
+    picked: Signal<BTreeSet<Id>>,
     handlers: Handlers,
 ) -> impl IntoElement {
     let is_new = computed(move || at.index() >= tiles.with(Vec::len));
@@ -194,7 +241,7 @@ fn slot(
                 .on_press(move || new())
                 .into_element()
         } else {
-            tile_cell(tiles, at, chosen, handlers.clone()).into_element()
+            tile_cell(tiles, at, chosen, picked, handlers.clone()).into_element()
         }
     })
 }
@@ -219,6 +266,7 @@ fn tile_cell(
     tiles: Memo<Vec<Tile>>,
     at: Position,
     chosen: Signal<Option<Id>>,
+    picked: Signal<BTreeSet<Id>>,
     handlers: Handlers,
 ) -> impl IntoElement {
     let tile = computed(move || tiles.with(|t| t.get(at.index()).cloned()));
@@ -253,6 +301,11 @@ fn tile_cell(
         }
     };
     let press = on(handlers.open.clone());
+    let shift_press = move || {
+        if let Some(id) = id() {
+            toggle_picked(picked, id);
+        }
+    };
     let edit = on(handlers.open.clone());
     let trash = on(handlers.delete.clone());
     let pin = {
@@ -379,6 +432,7 @@ fn tile_cell(
                         crate::ui::button::tile()
                             .label(named)
                             .on_press(press)
+                            .on_shift_press(shift_press)
                             .child(
                                 view()
                                     .gap_2()
@@ -412,6 +466,7 @@ fn tile_cell(
                             .flex_row()
                             .items_center()
                             .gap_2()
+                            .child(pick_box(shown, picked, id, spoken("Select", preview)))
                             .child(
                                 text(schedule)
                                     .text_xs()

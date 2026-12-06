@@ -56,6 +56,7 @@ where
 #[derive(Clone, Copy)]
 enum Token {
     Foreground,
+    InvertedForeground,
     Tag,
 }
 
@@ -63,6 +64,12 @@ enum Token {
 fn ForegroundRef() -> impl IntoElement {
     typr::ui::tokens::install();
     text("ref").text_color(typr::ui::tokens::foreground)
+}
+
+#[component]
+fn InvertedForegroundRef() -> impl IntoElement {
+    typr::ui::tokens::install();
+    text("ref").text_color(typr::ui::tokens::inverted_foreground)
 }
 
 #[component]
@@ -75,6 +82,7 @@ fn TagRef() -> impl IntoElement {
 fn expected(scheme: ColorScheme, token: Token) -> u32 {
     match token {
         Token::Foreground => resolved::<ForegroundRef>(scheme, "text:ref").2,
+        Token::InvertedForeground => resolved::<InvertedForegroundRef>(scheme, "text:ref").2,
         Token::Tag => resolved::<TagRef>(scheme, "text:ref").2,
     }
 }
@@ -144,6 +152,7 @@ fn GridScreen() -> impl IntoElement {
             vec![tile]
         }),
         signal(None),
+        signal(Default::default()),
         || 300.0,
         || {},
         |_| {},
@@ -176,6 +185,7 @@ fn ListScreen() -> impl IntoElement {
     list(
         computed(|| vec![Tile::new(1, "Front")]),
         signal(None),
+        signal(Default::default()),
         |_| {},
         |_| {},
     )
@@ -213,6 +223,7 @@ fn TableScreen() -> impl IntoElement {
             None,
         )),
         signal(None),
+        signal(Default::default()),
         |_| {},
     )
 }
@@ -504,6 +515,28 @@ check!(
     Token::Foreground
 );
 
+#[component]
+fn SelectionBarScreen() -> impl IntoElement {
+    typr::ui::tokens::install();
+    view()
+        .flex_1()
+        .relative()
+        .child(typr::components::selection_bar::selection_bar(
+            computed(|| 2),
+            computed(|| false),
+            computed(Vec::new),
+            |_| {},
+        ))
+}
+
+check!(
+    appearance_selection_bar,
+    "selection_bar",
+    SelectionBarScreen,
+    "text:2 selected",
+    Token::InvertedForeground
+);
+
 /// The screens checked here are exactly the ones the crate declares: adding a screen without a
 /// light/dark check fails here, by name.
 #[test]
@@ -534,6 +567,7 @@ fn every_screen_has_a_light_and_dark_check() {
             "deck_header",
             "embed",
             "filter_popover",
+            "selection_bar",
             "sidebar"
         ],
         typr::components::NAMES,

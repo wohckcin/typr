@@ -27,6 +27,7 @@ fn Probe() -> impl IntoElement {
     view().flex_1().child(grid(
         memo,
         signal(None),
+        signal(Default::default()),
         || 300.0,
         || {},
         |_| {},
@@ -57,6 +58,7 @@ fn SoonDue() -> impl IntoElement {
     view().flex_1().child(grid(
         memo,
         signal(None),
+        signal(Default::default()),
         || 300.0,
         || {},
         |_| {},
@@ -165,6 +167,7 @@ fn DeleteProbe() -> impl IntoElement {
         .child(grid(
             memo,
             signal(None),
+            signal(Default::default()),
             || 300.0,
             || {},
             move |id| opened.set(id.to_string()),
@@ -211,6 +214,7 @@ fn Actions() -> impl IntoElement {
         .child(grid(
             memo,
             signal(None),
+            signal(Default::default()),
             || 300.0,
             move || news.update(|n| *n += 1),
             |_| {},

@@ -1,0 +1,188 @@
+//! The floating action bar: what the picked cards can be given at once. It holds no data of its
+//! own: it reads how many are picked, says what the person asked as a [`BarAction`], and leaves the
+//! doing to its owner.
+
+use nsh_core::prelude::*;
+use typr_core::model::Id;
+
+use crate::ui::{
+    button::{Variant, button},
+    elevation,
+    input::{InputSubmit, InputValueChange, input},
+    menu::{Entry, menu_of},
+    motion,
+    popover::popover,
+    size::Size,
+    tokens,
+};
+
+/// What the bar asks of its owner, for every picked card.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BarAction {
+    /// Move the cards to this deck.
+    MoveTo(Id),
+    /// Add this tag to the cards. It is trimmed and not empty.
+    Tag(String),
+    /// Pin the cards, or unpin them.
+    Pin(bool),
+    /// Archive the cards.
+    Archive,
+    /// Move the cards to the Trash.
+    Trash,
+    /// Pick nothing.
+    Clear,
+}
+
+/// The bar over `picked` cards, shown while any are. `all_pinned` turns Pin into Unpin; `decks` are
+/// the live decks Move to… offers.
+pub fn selection_bar(
+    picked: Memo<usize>,
+    all_pinned: Memo<bool>,
+    decks: Memo<Vec<(Id, String)>>,
+    on_action: impl Fn(BarAction) + Clone + 'static,
+) -> impl IntoElement {
+    // Shown only on the edge between none and some, so a count that changes does not enter again.
+    let shown = computed(move || picked.get() > 0);
+    dynamic(move || {
+        if !shown.get() {
+            return view().into_element();
+        }
+        // Built untracked: a read while building must not rebuild the bar, which would drop its
+        // buttons before they first render.
+        untracked(|| bar(picked, all_pinned, decks, on_action.clone()))
+    })
+}
+
+/// The bar itself, over the same memos as [`selection_bar`].
+fn bar(
+    picked: Memo<usize>,
+    all_pinned: Memo<bool>,
+    decks: Memo<Vec<(Id, String)>>,
+    on_action: impl Fn(BarAction) + Clone + 'static,
+) -> AnyElement {
+    {
+        let send = |action: BarAction| {
+            let on_action = on_action.clone();
+            move || on_action(action.clone())
+        };
+        let step = |label: &'static str, action: BarAction| {
+            button()
+                .variant(Variant::Inverted)
+                .size(Size::Sm)
+                .label(label)
+                .on_press(send(action))
+        };
+        let move_to = {
+            let on_action = on_action.clone();
+            dynamic(move || {
+                let entries = decks
+                    .get()
+                    .into_iter()
+                    .map(|(id, name)| {
+                        let on_action = on_action.clone();
+                        Entry::new(name, Box::new(move || on_action(BarAction::MoveTo(id))))
+                    })
+                    .collect::<Vec<_>>();
+                menu_of(
+                    button()
+                        .variant(Variant::Inverted)
+                        .size(Size::Sm)
+                        .label("Move to…")
+                        .on_press(|| {}),
+                    entries,
+                )
+                .into_element()
+            })
+        };
+        let tag = tag_popover(on_action.clone());
+        let pin = dynamic({
+            let on_action = on_action.clone();
+            move || {
+                let pin = !all_pinned.get();
+                let label = if pin { "Pin" } else { "Unpin" };
+                let on_action = on_action.clone();
+                button()
+                    .variant(Variant::Inverted)
+                    .size(Size::Sm)
+                    .label(label)
+                    .on_press(move || on_action(BarAction::Pin(pin)))
+                    .into_element()
+            }
+        });
+        let pill = elevation::popup(
+            view()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .px_3()
+                .py_2()
+                .rounded(tokens::radius_card)
+                .bg(tokens::inverted)
+                .test_id("selection-bar")
+                .pointer_events(PointerEvents::BoxOnly),
+        );
+        // The bar mounts faded and lowered by `motion::SLIDE` and settles on the next frame.
+        // shortcut: it leaves at once, since nothing keeps a removed element drawn for an exit.
+        let pill = if reduce_motion() {
+            pill
+        } else {
+            let entered = signal(false);
+            stored(request_animation_frame(move |_| entered.set(true)));
+            pill.transition_all()
+                .duration(motion::FAST)
+                .opacity(move || if entered.get() { 1.0_f32 } else { 0.0_f32 })
+                .translate_y(move || {
+                    tokens::points(if entered.get() { 0.0 } else { motion::SLIDE })
+                })
+        };
+        view()
+            .absolute()
+            .left_0()
+            .right_0()
+            .bottom_0()
+            .pb_6()
+            .items_center()
+            .pointer_events(PointerEvents::None)
+            .child(
+                pill.child(
+                    text(move || format!("{} selected", picked.get()))
+                        .text_sm()
+                        .text_color(tokens::inverted_foreground),
+                )
+                .child(move_to)
+                .child(tag)
+                .child(pin)
+                .child(step("Archive", BarAction::Archive))
+                .child(step("Trash", BarAction::Trash))
+                .child(step("Clear", BarAction::Clear)),
+            )
+            .into_element()
+    }
+}
+
+/// `Tag…`: a popover with one field, where Enter adds the tag.
+fn tag_popover(on_action: impl Fn(BarAction) + Clone + 'static) -> impl IntoElement {
+    let draft = signal(SharedString::default());
+    popover(
+        button()
+            .variant(Variant::Inverted)
+            .size(Size::Sm)
+            .label("Tag…")
+            .on_press(|| {}),
+        input()
+            .size(Size::Sm)
+            .auto_focus(true)
+            .placeholder("Tag")
+            .accessibility_label("Tag")
+            .value(move || Some(draft.get()))
+            .on_value_change(move |ev: &InputValueChange| draft.set(ev.value.clone()))
+            .on_submit(move |ev: &InputSubmit| {
+                let name = ev.value.trim().to_owned();
+                if name.is_empty() {
+                    return;
+                }
+                draft.set(SharedString::default());
+                on_action(BarAction::Tag(name));
+            }),
+    )
+}

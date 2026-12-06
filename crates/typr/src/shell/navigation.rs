@@ -1,5 +1,7 @@
 //! Library grid selection, keyboard stepping, trashing, and Escape handling.
 
+use std::collections::BTreeSet;
+
 use nsh_core::keymap::When;
 use nsh_core::prelude::*;
 use typr_core::library::selection_after_trash;
@@ -7,6 +9,7 @@ use typr_core::model::{Id, Snapshot, Sort, ViewMode};
 use typr_core::store::Command;
 use typr_core::time::{Clock, SystemClock};
 
+use crate::components::selection_bar::BarAction;
 use crate::components::sidebar::Sidebar;
 use crate::pages::library::{Filter, move_target, view_of, workspace_cards};
 
@@ -21,6 +24,7 @@ pub(super) struct LibraryNav {
     filter: Signal<Filter>,
     scope_view: Signal<ViewMode>,
     selection: Signal<Option<Id>>,
+    picked: Signal<BTreeSet<Id>>,
     screen: Signal<Screen>,
     search_handle: ComponentRef<crate::ui::input::Input>,
     title_edit: Signal<bool>,
@@ -28,12 +32,14 @@ pub(super) struct LibraryNav {
 }
 
 impl LibraryNav {
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn new(
         snapshot_signal: Signal<Snapshot>,
         state: Sidebar,
         filter: Signal<Filter>,
         scope_view: Signal<ViewMode>,
         selection: Signal<Option<Id>>,
+        picked: Signal<BTreeSet<Id>>,
         screen: Signal<Screen>,
         search_handle: ComponentRef<crate::ui::input::Input>,
         title_edit: Signal<bool>,
@@ -45,12 +51,14 @@ impl LibraryNav {
             filter,
             scope_view,
             selection,
+            picked,
             screen,
             search_handle,
             title_edit,
             bridge,
         };
         nav.install_selection_pruner();
+        nav.install_picked_pruner();
         nav.bind_escape();
         nav
     }
@@ -172,6 +180,81 @@ impl LibraryNav {
                 nav.selection.set(None);
             }
         });
+    }
+
+    /// A card that leaves the list (trashed, or a filter stops matching it) leaves the picked cards,
+    /// and a new scope starts with none picked.
+    fn install_picked_pruner(&self) {
+        let nav = self.clone();
+        effect(move || {
+            nav.state.selected_key();
+            if nav.picked.with_untracked(|p| !p.is_empty()) {
+                nav.picked.set(BTreeSet::new());
+            }
+        });
+        let nav = self.clone();
+        effect(move || {
+            nav.snapshot_signal.get();
+            nav.filter.get();
+            nav.scope_view.get();
+            nav.state.selected_key();
+            if nav.picked.with_untracked(BTreeSet::is_empty) {
+                return;
+            }
+            let visible: BTreeSet<Id> = nav.visible().into_iter().collect();
+            let kept: BTreeSet<Id> = nav
+                .picked
+                .with_untracked(|p| p.intersection(&visible).copied().collect());
+            if nav.picked.with_untracked(|p| *p != kept) {
+                nav.picked.set(kept);
+            }
+        });
+    }
+
+    /// Does what the action bar asked to every picked card, one command each, then picks nothing.
+    pub(super) fn apply_bar(&self, action: BarAction) {
+        let ids: Vec<Id> = self.picked.get_untracked().into_iter().collect();
+        self.picked.set(BTreeSet::new());
+        if matches!(action, BarAction::Clear) {
+            return;
+        }
+        let snapshot = self.snapshot_signal.get_untracked();
+        let card = |id: Id| snapshot.cards.iter().find(|c| c.id == id);
+        for id in ids {
+            let command = match &action {
+                BarAction::MoveTo(deck) => {
+                    if card(id).is_some_and(|c| c.deck == *deck) {
+                        continue;
+                    }
+                    Command::MoveCard { id, deck: *deck }
+                }
+                BarAction::Tag(tag) => {
+                    let mut tags = card(id).map(|c| c.tags.clone()).unwrap_or_default();
+                    if tags.iter().any(|t| t.to_lowercase() == tag.to_lowercase()) {
+                        continue;
+                    }
+                    tags.push(tag.clone());
+                    Command::SetTags { card: id, tags }
+                }
+                BarAction::Pin(pinned) => Command::SetPinned {
+                    card: id,
+                    pinned: *pinned,
+                },
+                BarAction::Archive => Command::ArchiveCard { id, archived: true },
+                BarAction::Trash => Command::TrashCard { id },
+                BarAction::Clear => return,
+            };
+            let state = self.state;
+            self.bridge.submit(
+                command,
+                true,
+                Some(Box::new(move |result| {
+                    if let Err(error) = result {
+                        state.refuse(crate::logging::describe(&error));
+                    }
+                })),
+            );
+        }
     }
 
     /// Escape returns to the whole library from the grid; while a card is open the editor binds it,

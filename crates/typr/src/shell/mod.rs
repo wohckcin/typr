@@ -11,7 +11,7 @@ mod store_bridge;
 mod study;
 
 use std::cell::Cell;
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -25,6 +25,7 @@ use typr_core::time::{Clock, SystemClock};
 
 use crate::components::child_decks::child_decks_strip;
 use crate::components::deck_header::{HeaderAction, deck_header};
+use crate::components::selection_bar::selection_bar;
 use crate::components::sidebar::{
     Action, Group, Naming, Sidebar, deck_of_key, due_counts, items_from, key_of_selection, sidebar,
     view_of_key,
@@ -119,6 +120,8 @@ pub fn shell_over(
     });
     let search_handle = component_ref::<Input>();
     let selection = signal(None::<Id>);
+    // The cards ticked for a batch action; the grid, list and table draw them, the bar acts on them.
+    let picked = signal(BTreeSet::<Id>::new());
 
     let nav = LibraryNav::new(
         snapshot_signal,
@@ -126,6 +129,7 @@ pub fn shell_over(
         filter,
         scope_view,
         selection,
+        picked,
         screen,
         search_handle,
         title_edit,
@@ -271,6 +275,25 @@ pub fn shell_over(
             })
         })
     });
+    let picked_count = computed(move || picked.with(BTreeSet::len));
+    let all_pinned = computed(move || {
+        snapshot_signal.with(|s| {
+            picked.with(|p| {
+                !p.is_empty()
+                    && p.iter()
+                        .all(|id| s.cards.iter().any(|c| c.id == *id && c.pinned))
+            })
+        })
+    });
+    let live_decks = computed(move || {
+        snapshot_signal.with(|s| {
+            s.decks
+                .iter()
+                .filter(|d| !d.archived)
+                .map(|d| (d.id, d.name.clone()))
+                .collect::<Vec<_>>()
+        })
+    });
     let nothing_archived = computed(move || archived_decks.with(Vec::is_empty));
     let archived_scope = computed(move || {
         key_memo.get().as_deref() == Some("archived")
@@ -298,7 +321,9 @@ pub fn shell_over(
         let editor_open = editor_ctl.clone();
         let nav_delete = nav.clone();
         let archive_bridge = bridge.clone();
+        let bar_nav = nav.clone();
         move || {
+            let bar_nav = bar_nav.clone();
             let insert_card = insert_card.clone();
             let editor_open = editor_open.clone();
             let editor_new = editor_new.clone();
@@ -379,6 +404,7 @@ pub fn shell_over(
                     grid(
                         tiles,
                         selection,
+                        picked,
                         // The window less the sidebar as it is now (none once hidden) and the
                         // page's padding.
                         move || {
@@ -408,6 +434,7 @@ pub fn shell_over(
                     list(
                         tiles,
                         selection,
+                        picked,
                         move |id: Id| list_open.open(id),
                         move |id: Id| list_delete.trash_card(id),
                     )
@@ -445,7 +472,10 @@ pub fn shell_over(
                 };
                 let table_view = move || {
                     let open = table_open.clone();
-                    table(cards, filter, selection, move |id: Id| open.open(id)).into_element()
+                    table(cards, filter, selection, picked, move |id: Id| {
+                        open.open(id)
+                    })
+                    .into_element()
                 };
                 column
                     .child(view_switch(
@@ -460,6 +490,7 @@ pub fn shell_over(
             });
             view()
                 .flex_1()
+                .relative()
                 .p_4()
                 .gap_3()
                 .child(deck_header(
@@ -474,6 +505,12 @@ pub fn shell_over(
                     on_header.clone(),
                 ))
                 .child(body)
+                .child(selection_bar(
+                    picked_count,
+                    all_pinned,
+                    live_decks,
+                    move |action| bar_nav.apply_bar(action),
+                ))
                 .into_element()
         }
     };

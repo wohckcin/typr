@@ -19,6 +19,9 @@ pub struct CheckProps {
     /// Whether it is ticked.
     #[prop(default)]
     pub checked: Prop<bool>,
+    /// Draws the box alone: `label` is then only what a screen reader says.
+    #[prop(default)]
+    pub compact: Prop<bool>,
 }
 
 /// What a checkbox reports.
@@ -55,5 +58,9 @@ pub fn Checkbox(props: CheckProps, cx: Scope<CheckEvent>) -> impl IntoElement {
                 .text_color(tokens::selection_foreground)
                 .test_id("checkbox-check")
         }))
-        .child(text(props.label).text_sm().text_color(tokens::foreground))
+        .accessibility_label(move || Some(props.label.get()))
+        .child(dynamic(move || {
+            (!props.compact.get())
+                .then(|| text(props.label).text_sm().text_color(tokens::foreground))
+        }))
 }

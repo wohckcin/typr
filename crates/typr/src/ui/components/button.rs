@@ -406,14 +406,29 @@ pub struct TileProps {
 pub enum TileEvent {
     /// Pressed.
     Press,
+    /// Pressed with Shift held: it selects the tile rather than opening it.
+    ShiftPress,
 }
 
 /// A card's tile: its own drawing, its own name for a screen reader.
 #[component]
 pub fn Tile(props: TileProps, cx: Scope<TileEvent>) -> impl IntoElement {
     let sized = props.size.get_untracked();
+    // The button's press carries no modifiers, so the last pointer event on it says whether Shift
+    // is held. shortcut: a Shift pressed while the pointer rests on the tile is seen at the next
+    // pointer event; replace with the press's own modifiers when the base button reports them.
+    let shifted = Rc::new(Cell::new(false));
+    let (moved, released) = (shifted.clone(), shifted.clone());
     base_button()
-        .on_press(move || cx.emit(TileEvent::Press))
+        .on_mouse_move(move |at: &MouseEvent| moved.set(at.modifiers.shift))
+        .on_mouse_up(move |at: &MouseEvent| released.set(at.modifiers.shift))
+        .on_press(move || {
+            cx.emit(if shifted.get() {
+                TileEvent::ShiftPress
+            } else {
+                TileEvent::Press
+            })
+        })
         .accessibility_label(move || Some(props.label.get()))
         .rounded(sized.radius())
         .transition_transform()

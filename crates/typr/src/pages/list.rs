@@ -1,6 +1,7 @@
 //! The list view: one row per card in a virtual list, its first side on the left and its tags,
 //! schedule and quick actions on the right.
 
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use nsh_core::prelude::*;
@@ -8,7 +9,7 @@ use nsh_core::prelude::*;
 use typr_core::content::embed;
 use typr_core::model::Id;
 
-use crate::pages::grid::{Schedule, Tile, schedule_text, spoken};
+use crate::pages::grid::{Schedule, Tile, pick_box, schedule_text, spoken, toggle_picked};
 use crate::ui::{
     button::{Variant, icon_button},
     icons::Lucide,
@@ -24,6 +25,7 @@ const TAGS_SHOWN: usize = 3;
 pub fn list(
     tiles: Memo<Vec<Tile>>,
     chosen: Signal<Option<Id>>,
+    picked: Signal<BTreeSet<Id>>,
     on_open: impl Fn(i64) + 'static,
     on_delete: impl Fn(i64) + 'static,
 ) -> impl IntoElement {
@@ -32,7 +34,7 @@ pub fn list(
     view().flex_1().child(
         virtual_list(
             move || tiles.with(Vec::len),
-            move |at| row(tiles, at, chosen, open.clone(), delete.clone()),
+            move |at| row(tiles, at, chosen, picked, open.clone(), delete.clone()),
         )
         .keys(move || tiles.with(|t| t.iter().map(|t| t.id).collect::<Vec<_>>()))
         .estimated_item_size(tokens::list_row_min_height())
@@ -45,6 +47,7 @@ fn row(
     tiles: Memo<Vec<Tile>>,
     at: Position,
     chosen: Signal<Option<Id>>,
+    picked: Signal<BTreeSet<Id>>,
     open: Rc<dyn Fn(i64)>,
     delete: Rc<dyn Fn(i64)>,
 ) -> impl IntoElement {
@@ -60,6 +63,11 @@ fn row(
         }
     };
     let press = on(open.clone());
+    let shift_press = move || {
+        if let Some(id) = id() {
+            toggle_picked(picked, id);
+        }
+    };
     let edit = on(open);
     let trash = on(delete);
     let is_chosen = move || {
@@ -122,10 +130,12 @@ fn row(
         })
         .on_mouse_enter(move |_: &MouseEvent| hovered.set(true))
         .on_mouse_leave(move |_: &MouseEvent| hovered.set(false))
+        .child(pick_box(shown, picked, id, spoken("Select", preview)))
         .child(
             crate::ui::button::tile()
                 .label(named)
                 .on_press(press)
+                .on_shift_press(shift_press)
                 .flex_1()
                 .child(text(named).text_color(tokens::foreground).truncate()),
         )

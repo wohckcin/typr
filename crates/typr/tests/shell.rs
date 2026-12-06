@@ -2519,6 +2519,7 @@ fn TableProbe() -> impl IntoElement {
             cards,
             filter,
             chosen,
+            signal(Default::default()),
             move |id| opened.set(Some(id)),
         ))
 }
@@ -2619,5 +2620,226 @@ fn arrow_keys_follow_table_order() -> Result<(), String> {
         app.wait_for_gone("Attach image…", FIVE)?;
         app.wait_for("text:Status / Due")?;
     }
+    Ok(())
+}
+
+// --- Multi-select and the floating action bar ---
+
+/// Spanish with "gato" (tagged Verb) and "hola", and an empty Biology deck.
+fn picking_on_disk(name: &str) -> std::path::PathBuf {
+    let root = two_cards_on_disk(name);
+    let db = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();
+    let snapshot = db.snapshot().unwrap();
+    let gato = snapshot
+        .cards
+        .iter()
+        .find(|c| c.markdown.starts_with("gato"))
+        .unwrap()
+        .id;
+    db.apply(
+        &typr_core::store::Command::SetTags {
+            card: gato,
+            tags: vec!["Verb".to_owned()],
+        },
+        0,
+    )
+    .unwrap();
+    db.apply(
+        &typr_core::store::Command::CreateDeck {
+            parent: None,
+            name: "Biology".to_owned(),
+        },
+        0,
+    )
+    .unwrap();
+    root
+}
+
+/// Polls the library on disk until `done` holds for its cards.
+fn wait_on_disk(
+    root: &std::path::Path,
+    done: impl Fn(&[typr_core::model::CardSummary]) -> bool,
+) -> Vec<typr_core::model::CardSummary> {
+    for _ in 0..60 {
+        let cards = cards_on_disk(root);
+        if done(&cards) {
+            return cards;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    cards_on_disk(root)
+}
+
+fn pick_both(root: &std::path::Path) -> Result<Headless, String> {
+    let mut app = open_spanish(root)?;
+    app.wait_for("gato")?;
+    app.press("role:checkbox[Select gato]")?;
+    app.press("role:checkbox[Select hola]")?;
+    app.wait_for("2 selected")?;
+    Ok(app)
+}
+
+#[test]
+fn checking_two_cards_shows_the_bar() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = picking_on_disk("pick-two");
+    let mut app = pick_both(&root)?;
+    for label in ["Move to…", "Tag…", "Pin", "Archive", "Trash", "Clear"] {
+        app.wait_for(&format!("role:button[{label}]"))?;
+    }
+    app.press("role:button[Clear]")?;
+    app.wait_for_gone("2 selected", FIVE)?;
+    Ok(())
+}
+
+#[test]
+fn shift_press_on_a_tile_toggles_it() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = picking_on_disk("pick-shift");
+    unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
+    // A desktop, which has a pointer to hover with.
+    let mut config = EngineConfig::new(Root::of::<typr::shell::App>());
+    config.environment.os = nsh_core::platform::Os::MacOs;
+    let mut app = Headless::start(config).unwrap();
+    in_the_real_window(&mut app)?;
+    app.wait_for("role:treeitem[Spanish]")?;
+    app.press("role:treeitem[Spanish]")?;
+    app.wait_for("gato")?;
+    // The pointer arrives on the tile with Shift down, as a Shift-click does.
+    app.hold_keys("shift", true)?;
+    app.hover("role:button[gato]")?;
+    app.press("role:button[gato]")?;
+    app.hold_keys("shift", false)?;
+    app.wait_for("1 selected")?;
+    assert!(
+        !app.screen().shows("Attach image…"),
+        "a shift-press does not open the card"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_selection_survives_a_view_switch() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = picking_on_disk("pick-switch");
+    let mut app = pick_both(&root)?;
+    app.press("role:button[List]")?;
+    app.wait_for("role:checkbox[Select gato]")?;
+    app.wait_for("2 selected")?;
+    Ok(())
+}
+
+#[test]
+fn a_trashed_or_filtered_card_leaves_the_selection() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = picking_on_disk("pick-prune");
+    let mut app = pick_both(&root)?;
+    // Filtering "gato" out leaves one.
+    app.type_text("text:/^Search cards/", "hola")?;
+    app.wait_for("1 selected")?;
+    // Trashing the last picked card hides the bar.
+    app.press("role:button[Trash hola]")?;
+    app.wait_for_gone("1 selected", FIVE)?;
+    Ok(())
+}
+
+#[test]
+fn changing_scope_clears_the_selection() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = picking_on_disk("pick-scope");
+    let mut app = pick_both(&root)?;
+    app.press("role:treeitem[Biology]")?;
+    app.wait_for_gone("2 selected", FIVE)?;
+    app.press("role:treeitem[Spanish]")?;
+    app.wait_for("role:checkbox[Select gato]")?;
+    assert!(
+        !app.screen().shows("2 selected"),
+        "the selection did not come back"
+    );
+    Ok(())
+}
+
+#[test]
+fn batch_trash_moves_every_picked_card() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = picking_on_disk("pick-trash");
+    let mut app = pick_both(&root)?;
+    app.press("id:selection-bar >> role:button[Trash]")?;
+    let cards = wait_on_disk(&root, |c| c.iter().all(|c| c.trashed_at.is_some()));
+    assert!(
+        cards.len() == 2 && cards.iter().all(|c| c.trashed_at.is_some()),
+        "{cards:?}"
+    );
+    app.wait_for_gone("2 selected", FIVE)?;
+    Ok(())
+}
+
+#[test]
+fn batch_move_and_tag() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = picking_on_disk("pick-move-tag");
+    let mut app = pick_both(&root)?;
+    app.press("role:button[Tag…]")?;
+    app.type_text("label:Tag", "verb")?;
+    app.press_key("enter")?;
+    // Adding a tag picks nothing, so the cards are picked again to move them.
+    app.wait_for_gone("2 selected", FIVE)?;
+    let cards = wait_on_disk(&root, |c| c.iter().all(|c| !c.tags.is_empty()));
+    let tags_of = |cards: &[typr_core::model::CardSummary], start: &str| {
+        cards
+            .iter()
+            .find(|c| c.markdown.starts_with(start))
+            .unwrap()
+            .tags
+            .clone()
+    };
+    assert_eq!(
+        tags_of(&cards, "gato"),
+        vec!["Verb".to_owned()],
+        "an existing tag in another case is not added again"
+    );
+    // The library keeps one spelling of a tag, so the card that had none takes the existing one.
+    let hola = tags_of(&cards, "hola");
+    assert!(
+        hola.len() == 1 && hola[0].eq_ignore_ascii_case("verb"),
+        "{hola:?}"
+    );
+
+    app.press("role:checkbox[Select gato]")?;
+    app.press("role:checkbox[Select hola]")?;
+    app.wait_for("2 selected")?;
+    app.press("role:button[Move to…]")?;
+    app.press("role:menuitem[Biology]")?;
+    let biology = typr_core::store::Db::open(&root.join("typr.sqlite3"))
+        .unwrap()
+        .snapshot()
+        .unwrap()
+        .decks
+        .iter()
+        .find(|d| d.name == "Biology")
+        .unwrap()
+        .id;
+    let cards = wait_on_disk(&root, |c| c.iter().all(|c| c.deck == biology));
+    assert!(cards.iter().all(|c| c.deck == biology), "{cards:?}");
+    Ok(())
+}
+
+#[test]
+fn pin_turns_to_unpin_when_all_are_pinned() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = picking_on_disk("pick-pin");
+    let mut app = pick_both(&root)?;
+    app.wait_for("id:selection-bar >> role:button[Pin]")?;
+    app.press("id:selection-bar >> role:button[Pin]")?;
+    let cards = wait_on_disk(&root, |c| c.iter().all(|c| c.pinned));
+    assert!(cards.iter().all(|c| c.pinned), "{cards:?}");
+    // The action picked nothing; picking both again, every one is pinned, so the bar offers Unpin.
+    app.wait_for_gone("2 selected", FIVE)?;
+    app.press("role:checkbox[Select gato]")?;
+    app.press("role:checkbox[Select hola]")?;
+    app.wait_for("id:selection-bar >> role:button[Unpin]")?;
+    app.press("id:selection-bar >> role:button[Unpin]")?;
+    let cards = wait_on_disk(&root, |c| c.iter().all(|c| !c.pinned));
+    assert!(cards.iter().all(|c| !c.pinned), "{cards:?}");
     Ok(())
 }

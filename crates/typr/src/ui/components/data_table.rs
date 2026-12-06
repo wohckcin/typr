@@ -68,6 +68,9 @@ pub enum DataTableEvent {
     /// A row was pressed, or Enter was pressed on the table's row: its id.
     #[args(id)]
     RowPressed(Id),
+    /// A row was pressed with Shift held: its id.
+    #[args(id)]
+    RowShiftPressed(Id),
     /// The table's own keys moved its selection to a row: its id.
     #[args(id)]
     SelectionChanged(Id),
@@ -237,7 +240,11 @@ pub fn DataTable(props: DataTableProps, cx: Scope<DataTableEvent>) -> impl IntoE
             }
             press_pending.set(None);
             if let Some(id) = id_at(press.row) {
-                cx.emit(DataTableEvent::RowPressed(id));
+                cx.emit(if press.shift {
+                    DataTableEvent::RowShiftPressed(id)
+                } else {
+                    DataTableEvent::RowPressed(id)
+                });
             }
         })
         .on_selection_change(move |selection: &Option<DataTableSelection>| {

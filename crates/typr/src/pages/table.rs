@@ -1,12 +1,14 @@
 //! The table view: one row per card in a data table, ordered from its sortable headers.
 
+use std::collections::BTreeSet;
+
 use nsh_core::prelude::*;
 
 use typr_core::content::embed;
 use typr_core::model::{CardSummary, Id, Sort};
 use typr_core::time::{Clock, SystemClock};
 
-use crate::pages::grid::{schedule_text, tile_of};
+use crate::pages::grid::{schedule_text, tile_of, toggle_picked};
 use crate::pages::library::Filter;
 use crate::ui::data_table::{Column, Sorted, data_table};
 use crate::ui::tokens;
@@ -47,11 +49,13 @@ fn cells(card: &CardSummary, now_ms: i64) -> Vec<SharedString> {
 }
 
 /// The table over `cards`. A sortable header orders by its column, and again flips the direction; a
-/// press chooses a row and a press on the chosen row opens it with `on_open`.
+/// press chooses a row and a press on the chosen row opens it with `on_open`. A Shift-press toggles the
+/// row in `picked`: the base table's cells are text, so a row has no checkbox here.
 pub fn table(
     cards: Memo<Vec<CardSummary>>,
     filter: Signal<Filter>,
     chosen: Signal<Option<Id>>,
+    picked: Signal<BTreeSet<Id>>,
     on_open: impl Fn(Id) + 'static,
 ) -> impl IntoElement {
     let columns: Vec<Column> = COLUMNS
@@ -97,6 +101,7 @@ pub fn table(
                     chosen.set(Some(*id));
                 }
             })
+            .on_row_shift_pressed(move |id: &Id| toggle_picked(picked, *id))
             .on_selection_changed(move |id: &Id| chosen.set(Some(*id)))
             .on_header_pressed(move |key: &SharedString| {
                 let Some(sort) = COLUMNS
