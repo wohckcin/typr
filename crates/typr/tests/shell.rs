@@ -915,20 +915,28 @@ fn review_due_opens_the_study_screen() -> Result<(), String> {
 }
 
 #[test]
-fn review_buttons_are_disabled_when_their_queue_is_empty() -> Result<(), String> {
+fn review_offers_new_then_cram() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
-    let root = due_library_on_disk("review-new");
+    // Nothing is due, so the one primary action offers the new card; it starts a session.
+    let root = library_on_disk("review-new");
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
-    app.wait_for("role:button[Review new 0]")?;
-    let _ = app.press("role:button[Review new 0]");
-    std::thread::sleep(std::time::Duration::from_millis(300));
-    assert!(
-        app.screen().shows("gato"),
-        "a disabled review left the library"
-    );
-    assert!(!app.screen().enabled("role:button[Review new 0]")?);
-    assert_eq!(app.screen().count("role:button[Show answer]")?, 0);
+    app.wait_for("role:button[Review new 1]")?;
+    assert_eq!(app.screen().count("text:/^Review due/")?, 0);
+    assert_eq!(app.screen().count("role:button[Cram]")?, 0);
+    app.press("role:button[Review new 1]")?;
+    app.wait_for("role:button[Show answer]")?;
+    Ok(())
+}
+
+#[test]
+fn review_due_hides_the_new_offer() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = due_library_on_disk("review-due-only");
+    unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
+    let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    app.wait_for("role:button[Review due 1]")?;
+    assert_eq!(app.screen().count("text:/^Review new/")?, 0);
     Ok(())
 }
 
@@ -937,7 +945,8 @@ fn a_spent_new_card_cap_counts_no_new_reviews() -> Result<(), String> {
     use typr_core::model::{SettingKey, SettingValue};
     use typr_core::store::Command;
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
-    // One new card, and a cap that admits none of it today.
+    // One new card, and a cap that admits none of it today: nothing to review, so the primary
+    // action is a cram.
     let root = library_on_disk("spent-cap");
     typr_core::store::Db::open(&root.join("typr.sqlite3"))
         .unwrap()
@@ -951,8 +960,8 @@ fn a_spent_new_card_cap_counts_no_new_reviews() -> Result<(), String> {
         .unwrap();
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
-    app.wait_for("role:button[Review new 0]")?;
-    assert!(!app.screen().enabled("role:button[Review new 0]")?);
+    app.wait_for("role:button[Cram]")?;
+    assert_eq!(app.screen().count("text:/^Review new/")?, 0);
     Ok(())
 }
 
@@ -1049,17 +1058,24 @@ fn a_tile_delete_button_trashes_the_card_and_blocks_deck_delete_until_trash_is_e
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
     in_the_real_window(&mut app)?;
     app.wait_for("gato")?;
-    assert_eq!(app.screen().count("role:button[Delete deck]")?, 0);
-
     app.press("role:treeitem[Spanish]")?;
-    app.wait_for("role:button[Delete deck]")?;
-    assert!(!app.screen().enabled("role:button[Delete deck]")?);
-    app.wait_for("Has 1 card")?;
+    app.press("role:button[Deck menu]")?;
+    app.wait_for("role:menuitem[Delete deck (has 1 card)]")?;
+    assert!(
+        !app.screen()
+            .enabled("role:menuitem[Delete deck (has 1 card)]")?
+    );
+    app.press_key("escape")?;
 
     app.press("role:button[Delete gato]")?;
     app.wait_for_gone("gato", std::time::Duration::from_secs(5))?;
-    app.wait_for("Has 1 card in Trash")?;
-    assert!(!app.screen().enabled("role:button[Delete deck]")?);
+    app.press("role:button[Deck menu]")?;
+    app.wait_for("role:menuitem[Delete deck (has 1 card in Trash)]")?;
+    assert!(
+        !app.screen()
+            .enabled("role:menuitem[Delete deck (has 1 card in Trash)]")?
+    );
+    app.press_key("escape")?;
 
     app.press("Trash")?;
     app.wait_for("Empty trash")?;
@@ -1068,9 +1084,10 @@ fn a_tile_delete_button_trashes_the_card_and_blocks_deck_delete_until_trash_is_e
     app.wait_for("Trash is empty")?;
 
     app.press("role:treeitem[Spanish]")?;
-    app.wait_for("role:button[Delete deck]")?;
-    assert!(app.screen().enabled("role:button[Delete deck]")?);
-    app.press("role:button[Delete deck]")?;
+    app.press("role:button[Deck menu]")?;
+    app.wait_for("role:menuitem[Delete deck]")?;
+    assert!(app.screen().enabled("role:menuitem[Delete deck]")?);
+    app.press("role:menuitem[Delete deck]")?;
     app.wait_for_gone("role:treeitem[Spanish]", std::time::Duration::from_secs(5))?;
     app.wait_for("No cards yet")?;
 
@@ -1099,20 +1116,27 @@ fn deleting_an_empty_subdeck_returns_to_its_parent_deck() -> Result<(), String> 
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
     app.wait_for("role:treeitem[Spanish]")?;
     app.press("role:treeitem[Spanish]")?;
-    app.wait_for("Has 1 sub-deck")?;
-    assert!(!app.screen().enabled("role:button[Delete deck]")?);
+    app.press("role:button[Deck menu]")?;
+    app.wait_for("role:menuitem[Delete deck (has 1 sub-deck)]")?;
+    assert!(
+        !app.screen()
+            .enabled("role:menuitem[Delete deck (has 1 sub-deck)]")?
+    );
+    app.press_key("escape")?;
     // Pressing the parent folder folded its child; pressing it again opens it so Verbs shows.
     app.press("role:treeitem[Spanish]")?;
     app.wait_for("role:treeitem[Verbs]")?;
 
     app.press("role:treeitem[Verbs]")?;
-    app.wait_for("role:button[Delete deck]")?;
-    assert!(app.screen().enabled("role:button[Delete deck]")?);
-    app.press("role:button[Delete deck]")?;
+    app.press("role:button[Deck menu]")?;
+    app.wait_for("role:menuitem[Delete deck]")?;
+    app.press("role:menuitem[Delete deck]")?;
     app.wait_for_gone("role:treeitem[Verbs]", std::time::Duration::from_secs(5))?;
-    app.wait_for("role:button[Delete deck]")?;
+    // The parent is selected and, now empty, can be deleted too.
+    app.press("role:button[Deck menu]")?;
+    app.wait_for("role:menuitem[Delete deck]")?;
     assert!(
-        app.screen().enabled("role:button[Delete deck]")?,
+        app.screen().enabled("role:menuitem[Delete deck]")?,
         "parent deck is now empty and selected"
     );
     Ok(())
@@ -1160,7 +1184,7 @@ fn deleting_a_diagram_card_from_the_editor_trashes_it() -> Result<(), String> {
     app.wait_for("Clear the diagram…")?;
     app.press("role:button[Delete]")?;
     app.wait_for_gone("Clear the diagram…", std::time::Duration::from_secs(5))?;
-    app.wait_for("Has 1 card in Trash")?;
+    app.wait_for("This deck has no cards yet")?;
     let reader = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();
     assert!(
         reader
@@ -1347,18 +1371,13 @@ fn a_blocked_delete_from_the_menu_says_why() -> Result<(), String> {
     let mut app = open_library(&library_on_disk("menu-blocked"));
     app.wait_for("role:treeitem[Spanish]")?;
     app.press("role:treeitem[Spanish]")?;
-    // The deck's toolbar already says it once; the menu's refusal is the second.
-    app.wait_for("Has 1 card")?;
-    assert_eq!(app.screen().count("text:Has 1 card")?, 1);
+    // The header's menu states the reason in the label; only the sidebar's refusal is body text.
+    app.wait_for("role:button[Deck menu]")?;
+    assert_eq!(app.screen().count("text:Has 1 card")?, 0);
     app.press("Deck actions")?;
     app.press("role:menuitem[Delete]")?;
-    for _ in 0..100 {
-        if app.screen().count("text:Has 1 card")? == 2 {
-            return Ok(());
-        }
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    }
-    Err("the refusal was not stated".into())
+    app.wait_for("text:Has 1 card")?;
+    Ok(())
 }
 
 #[test]
@@ -1424,5 +1443,264 @@ fn jump_to_opens_a_card_in_the_editor() -> Result<(), String> {
     app.type_text(JUMP, "gato")?;
     app.press_key("enter")?;
     app.wait_for("Attach image…")?;
+    Ok(())
+}
+
+/// Spanish with two cards, "hola" and "gato", so a search can tell them apart.
+fn two_cards_on_disk(name: &str) -> std::path::PathBuf {
+    let root = library_on_disk(name);
+    let db = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();
+    let deck = db.snapshot().unwrap().decks[0].id;
+    db.apply(
+        &typr_core::store::Command::CreateCard {
+            deck,
+            markdown: "hola\n---\nhello".to_owned(),
+        },
+        0,
+    )
+    .unwrap();
+    root
+}
+
+fn decks_on_disk(root: &std::path::Path) -> Vec<typr_core::model::Deck> {
+    typr_core::store::Db::open(&root.join("typr.sqlite3"))
+        .unwrap()
+        .snapshot()
+        .unwrap()
+        .decks
+}
+
+/// Opens the library at `name` and selects the Spanish deck.
+fn open_spanish(root: &std::path::Path) -> Result<Headless, String> {
+    let mut app = open_library(root);
+    app.wait_for("role:treeitem[Spanish]")?;
+    app.press("role:treeitem[Spanish]")?;
+    app.wait_for("role:button[Rename Spanish]")?;
+    Ok(app)
+}
+
+#[test]
+fn the_header_shows_the_deck_path() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let mut app = open_library(&nested_on_disk("header-path"));
+    app.wait_for("role:treeitem[Spanish]")?;
+    app.press("role:treeitem[Spanish]")?;
+    // Pressing the parent folded its child; pressing it again opens it so Verbs shows.
+    app.press("role:treeitem[Spanish]")?;
+    app.wait_for("role:treeitem[Verbs]")?;
+    app.press("role:treeitem[Verbs]")?;
+    app.wait_for("role:button[Home]")?;
+    app.wait_for("role:button[Spanish]")?;
+    assert_eq!(app.screen().count("text:›")?, 2);
+    app.press("role:button[Home]")?;
+    wait_selected(&mut app, "role:treeitem[Home]")?;
+    Ok(())
+}
+
+#[test]
+fn renaming_the_title_saves_on_enter() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = library_on_disk("title-rename");
+    let mut app = open_spanish(&root)?;
+    app.press("role:button[Rename Spanish]")?;
+    app.wait_for("label:Deck title")?;
+    for _ in "Spanish".chars() {
+        app.press_key("backspace")?;
+    }
+    app.type_text("label:Deck title", "Español")?;
+    app.press_key("enter")?;
+    app.wait_for("role:button[Rename Español]")?;
+    app.wait_for("role:treeitem[Español]")?;
+    assert_eq!(decks_on_disk(&root)[0].name, "Español");
+    Ok(())
+}
+
+#[test]
+fn an_empty_or_taken_title_is_refused() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = two_decks_on_disk("title-refused");
+    let mut app = open_library(&root);
+    app.wait_for("role:treeitem[Biology]")?;
+    app.press("role:treeitem[Biology]")?;
+    app.press("role:button[Rename Biology]")?;
+    app.wait_for("label:Deck title")?;
+    for _ in "Biology".chars() {
+        app.press_key("backspace")?;
+    }
+    app.type_text("label:Deck title", "Spanish")?;
+    app.press_key("enter")?;
+    app.wait_for(r#"a deck under that parent called "Spanish" already exists"#)?;
+    app.wait_for("role:button[Rename Biology]")?;
+
+    app.press("role:button[Rename Biology]")?;
+    app.wait_for("label:Deck title")?;
+    for _ in "Biology".chars() {
+        app.press_key("backspace")?;
+    }
+    app.press_key("enter")?;
+    app.wait_for("A deck needs a name")?;
+    app.wait_for("role:button[Rename Biology]")?;
+    assert!(decks_on_disk(&root).iter().any(|d| d.name == "Biology"));
+    Ok(())
+}
+
+#[test]
+fn escape_cancels_the_title_edit() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = library_on_disk("title-escape");
+    let mut app = open_spanish(&root)?;
+    app.press("role:button[Rename Spanish]")?;
+    app.wait_for("label:Deck title")?;
+    app.type_text("label:Deck title", "x")?;
+    app.press_key("escape")?;
+    // Back to the title, and still on the deck rather than Home.
+    app.wait_for("role:button[Rename Spanish]")?;
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert_eq!(decks_on_disk(&root)[0].name, "Spanish");
+    assert!(app.screen().matches("role:button[Rename Spanish]")?);
+    Ok(())
+}
+
+/// The header over a snapshot that changes under it every 50 ms, as a store refresh would.
+#[component]
+fn RefreshingHeader() -> impl IntoElement {
+    typr::ui::tokens::install();
+    let snapshot = signal(fixture());
+    let refreshes = signal(0_u32);
+    set_interval(std::time::Duration::from_millis(50), move || {
+        refreshes.update(|n| *n += 1);
+        snapshot.update(|s| s.decks[0].reverse = Some(refreshes.get_untracked() % 2 == 0));
+    });
+    let key = computed(|| Some(SharedString::from("deck:1")));
+    view()
+        .child(text(move || format!("refreshes {}", refreshes.get())))
+        .child(typr::components::deck_header::deck_header(
+            snapshot,
+            key,
+            signal(typr::pages::library::Filter::for_scope(
+                &fixture(),
+                Some("deck:1"),
+            )),
+            computed(|| typr_core::model::ViewMode::Grid),
+            computed(|| false),
+            component_ref::<typr::ui::input::Input>(),
+            signal(false),
+            |_| {},
+        ))
+}
+
+#[test]
+fn a_refresh_keeps_the_title_field() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<RefreshingHeader>())).unwrap();
+    app.wait_for("role:button[Rename Spanish]")?;
+    app.press("role:button[Rename Spanish]")?;
+    app.wait_for("label:Deck title")?;
+    app.type_text("label:Deck title", "ish")?;
+    // Wait for refreshes after the typing, then look for the field and what was typed.
+    app.wait_for("text:/^refreshes (1[0-9]|[2-9][0-9])/")?;
+    assert!(
+        app.screen().matches("label:Deck title")?,
+        "the field survived"
+    );
+    assert_eq!(
+        app.screen().input_text("label:Deck title")?,
+        Some("Spanishish")
+    );
+    Ok(())
+}
+
+#[test]
+fn the_reverse_choice_is_stored_from_the_deck_menu() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = library_on_disk("menu-reverse");
+    let mut app = open_spanish(&root)?;
+    app.press("role:button[Deck menu]")?;
+    app.press("Reverse cards: On")?;
+    for _ in 0..40 {
+        if decks_on_disk(&root)[0].reverse == Some(true) {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    Err("the deck did not take the reverse choice".into())
+}
+
+#[test]
+fn x_crams_the_filtered_cards() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = two_cards_on_disk("cram-filtered");
+    let mut app = open_library(&root);
+    app.wait_for("gato")?;
+    app.type_text("text:/^Search cards/", "hola")?;
+    app.wait_for_gone("gato", std::time::Duration::from_secs(5))?;
+    // Leave the field so the key is not typed into it: open the card and come back, which keeps
+    // the search. Then cram.
+    app.press("role:button[hola]")?;
+    app.wait_for("Attach image…")?;
+    app.press_key("escape")?;
+    app.wait_for("role:button[hola]")?;
+    assert_eq!(app.screen().input_text("text:/^hola/")?, Some("hola"));
+    app.press_key("x")?;
+    app.wait_for("role:button[Show answer]")?;
+    assert!(app.screen().shows("hola"));
+    assert!(!app.screen().shows("gato"), "the search kept only hola");
+    Ok(())
+}
+
+#[test]
+fn the_view_switch_persists_on_a_deck() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = library_on_disk("view-persists");
+    let mut app = open_spanish(&root)?;
+    app.press("role:button[List]")?;
+    for _ in 0..40 {
+        if decks_on_disk(&root)[0].view == typr_core::model::ViewMode::List {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert_eq!(
+        decks_on_disk(&root)[0].view,
+        typr_core::model::ViewMode::List
+    );
+    drop(app);
+    let mut again = open_spanish(&root)?;
+    again.wait_for("role:button[List]")?;
+    Ok(())
+}
+
+#[test]
+fn a_scope_view_is_not_stored() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = library_on_disk("scope-view");
+    let mut app = open_library(&root);
+    app.wait_for("role:button[List]")?;
+    app.press("role:button[List]")?;
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    assert!(
+        decks_on_disk(&root)
+            .iter()
+            .all(|d| d.view == typr_core::model::ViewMode::Grid),
+        "Home's layout lives in memory only"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_deck_menu_blocks_delete_with_cards() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = library_on_disk("menu-blocks");
+    let mut app = open_spanish(&root)?;
+    app.press("role:button[Deck menu]")?;
+    app.wait_for("role:menuitem[Delete deck (has 1 card)]")?;
+    assert!(
+        !app.screen()
+            .enabled("role:menuitem[Delete deck (has 1 card)]")?
+    );
+    assert!(
+        app.press("role:menuitem[Delete deck (has 1 card)]")
+            .is_err()
+    );
+    assert_eq!(decks_on_disk(&root).len(), 1);
     Ok(())
 }

@@ -16,27 +16,27 @@ use std::sync::Arc;
 
 use crate::keymap::{Command as Key, Surface, bindings_of};
 use nsh_core::prelude::*;
-use typr_core::library::{Inbox, Selection as LibrarySelection};
 use typr_core::library::{deck_contents, selection_after_deck_delete};
 use typr_core::model::{Id, SettingKey, SettingValue, Snapshot, Theme, ViewMode};
 use typr_core::session::Queue;
 use typr_core::store::{Command, Handle, Outcome, Store};
 use typr_core::time::{Clock, SystemClock};
 
+use crate::components::deck_header::{HeaderAction, deck_header};
 use crate::components::sidebar::{
-    Action, Group, Sidebar, deck_of_key, due_counts, items_from, key_of_selection, search_chord,
-    selection_of_key, sidebar, view_of_key,
+    Action, Group, Naming, Sidebar, deck_of_key, due_counts, items_from, key_of_selection, sidebar,
+    view_of_key,
 };
 use crate::pages::diagnostics::{SlowCommand, diagnostics};
 use crate::pages::grid::{grid, tile_of};
 use crate::pages::library::{
-    Filter, empty_message, offers_new_card, spec_for_new_view, view_of, workspace_cards,
+    Filter, empty_message, spec_for_new_view, view_of, workspace_cards, workspace_spec,
 };
 use crate::pages::settings::{LibraryInfo, Values, settings};
 use crate::ui::{
     button::{Variant, icon_button},
     dialog,
-    input::{Input, InputValueChange, input},
+    input::Input,
     resizable::sidebar_split,
     toast::Toasts,
     tokens,
@@ -102,8 +102,11 @@ pub fn shell_over(
     ));
     let scope_view = signal(ViewMode::Grid);
     // A new scope opens with its own default filter, and the search text goes with it.
+    // A title being renamed belongs to the scope it was started in.
+    let title_edit = signal(false);
     effect(move || {
         let key = state.selected_key();
+        title_edit.set(false);
         filter.set(snapshot_signal.with_untracked(|s| Filter::for_scope(s, key.as_deref())));
     });
     let search_handle = component_ref::<Input>();
@@ -117,6 +120,7 @@ pub fn shell_over(
         selection,
         screen,
         search_handle,
+        title_edit,
         bridge.clone(),
     );
     let editor_ctl = EditorController::new(
@@ -166,6 +170,21 @@ pub fn shell_over(
     let sidebar_open = signal(true);
     let sidebar_width = signal(tokens::sidebar_width());
 
+    // Cramming the cards the filter shows: the study filters queue cards a spec cannot name, so
+    // they have no cram.
+    let cram: Rc<dyn Fn()> = {
+        let study = study_ctl.clone();
+        Rc::new(move || {
+            let key = state.selected_key();
+            if key.as_deref().is_some_and(|k| k.starts_with("inbox")) {
+                return;
+            }
+            let snapshot = snapshot_signal.get_untracked();
+            let view = view_of(&snapshot, key.as_deref(), scope_view.get_untracked());
+            let spec = workspace_spec(&snapshot, key.as_deref(), &filter.get_untracked(), view);
+            study.cram(spec);
+        })
+    };
     let run = command_runner(
         nav.clone(),
         editor_ctl.clone(),
@@ -176,6 +195,7 @@ pub fn shell_over(
         palette_open,
         panel_open,
         sidebar_open,
+        cram.clone(),
     );
     bind_library_keys(screen, run.clone());
 
@@ -189,109 +209,33 @@ pub fn shell_over(
         sidebar_open,
     );
 
-    // The field names its chord: no sidebar row carries it any more.
-    let search_placeholder = match search_chord() {
-        chord if chord.is_empty() => "Search cards".to_owned(),
-        chord => format!("Search cards  {chord}"),
-    };
-    // Memos, so a snapshot that leaves a count alone does not rebuild its button.
-    let queued_in = move |key: &'static str| {
-        computed(move || {
-            snapshot_signal.with(|s| {
-                typr_core::library::cards_in(s, selection_of_key(Some(key)), SystemClock.now_ms())
-                    .len()
-            })
-        })
-    };
-    let due_n = queued_in("inbox:due");
-    // The new queue admits no more cards than the daily cap.
-    // shortcut: cards already learned today are not subtracted (the snapshot has no such count),
-    // so a spent cap above zero still enables the button; move a learned-today count into Snapshot.
-    let new_n = computed(move || {
-        snapshot_signal.with(|s| {
-            typr_core::library::cards_in(
-                s,
-                LibrarySelection::Inbox(Inbox::New),
-                SystemClock.now_ms(),
-            )
-            .len()
-            .min(s.settings.new_per_day as usize)
-        })
+    let key_memo = computed(move || state.selected_key());
+    let view_memo = computed(move || {
+        let snapshot = snapshot_signal.get();
+        view_of(&snapshot, key_memo.get().as_deref(), scope_view.get())
     });
+    let closed = computed(move || stopped.get());
+    let on_header = header_actions(
+        bridge.clone(),
+        state,
+        snapshot_signal,
+        scope_view,
+        results,
+        act.clone(),
+        study_ctl.clone(),
+        editor_ctl.clone(),
+        cram.clone(),
+    );
     let library_view = {
         let editor_new = editor_ctl.clone();
         let editor_open = editor_ctl.clone();
-        let study_ctl = study_ctl.clone();
         let nav_delete = nav.clone();
-        let deck_bridge = bridge.clone();
         let archive_bridge = bridge.clone();
         move || {
-            let editor_new = editor_new.clone();
             let editor_open = editor_open.clone();
+            let editor_new = editor_new.clone();
             let nav_delete = nav_delete.clone();
-            let deck_bridge = deck_bridge.clone();
             let archive_bridge = archive_bridge.clone();
-            let review = |label: &'static str, count: Memo<usize>, queue: Queue| {
-                let study = study_ctl.clone();
-                dynamic(move || {
-                    let study = study.clone();
-                    let n = count.get();
-                    crate::ui::button::button()
-                        .label(format!("{label} {n}"))
-                        .disabled(n == 0)
-                        .on_press(move || study.start(queue))
-                        .into_element()
-                })
-            };
-            let deck_delete = dynamic(move || {
-                let selected = state.selected_key();
-                let snapshot = snapshot_signal.get();
-                let Some(deck_id) = selected
-                    .as_deref()
-                    .and_then(crate::components::sidebar::deck_of_key)
-                else {
-                    return view().into_element();
-                };
-                if !snapshot.decks.iter().any(|deck| deck.id == deck_id) {
-                    return view().into_element();
-                }
-                let reason = deck_contents(&snapshot, deck_id).blocker_reason();
-                let closed = stopped.get();
-                if let Some(reason) = reason {
-                    return view()
-                        .flex_row()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            text(format!("Has {reason}"))
-                                .text_xs()
-                                .text_color(tokens::muted_foreground),
-                        )
-                        .child(
-                            crate::ui::button::button()
-                                .variant(crate::ui::button::Variant::Ghost)
-                                .label("Delete deck")
-                                .disabled(|| true)
-                                .on_press(|| {}),
-                        )
-                        .into_element();
-                }
-                let bridge = deck_bridge.clone();
-                crate::ui::button::button()
-                    .variant(crate::ui::button::Variant::Ghost)
-                    .label("Delete deck")
-                    .disabled(move || closed)
-                    .on_press(move || {
-                        delete_deck(
-                            &bridge,
-                            state,
-                            screen,
-                            &snapshot_signal.get_untracked(),
-                            deck_id,
-                        )
-                    })
-                    .into_element()
-            });
             let archived = dynamic(move || {
                 if state.selected_key().as_deref() != Some("archived") {
                     return view().into_element();
@@ -335,37 +279,23 @@ pub fn shell_over(
                 .flex_1()
                 .p_4()
                 .gap_3()
-                .child(
-                    view()
-                        .flex_row()
-                        .flex_wrap()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .child(
-                            view()
-                                .flex_row()
-                                .gap_2()
-                                .child(review("Review due", due_n, Queue::Due))
-                                .child(review("Review new", new_n, Queue::New)),
-                        )
-                        .child(deck_delete),
-                )
+                .child(deck_header(
+                    snapshot_signal,
+                    key_memo,
+                    filter,
+                    view_memo,
+                    closed,
+                    search_handle,
+                    title_edit,
+                    on_header.clone(),
+                ))
                 .child(archived)
-                .child(
-                    input()
-                        .component_ref(&search_handle)
-                        .placeholder(search_placeholder.clone())
-                        .value(move || Some(SharedString::from(filter.with(|f| f.query.clone()))))
-                        .on_value_change(move |ev: &InputValueChange| {
-                            filter.update(|f| f.query = ev.value.to_string())
-                        }),
-                )
                 .child(grid(
                     tiles,
                     selection,
                     move || filter.with(|f| empty_message(key().as_deref(), &f.query)),
-                    move || filter.with(|f| offers_new_card(key().as_deref(), &f.query)),
+                    // The header's New card is the one offer.
+                    || false,
                     move || editor_new.new_card(state),
                     move |id: Id| editor_open.open(id),
                     move |id: Id| nav_delete.trash_card(id),
@@ -521,6 +451,58 @@ pub fn shell_over(
         }))
 }
 
+/// The deck the sidebar has selected, if it is a deck.
+fn deck_on_screen(state: Sidebar) -> Option<Id> {
+    state.selected_key().as_deref().and_then(deck_of_key)
+}
+
+/// What the header's requests do: the sidebar's own handlers for what it shares, and the store for
+/// the rest.
+#[allow(clippy::too_many_arguments)]
+fn header_actions(
+    bridge: StoreBridge,
+    state: Sidebar,
+    snapshot_signal: Signal<Snapshot>,
+    scope_view: Signal<ViewMode>,
+    results: Toasts,
+    act: impl Fn(&Action) + Clone + 'static,
+    study: StudyController,
+    editor: EditorController,
+    cram: Rc<dyn Fn()>,
+) -> impl Fn(HeaderAction) + Clone + 'static {
+    move |action: HeaderAction| match action {
+        HeaderAction::Navigate(key) => act(&Action::Select(key)),
+        HeaderAction::Rename { id, name } if name.is_empty() => {
+            tracing::debug!(deck = id, "empty deck title refused");
+            state.refuse("A deck needs a name");
+        }
+        HeaderAction::Rename { id, name } => act(&Action::RenameDeck { id, name }),
+        HeaderAction::Review(queue) => study.start(queue, deck_on_screen(state)),
+        HeaderAction::Cram => cram(),
+        HeaderAction::NewCard => editor.new_card(state),
+        HeaderAction::SetView(view) => match deck_on_screen(state) {
+            Some(deck) => {
+                let command = Command::SetDeckView { deck, view };
+                submit_then(&bridge, state, command, |_| {});
+            }
+            None => scope_view.set(view),
+        },
+        HeaderAction::NewSubDeck(id) => state.start_naming(Naming::Deck { parent: Some(id) }),
+        HeaderAction::SetReverse { id, reverse } => {
+            let command = Command::SetDeckReverse { deck: id, reverse };
+            submit_then(&bridge, state, command, |_| {});
+        }
+        HeaderAction::Export { id, markdown } => {
+            let name = snapshot_signal
+                .with_untracked(|s| s.decks.iter().find(|d| d.id == id).map(|d| d.name.clone()))
+                .unwrap_or_default();
+            bridge.spawn_deck_export(id, name, markdown, results);
+        }
+        HeaderAction::Archive(id) => act(&Action::ArchiveDeck(id)),
+        HeaderAction::Delete(id) => act(&Action::DeleteDeck(id)),
+    }
+}
+
 fn bind_theme(theme: Signal<Theme>, bridge: StoreBridge) {
     let stored_theme = Cell::new(theme.get_untracked());
     effect(move || {
@@ -552,12 +534,14 @@ fn command_runner(
     palette_open: Signal<bool>,
     panel_open: Signal<bool>,
     sidebar_open: Signal<bool>,
+    cram: Rc<dyn Fn()>,
 ) -> Rc<dyn Fn(Key)> {
     Rc::new(move |command: Key| {
         tracing::debug!(command = command.name(), "keymap command");
         match command {
-            Key::StartDueSession => study.start(Queue::Due),
-            Key::StartNewSession => study.start(Queue::New),
+            Key::StartDueSession => study.start(Queue::Due, deck_on_screen(state)),
+            Key::StartNewSession => study.start(Queue::New, deck_on_screen(state)),
+            Key::CramSession => cram(),
             Key::NewCard => editor.new_card(state),
             Key::DeleteCard => nav.delete_card(),
             Key::EditCard => {

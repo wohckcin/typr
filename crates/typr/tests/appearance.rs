@@ -244,7 +244,7 @@ check!(
     appearance_library,
     "library",
     LibraryScreen,
-    "text:Home",
+    "text:Home >> nth=0",
     Token::Foreground
 );
 check!(
@@ -331,6 +331,34 @@ check!(
     Token::Foreground
 );
 
+#[component]
+fn DeckHeaderScreen() -> impl IntoElement {
+    typr::ui::tokens::install();
+    let mut snapshot = typr_core::model::Snapshot::default();
+    snapshot.decks = vec![typr_core::model::Deck::new(1, "Spanish")];
+    typr::components::deck_header::deck_header(
+        signal(snapshot),
+        computed(|| Some(SharedString::from("deck:1"))),
+        signal(typr::pages::library::Filter::for_scope(
+            &typr_core::model::Snapshot::default(),
+            None,
+        )),
+        computed(|| typr_core::model::ViewMode::Grid),
+        computed(|| false),
+        component_ref::<typr::ui::input::Input>(),
+        signal(false),
+        |_| {},
+    )
+}
+
+check!(
+    appearance_deck_header,
+    "deck_header",
+    DeckHeaderScreen,
+    "text:Spanish >> nth=1",
+    Token::Foreground
+);
+
 /// The screens checked here are exactly the ones the crate declares: adding a screen without a
 /// light/dark check fails here, by name.
 #[test]
@@ -352,7 +380,7 @@ fn every_screen_has_a_light_and_dark_check() {
         "a page was added without a light/dark check"
     );
     assert_eq!(
-        ["embed", "sidebar"],
+        ["deck_header", "embed", "sidebar"],
         typr::components::NAMES,
         "a component was added without a light/dark check"
     );
@@ -383,7 +411,7 @@ fn the_first_frame_is_the_stored_theme() -> Result<(), String> {
     app.first_render()?;
     let drawn = app
         .screen()
-        .span_style("text:Home")
+        .span_style("text:Home >> nth=0")
         .map_err(|e| format!("the first frame has no text to read: {e}"))?
         .color
         .0;

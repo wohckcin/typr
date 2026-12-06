@@ -18,6 +18,7 @@ screens=(
   crates/typr/src/shell/study.rs
   crates/typr/src/shell/editor.rs
   crates/typr/src/components/sidebar.rs
+  crates/typr/src/components/deck_header.rs
   crates/typr/src/pages/grid.rs
   crates/typr/src/pages/library.rs
   crates/typr/src/pages/editor/mod.rs

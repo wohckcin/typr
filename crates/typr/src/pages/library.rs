@@ -1,6 +1,8 @@
 //! The library's cards: which of them a selection shows, and the tiles the grid draws for them.
 //! The screen itself is composed by `shell`, so there is one drawing of it.
 
+use std::collections::HashSet;
+
 use nsh_core::prelude::SharedString;
 use typr_core::library::Inbox;
 use typr_core::model::{CardMode, CardSummary, Id, Snapshot, Sort, SortDir, ViewMode, ViewSpec};
@@ -99,6 +101,27 @@ pub fn workspace_cards(
     if key.is_some_and(|k| k.starts_with("view:")) && spec_of(snapshot, key).is_none() {
         return Vec::new();
     }
+    let spec = workspace_spec(snapshot, key, filter, view);
+    let mut cards: Vec<CardSummary> = spec.cards(snapshot).into_iter().cloned().collect();
+    if key.is_some_and(|k| k.starts_with("inbox")) {
+        let queued: HashSet<Id> =
+            typr_core::library::cards_in(snapshot, selection_of_key(key), now_ms)
+                .iter()
+                .map(|card| card.id)
+                .collect();
+        cards.retain(|card| queued.contains(&card.id));
+    }
+    cards
+}
+
+/// The spec the workspace reads `key` under `filter` with. The study filters add their queue on top
+/// of it (see [`workspace_cards`]), which a spec cannot say.
+pub fn workspace_spec(
+    snapshot: &Snapshot,
+    key: Option<&str>,
+    filter: &Filter,
+    view: ViewMode,
+) -> ViewSpec {
     let mut spec = ViewSpec::default();
     // A saved view keeps the deck it was saved on; Filter carries no deck.
     spec.deck = key
@@ -111,12 +134,7 @@ pub fn workspace_cards(
     spec.pinned_first = view != ViewMode::Notebook;
     spec.sort = filter.sort;
     spec.dir = filter.dir;
-    let mut cards: Vec<CardSummary> = spec.cards(snapshot).into_iter().cloned().collect();
-    if key.is_some_and(|k| k.starts_with("inbox")) {
-        let queued = typr_core::library::cards_in(snapshot, selection_of_key(key), now_ms);
-        cards.retain(|card| queued.iter().any(|q| q.id == card.id));
-    }
-    cards
+    spec
 }
 
 /// The layout `key` is read in: a deck's own, else the one `scope_view` holds for every other scope.

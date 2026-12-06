@@ -474,7 +474,7 @@ pub fn column_list_max_width() -> Points {
 
 /// Maximum width of the Notebook and Column reading columns (`708pt`).
 pub fn reading_width() -> Points {
-    px(708.0)
+    reading_max_width()
 }
 
 /// The height a card tile is estimated at before it is measured: the list's scroll bar uses it.

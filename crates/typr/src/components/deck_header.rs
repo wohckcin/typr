@@ -1,0 +1,330 @@
+//! The workspace's header: the path to the scope, its title (a deck's can be renamed in place), and
+//! the toolbar of review, new card, view switch, search and the deck's menu.
+//!
+//! The header holds no data of its own. It reads the snapshot, says what the person asked as a
+//! [`HeaderAction`], and leaves the doing to its owner, so the shell writes through the store the
+//! same way the sidebar does.
+
+use nsh_core::prelude::*;
+use nsh_icon_lucide::Lucide;
+use typr_core::library::deck_contents;
+use typr_core::model::{Id, Snapshot, ViewMode};
+use typr_core::session::Queue;
+use typr_core::time::{Clock, SystemClock};
+
+use crate::components::sidebar::{deck_of_key, search_chord};
+use crate::pages::library::{Crumb, Filter, crumbs, offers_new_card, review_counts, title_of};
+use crate::ui::{
+    button::{Variant, button, icon_button, tile},
+    input::{Input, InputSubmit, InputValueChange, input},
+    menu::{Entry, menu_of},
+    size::Size,
+    toggle::{ToggleVariant, toggle, toggle_group},
+    tokens,
+};
+
+/// What the header asks of its owner.
+#[derive(Clone, Debug)]
+pub enum HeaderAction {
+    /// Show the scope under this sidebar key.
+    Navigate(SharedString),
+    /// Rename a deck. The name is trimmed and may be empty or taken: the owner refuses those.
+    Rename { id: Id, name: String },
+    /// Study the due or new cards of the scope.
+    Review(Queue),
+    /// Cram the cards the filter selects.
+    Cram,
+    /// Start a card in the scope.
+    NewCard,
+    /// Read the scope in this layout.
+    SetView(ViewMode),
+    /// Start naming a deck under this one.
+    NewSubDeck(Id),
+    /// Set whether a deck's cards are asked in reverse; `None` inherits.
+    SetReverse { id: Id, reverse: Option<bool> },
+    /// Save a deck's cards to a file.
+    Export { id: Id, markdown: bool },
+    /// Archive a deck.
+    Archive(Id),
+    /// Delete an empty deck.
+    Delete(Id),
+}
+
+/// What the deck menu needs: the deck, how it reverses, and what stops its deletion.
+type DeckFacts = Option<(Id, Option<bool>, Option<String>)>;
+
+/// The header over the scope `key` names. `editing` says whether the title is being renamed; the
+/// owner clears it when the scope changes.
+#[allow(clippy::too_many_arguments)]
+pub fn deck_header(
+    snapshot: Signal<Snapshot>,
+    key: Memo<Option<SharedString>>,
+    filter: Signal<Filter>,
+    layout: Memo<ViewMode>,
+    closed: Memo<bool>,
+    search: ComponentRef<Input>,
+    editing: Signal<bool>,
+    on_action: impl Fn(HeaderAction) + Clone + 'static,
+) -> impl IntoElement {
+    let path = computed(move || snapshot.with(|s| key.with(|k| crumbs(s, k.as_deref()))));
+    let title = computed(move || snapshot.with(|s| key.with(|k| title_of(s, k.as_deref()))));
+    let deck = computed(move || {
+        let id = key.with(|k| k.as_deref().and_then(deck_of_key))?;
+        snapshot.with(|s| s.decks.iter().any(|d| d.id == id).then_some(id))
+    });
+    let facts = computed(move || -> DeckFacts {
+        let id = deck.get()?;
+        snapshot.with(|s| {
+            let reverse = s.decks.iter().find(|d| d.id == id)?.reverse;
+            Some((id, reverse, deck_contents(s, id).blocker_reason()))
+        })
+    });
+    // One primary action: due cards first, then new ones, then a cram of whatever is there.
+    let counts = computed(move || {
+        let now = SystemClock.now_ms();
+        snapshot.with(|s| {
+            let (due, new) = key.with(|k| review_counts(s, k.as_deref(), now));
+            (due, new.min(s.settings.new_per_day as usize))
+        })
+    });
+    let new_card_offered =
+        computed(move || key.with(|k| filter.with(|f| offers_new_card(k.as_deref(), &f.query))));
+    let draft = signal(SharedString::default());
+
+    let breadcrumbs = {
+        let on_action = on_action.clone();
+        dynamic(move || {
+            let list: Vec<Crumb> = path.get();
+            let last = list.len().saturating_sub(1);
+            let mut row = view().flex_row().items_center().gap_1();
+            for (at, crumb) in list.into_iter().enumerate() {
+                if at > 0 {
+                    row = row.child(text("›").text_sm().text_color(tokens::muted_foreground));
+                }
+                if at == last {
+                    row = row.child(
+                        text(crumb.label)
+                            .text_sm()
+                            .text_color(tokens::muted_foreground),
+                    );
+                    continue;
+                }
+                let on_action = on_action.clone();
+                let target = crumb.key.clone();
+                row = row.child(
+                    button()
+                        .variant(Variant::Ghost)
+                        .size(Size::Sm)
+                        .label(crumb.label)
+                        .on_press(move || on_action(HeaderAction::Navigate(target.clone()))),
+                );
+            }
+            row.into_element()
+        })
+    };
+
+    let heading = {
+        let on_action = on_action.clone();
+        dynamic(move || {
+            let big = |label: String| {
+                text(label)
+                    .text_size(tokens::deck_title_size())
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(tokens::foreground)
+            };
+            let Some(id) = deck.get() else {
+                return big(title.get()).into_element();
+            };
+            // Not read while editing: a snapshot refresh must keep the field and its text.
+            if editing.get() {
+                let (submit, leave) = (on_action.clone(), on_action.clone());
+                let commit = move |on_action: &dyn Fn(HeaderAction), value: &str| {
+                    if !editing.get_untracked() {
+                        return;
+                    }
+                    editing.set(false);
+                    let name = value.trim().to_owned();
+                    let current = snapshot.with_untracked(|s| {
+                        s.decks.iter().find(|d| d.id == id).map(|d| d.name.clone())
+                    });
+                    if current.as_deref() != Some(name.as_str()) {
+                        on_action(HeaderAction::Rename { id, name });
+                    }
+                };
+                let blurred = commit.clone();
+                return input()
+                    .size(Size::Lg)
+                    .auto_focus(true)
+                    .accessibility_label("Deck title")
+                    .value(move || Some(draft.get()))
+                    .on_value_change(move |ev: &InputValueChange| draft.set(ev.value.clone()))
+                    .on_submit(move |ev: &InputSubmit| commit(&submit, ev.value.as_str()))
+                    .on_blur(move || blurred(&leave, draft.get_untracked().as_str()))
+                    .into_element();
+            }
+            let name = title.get();
+            let current = name.clone();
+            tile()
+                .label(SharedString::from(format!("Rename {name}")))
+                .on_press(move || {
+                    draft.set(current.clone().into());
+                    editing.set(true);
+                })
+                .child(big(name))
+                .into_element()
+        })
+    };
+
+    let primary = {
+        let on_action = on_action.clone();
+        dynamic(move || {
+            let (due, new) = counts.get();
+            let on_action = on_action.clone();
+            let (label, action) = if due > 0 {
+                (
+                    format!("Review due {due}"),
+                    HeaderAction::Review(Queue::Due),
+                )
+            } else if new > 0 {
+                (
+                    format!("Review new {new}"),
+                    HeaderAction::Review(Queue::New),
+                )
+            } else {
+                ("Cram".to_owned(), HeaderAction::Cram)
+            };
+            button()
+                .variant(Variant::Inverted)
+                .label(label)
+                .on_press(move || on_action(action.clone()))
+                .into_element()
+        })
+    };
+
+    let new_card = {
+        let on_action = on_action.clone();
+        dynamic(move || {
+            if !new_card_offered.get() {
+                return view().into_element();
+            }
+            let on_action = on_action.clone();
+            button()
+                .variant(Variant::Default)
+                .label("New card")
+                .on_press(move || on_action(HeaderAction::NewCard))
+                .into_element()
+        })
+    };
+
+    let switcher = {
+        let mut group = toggle_group();
+        for mode in ViewMode::ALL {
+            let on_action = on_action.clone();
+            group = group.child(
+                toggle()
+                    .variant(ToggleVariant::Segment)
+                    .icon(Some(SharedString::from(icon_of(mode))))
+                    .accessibility_label(Some(SharedString::from(mode.label())))
+                    .pressed(move || layout.get() == mode)
+                    .on_change(move |_: &bool| on_action(HeaderAction::SetView(mode))),
+            );
+        }
+        group
+    };
+
+    let placeholder = match search_chord() {
+        chord if chord.is_empty() => "Search cards".to_owned(),
+        chord => format!("Search cards  {chord}"),
+    };
+    let search_field = input()
+        .component_ref(&search)
+        .placeholder(placeholder)
+        .value(move || Some(SharedString::from(filter.with(|f| f.query.clone()))))
+        .on_value_change(move |ev: &InputValueChange| {
+            filter.update(|f| f.query = ev.value.to_string())
+        });
+
+    let deck_menu = dynamic(move || {
+        let Some((id, reverse, blocker)) = facts.get() else {
+            return view().into_element();
+        };
+        let off = closed.get();
+        let send = |action: HeaderAction| -> Box<dyn Fn()> {
+            let on_action = on_action.clone();
+            Box::new(move || on_action(action.clone()))
+        };
+        let delete = match &blocker {
+            Some(reason) => format!("Delete deck (has {reason})"),
+            None => "Delete deck".to_owned(),
+        };
+        let mut entries =
+            vec![Entry::new("New sub-deck", send(HeaderAction::NewSubDeck(id))).disabled(off)];
+        for (label, choice) in [
+            ("Reverse cards: On", Some(true)),
+            ("Reverse cards: Off", Some(false)),
+            ("Reverse cards: Inherit", None),
+        ] {
+            entries.push(
+                Entry::new(
+                    label,
+                    send(HeaderAction::SetReverse {
+                        id,
+                        reverse: choice,
+                    }),
+                )
+                .checked(reverse == choice)
+                .disabled(off),
+            );
+        }
+        entries.extend([
+            Entry::new(
+                "Export CSV…",
+                send(HeaderAction::Export {
+                    id,
+                    markdown: false,
+                }),
+            )
+            .disabled(off),
+            Entry::new(
+                "Export Markdown…",
+                send(HeaderAction::Export { id, markdown: true }),
+            )
+            .disabled(off),
+            Entry::new("Archive deck", send(HeaderAction::Archive(id))).disabled(off),
+            Entry::new(delete, send(HeaderAction::Delete(id))).disabled(off || blocker.is_some()),
+        ]);
+        menu_of(
+            icon_button()
+                .icon(Lucide::Ellipsis)
+                .accessible("Deck menu")
+                .variant(Variant::Ghost)
+                .on_press(|| {}),
+            entries,
+        )
+        .into_element()
+    });
+
+    view().gap_2().child(breadcrumbs).child(heading).child(
+        view()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .child(primary)
+            .child(new_card)
+            .child(switcher)
+            .child(search_field)
+            .child(deck_menu),
+    )
+}
+
+/// The glyph of each layout in the switcher.
+fn icon_of(mode: ViewMode) -> nsh_icon_lucide::Icon {
+    match mode {
+        ViewMode::Grid => Lucide::LayoutGrid,
+        ViewMode::List => Lucide::List,
+        ViewMode::Column => Lucide::Columns2,
+        ViewMode::Notebook => Lucide::NotebookText,
+        ViewMode::Table => Lucide::Table,
+    }
+}

@@ -13,7 +13,7 @@ use std::task::{Context, Poll, Waker as TaskWaker};
 use nsh_core::file_dialog::{OpenDialog, SaveDialog};
 use nsh_core::prelude::*;
 use typr_core::error::StoreError;
-use typr_core::model::Snapshot;
+use typr_core::model::{Id, Snapshot};
 use typr_core::store::{Command, Db, Handle, Outcome, Store, UNPROMPTED, Waker};
 use typr_core::time::{Clock, SystemClock};
 
@@ -253,6 +253,39 @@ impl StoreBridge {
                         false,
                         Some(Box::new(move |result| {
                             results.push(export_line(result, &target).into());
+                        })),
+                    );
+                }
+                Ok(None) => {}
+                Err(why) => results.push(why.into()),
+            }
+        });
+    }
+
+    /// Opens the save dialog and writes one deck's cards to it as CSV or Markdown.
+    pub(super) fn spawn_deck_export(
+        &self,
+        deck: Id,
+        name: String,
+        markdown: bool,
+        results: Toasts,
+    ) {
+        let bridge = self.clone();
+        spawn(async move {
+            let file = format!("{name}.{}", if markdown { "md" } else { "csv" });
+            match pick_save_path(SaveDialog::new().file_name(file)).await {
+                Ok(Some(target)) => {
+                    let shown = target.clone();
+                    let command = if markdown {
+                        Command::ExportMarkdown { deck, target }
+                    } else {
+                        Command::ExportCsv { deck, target }
+                    };
+                    bridge.submit(
+                        command,
+                        false,
+                        Some(Box::new(move |result| {
+                            results.push(export_line(result, &shown).into());
                         })),
                     );
                 }

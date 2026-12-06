@@ -23,6 +23,7 @@ pub(super) struct LibraryNav {
     selection: Signal<Option<Id>>,
     screen: Signal<Screen>,
     search_handle: ComponentRef<crate::ui::input::Input>,
+    title_edit: Signal<bool>,
     bridge: StoreBridge,
 }
 
@@ -35,6 +36,7 @@ impl LibraryNav {
         selection: Signal<Option<Id>>,
         screen: Signal<Screen>,
         search_handle: ComponentRef<crate::ui::input::Input>,
+        title_edit: Signal<bool>,
         bridge: StoreBridge,
     ) -> Self {
         let nav = Self {
@@ -45,6 +47,7 @@ impl LibraryNav {
             selection,
             screen,
             search_handle,
+            title_edit,
             bridge,
         };
         nav.install_selection_pruner();
@@ -154,6 +157,7 @@ impl LibraryNav {
     fn bind_escape(&self) {
         let screen = self.screen;
         let state = self.state;
+        let title_edit = self.title_edit;
         on_key_with(
             "escape",
             KeyOptions {
@@ -164,6 +168,8 @@ impl LibraryNav {
             move |_| match screen.get() {
                 // Escape cancels a deck being named before it does anything else.
                 Screen::Library if state.is_naming() => state.stop_naming(),
+                // So does one being renamed in the header.
+                Screen::Library if title_edit.get_untracked() => title_edit.set(false),
                 // Escape narrows the grid here, and the editor and the session bind their own Leave.
                 Screen::Library => state.select(&"home".into()),
                 Screen::Settings | Screen::Diagnostics | Screen::Trash => {

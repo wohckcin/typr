@@ -1,8 +1,9 @@
 //! The app's own components: pieces that know the app's data and that pages and the shell share,
 //! built from `crate::ui` like a page.
 
+pub mod deck_header;
 pub mod embed;
 pub mod sidebar;
 
 /// Every component module, by file name, for the appearance check, as [`crate::pages::NAMES`].
-pub const NAMES: &[&str] = &["embed", "sidebar"];
+pub const NAMES: &[&str] = &["deck_header", "embed", "sidebar"];

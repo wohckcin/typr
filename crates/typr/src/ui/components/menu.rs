@@ -12,14 +12,69 @@ fn popup() -> StyleRefinement {
 
 /// A menu opened from `trigger`, with commands as its items.
 pub fn menu(trigger: impl IntoElement, commands: Commands) -> impl IntoElement {
+    menu_of(
+        trigger,
+        commands
+            .into_iter()
+            .map(|(label, action)| Entry::new(label, action))
+            .collect(),
+    )
+}
+
+/// The rows a menu shows: a label and what it does.
+pub type Commands = Vec<(&'static str, Box<dyn Fn()>)>;
+
+/// One row of a menu: a label that may be built at run time, what it does, and optionally a check
+/// mark or a refusal.
+pub struct Entry {
+    label: SharedString,
+    action: Box<dyn Fn()>,
+    checked: Option<bool>,
+    disabled: bool,
+}
+
+impl Entry {
+    /// A plain row.
+    pub fn new(label: impl Into<SharedString>, action: Box<dyn Fn()>) -> Self {
+        Self {
+            label: label.into(),
+            action,
+            checked: None,
+            disabled: false,
+        }
+    }
+
+    /// Makes the row a choice, marked when `on`.
+    pub fn checked(mut self, on: bool) -> Self {
+        self.checked = Some(on);
+        self
+    }
+
+    /// Refuses presses.
+    pub fn disabled(mut self, off: bool) -> Self {
+        self.disabled = off;
+        self
+    }
+}
+
+/// A menu opened from `trigger` over [`Entry`] rows.
+pub fn menu_of(trigger: impl IntoElement, entries: Vec<Entry>) -> impl IntoElement {
     let mut m = base_menu()
         .offset(px(4.0))
         .popup_style(|_| popup())
         .trigger(trigger);
-    for (label, action) in commands {
+    for Entry {
+        label,
+        action,
+        checked,
+        disabled,
+    } in entries
+    {
         m = m.child(
             menu_item()
                 .on_select(action)
+                .checked(checked)
+                .disabled(disabled)
                 .px_3()
                 .py_2()
                 .rounded(tokens::radius)
@@ -30,6 +85,3 @@ pub fn menu(trigger: impl IntoElement, commands: Commands) -> impl IntoElement {
     }
     m
 }
-
-/// The rows a menu shows: a label and what it does.
-pub type Commands = Vec<(&'static str, Box<dyn Fn()>)>;

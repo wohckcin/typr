@@ -31,6 +31,8 @@ pub enum InputEvent {
     ValueChange(InputValueChange),
     /// The user pressed Return.
     Submit(InputSubmit),
+    /// Focus left the field.
+    Blur,
 }
 
 /// Imperative handle for an [`Input`] component.
@@ -95,7 +97,10 @@ pub fn Input(props: InputProps, cx: Scope<InputEvent>) -> impl IntoElement {
         .optional_label(move || props.accessibility_label.get())
         .focus_visible(tokens::focus_ring)
         .on_focus(move || focused.set(true))
-        .on_blur(move || focused.set(false))
+        .on_blur(move || {
+            focused.set(false);
+            cx.emit(InputEvent::Blur);
+        })
         .on_change(move |text: &str| {
             cx.emit(InputEvent::ValueChange(InputValueChange {
                 value: SharedString::from(text.to_owned()),

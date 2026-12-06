@@ -194,7 +194,7 @@ const COMMANDS: &[CommandInfo] = &[
         command: Command::CramSession,
         name: "cram-session",
         label: "Cram the cards the filter selects",
-        runnable: false,
+        runnable: true,
     },
     CommandInfo {
         command: Command::Settings,
@@ -842,6 +842,19 @@ mod tests {
                 "{chord} moves the selection"
             );
         }
+    }
+
+    #[test]
+    fn x_crams_and_slash_searches() {
+        assert_eq!(
+            dispatch(Surface::Library, Chord::key(Key::Char('x'))),
+            Some(Command::CramSession)
+        );
+        assert_eq!(
+            dispatch(Surface::Library, Chord::key(Key::Char('/'))),
+            Some(Command::FocusSearch)
+        );
+        assert!(Command::CramSession.runnable());
     }
 
     #[test]

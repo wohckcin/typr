@@ -4,8 +4,8 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use nsh_core::prelude::*;
-use typr_core::model::{Grade, Id, Snapshot};
-use typr_core::session::{Entry, Queue, Session};
+use typr_core::model::{Grade, Id, Snapshot, ViewSpec};
+use typr_core::session::{Entry, Queue, Session, cram_entries};
 use typr_core::store::{Command, Outcome};
 use typr_core::time::{Clock, SystemClock, overdue_days};
 
@@ -60,8 +60,9 @@ impl StudyController {
         }
     }
 
-    /// Requests the due or new queue from the store worker and opens the study screen when non-empty.
-    pub(super) fn start(&self, queue: Queue) {
+    /// Requests the due or new queue of `deck` and its sub-decks (the whole library for `None`) from
+    /// the store worker and opens the study screen when non-empty.
+    pub(super) fn start(&self, queue: Queue, deck: Option<Id>) {
         let now = SystemClock.now_ms();
         let offset = crate::day_offset::local_offset_ms();
         let seed = now as u64;
@@ -70,13 +71,13 @@ impl StudyController {
                 now_ms: now,
                 offset_ms: offset,
                 seed,
-                deck: None,
+                deck,
             },
             Queue::New => Command::NewPrompts {
                 now_ms: now,
                 offset_ms: offset,
                 seed,
-                deck: None,
+                deck,
             },
         };
         let snapshot_signal = self.snapshot_signal;
@@ -117,6 +118,39 @@ impl StudyController {
                 screen.set(Screen::Study(Rc::new(RefCell::new(
                     Session::new(queue, entries).with_learning_step(step),
                 ))));
+            })),
+        );
+    }
+
+    /// Crams the cards `spec` selects: one entry per prompt, whatever the schedule says. Does nothing
+    /// when no card qualifies.
+    pub(super) fn cram(&self, spec: ViewSpec) {
+        let screen = self.screen;
+        let version = self.version;
+        let refused = self.refused;
+        let sidebar = self.sidebar;
+        self.bridge.submit(
+            Command::CardsForView { spec },
+            false,
+            Some(Box::new(move |result| {
+                let cards = match result {
+                    Ok(Outcome::Cards(cards)) => cards,
+                    Ok(_) => return,
+                    Err(error) => {
+                        let why = crate::logging::describe(&error);
+                        tracing::error!(error = %why, "cram cards refused");
+                        sidebar.refuse(format!("The cards could not be loaded: {why}"));
+                        return;
+                    }
+                };
+                let entries = cram_entries(&cards);
+                if entries.is_empty() {
+                    return;
+                }
+                tracing::info!(cards = entries.len(), "cram session started");
+                refused.set(false);
+                version.update(|v| *v += 1);
+                screen.set(Screen::Study(Rc::new(RefCell::new(Session::cram(entries)))));
             })),
         );
     }
