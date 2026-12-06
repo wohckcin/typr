@@ -119,6 +119,13 @@ fn the_settings_row_opens_settings_and_escape_returns() -> Result<(), String> {
 }
 
 /// A library in a temporary folder: one deck with one card, so `App` opens it from the environment.
+/// The headless default viewport is about 390pt wide and drops views whose origin is past its right edge,
+/// so the deck toolbar's "Delete deck" button (at x=390 with the 240pt sidebar) vanishes; the app's real
+/// window is `tokens::window_size()`.
+fn in_the_real_window(app: &mut Headless) -> Result<(), String> {
+    app.set_viewport(typr::ui::tokens::window_size())
+}
+
 fn library_on_disk(name: &str) -> std::path::PathBuf {
     let root = std::env::temp_dir().join(format!("typr-shell-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
@@ -761,10 +768,7 @@ fn the_trash_row_lists_a_trashed_card_and_restore_brings_it_back() -> Result<(),
     }
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
-    app.set_viewport(Size {
-        width: px(1000.0),
-        height: px(1600.0),
-    })?;
+    in_the_real_window(&mut app)?;
     app.wait_for("Trash")?;
     assert!(
         !app.screen().shows("gato"),
@@ -1036,10 +1040,7 @@ fn a_tile_delete_button_trashes_the_card_and_blocks_deck_delete_until_trash_is_e
     let root = library_on_disk("tile-delete-and-deck");
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
-    app.set_viewport(Size {
-        width: px(1000.0),
-        height: px(1600.0),
-    })?;
+    in_the_real_window(&mut app)?;
     app.wait_for("gato")?;
     assert_eq!(app.screen().count("role:button[Delete deck]")?, 0);
 
@@ -1116,10 +1117,7 @@ fn deleting_a_card_from_the_editor_trashes_it_and_clears_its_draft() -> Result<(
     let root = library_on_disk("editor-delete");
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
-    app.set_viewport(Size {
-        width: px(1000.0),
-        height: px(1600.0),
-    })?;
+    in_the_real_window(&mut app)?;
     app.wait_for("role:button[gato]")?;
     app.press("role:button[gato]")?;
     app.wait_for("Card source")?;
