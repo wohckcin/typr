@@ -1,9 +1,9 @@
 //! The app's control sizes: one value that sets a control's height, horizontal padding, text size
 //! and radius together.
 //!
-//! These are the app's own control geometry, not spacing: the numbers are the audited physical
-//! frames a pointer control needs (the design guides' 24, 32 and 40 point tiers), so they live here
-//! rather than at a call site. Everything else a screen draws uses the spacing and type scale.
+//! These are the app's own control geometry, not spacing: the numbers are Mochi's audited desktop
+//! frames (24, 28, and 36 point tiers), so they live here rather than at a call site. Everything
+//! else a screen draws uses the spacing and type scale.
 
 use nsh_core::element::{PropEnum, Text};
 use nsh_core::prelude::*;
@@ -32,8 +32,8 @@ impl Size {
     pub fn min_height(self) -> Points {
         match self {
             Size::Sm => px(24.0),
-            Size::Md => px(32.0),
-            Size::Lg => px(40.0),
+            Size::Md => px(28.0),
+            Size::Lg => px(36.0),
         }
     }
 
@@ -41,8 +41,8 @@ impl Size {
     pub fn pad_x(self) -> Points {
         match self {
             Size::Sm => px(8.0),
-            Size::Md => px(12.0),
-            Size::Lg => px(16.0),
+            Size::Md => px(10.0),
+            Size::Lg => px(14.0),
         }
     }
 
@@ -55,12 +55,11 @@ impl Size {
         }
     }
 
-    /// The radius a control of this size wears: small controls take half the theme's.
+    /// The radius a control of this size wears: small controls take Mochi's keycap radius.
     pub fn radius(self) -> Points {
-        let radius = tokens::radius();
         match self {
-            Size::Sm => Points(radius.0 / 2.0),
-            Size::Md | Size::Lg => radius,
+            Size::Sm => tokens::radius_kbd(),
+            Size::Md | Size::Lg => tokens::radius(),
         }
     }
 
