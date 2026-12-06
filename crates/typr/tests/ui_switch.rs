@@ -63,10 +63,7 @@ fn checkbox_shows_checked_indicator_only_when_checked() -> Result<(), String> {
         .ok_or("checkbox missing from accessibility tree")?;
     assert_eq!(a11y.role, Some(AccessibilityRole::Checkbox));
     assert_eq!(a11y.checked, Some(Checked::False));
-    assert!(
-        !app.screen()
-            .matches("role:checkbox[Remember] >> id:checkbox-check")?
-    );
+    assert!(!app.screen().matches("role:checkbox[Remember] >> id:checkbox-check")?);
 
     app.press("role:checkbox[Remember]")?;
     app.wait_for("text:/box=true/")?;
@@ -76,10 +73,7 @@ fn checkbox_shows_checked_indicator_only_when_checked() -> Result<(), String> {
             .checked,
         Some(Checked::True)
     );
-    assert!(
-        app.screen()
-            .matches("role:checkbox[Remember] >> id:checkbox-check")?
-    );
+    assert!(app.screen().matches("role:checkbox[Remember] >> id:checkbox-check")?);
     let indicator = app
         .screen()
         .layout("role:checkbox[Remember] >> id:checkbox-check")?
@@ -88,10 +82,7 @@ fn checkbox_shows_checked_indicator_only_when_checked() -> Result<(), String> {
 
     app.press("role:checkbox[Remember]")?;
     app.wait_for("text:/box=false/")?;
-    assert!(
-        !app.screen()
-            .matches("role:checkbox[Remember] >> id:checkbox-check")?
-    );
+    assert!(!app.screen().matches("role:checkbox[Remember] >> id:checkbox-check")?);
     Ok(())
 }
 

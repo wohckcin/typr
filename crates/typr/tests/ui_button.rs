@@ -13,10 +13,11 @@ use nsh_core::platform::{Idiom, Os};
 use nsh_core::prelude::*;
 use nsh_core::time::Clock;
 use nsh_engine::{EngineConfig, Root};
-use nsh_icon_lucide::Lucide;
 use nsh_testing::Headless;
+use nsh_icon_lucide::Lucide;
 use typr::ui::button::{
-    ButtonState, DEFAULT_PENDING_ANNOUNCEMENT, PENDING_ANNOUNCE_DELAY, Variant, button, icon_button,
+    ButtonState, DEFAULT_PENDING_ANNOUNCEMENT, PENDING_ANNOUNCE_DELAY, Variant, button,
+    icon_button,
 };
 use typr::ui::size::Size;
 use typr::ui::surface::dashed_card;
@@ -618,11 +619,7 @@ fn icon_button_exposes_accessible_label_and_respects_disabled_and_pending() -> R
 
     app.press("role:button[Sync now]")?;
     app.wait_for("added=1 locked=0 busy=1")?;
-    assert!(
-        app.screen()
-            .accessibility_state("role:button[Sync now]")?
-            .busy
-    );
+    assert!(app.screen().accessibility_state("role:button[Sync now]")?.busy);
     app.press("role:button[Sync now]")?;
     app.wait_for("added=1 locked=0 busy=1")?;
     Ok(())
