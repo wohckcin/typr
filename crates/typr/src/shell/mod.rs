@@ -22,17 +22,25 @@ use typr_core::session::Queue;
 use typr_core::store::{Command, Handle, Outcome, Store};
 use typr_core::time::{Clock, SystemClock};
 
-use crate::components::sidebar::{Action, Sidebar, due_counts, items_from, search_chord, sidebar};
+use crate::components::sidebar::{
+    Action, Group, Sidebar, deck_of_key, due_counts, items_from, key_of_selection, search_chord,
+    sidebar, view_of_key,
+};
 use crate::pages::diagnostics::{SlowCommand, diagnostics};
 use crate::pages::grid::grid;
-use crate::pages::library::{cards_in, empty_message, offers_new_card, tiles_for};
+use crate::pages::library::{
+    cards_in, empty_message, offers_new_card, spec_for_new_view, tiles_for,
+};
 use crate::pages::settings::{LibraryInfo, Values, settings};
 use crate::ui::{
+    button::{Variant, icon_button},
     dialog,
     input::{Input, InputValueChange, input},
+    resizable::sidebar_split,
     toast::Toasts,
     tokens,
 };
+use nsh_icon_lucide::Lucide;
 
 pub use store_bridge::{WakeSignal, export_to, import_from};
 pub use study::wake_session;
@@ -138,6 +146,9 @@ pub fn shell_over(
         panel_open.set(false);
     });
 
+    let sidebar_open = signal(true);
+    let sidebar_width = signal(tokens::sidebar_width());
+
     let run = command_runner(
         nav.clone(),
         editor_ctl.clone(),
@@ -147,10 +158,19 @@ pub fn shell_over(
         screen,
         palette_open,
         panel_open,
+        sidebar_open,
     );
     bind_library_keys(screen, run.clone());
 
-    let pick = sidebar_picker(bridge.clone(), state, screen);
+    let act = sidebar_actions(
+        bridge.clone(),
+        state,
+        screen,
+        snapshot_signal,
+        query,
+        palette_open,
+        sidebar_open,
+    );
 
     // The field names its chord: no sidebar row carries it any more.
     let search_placeholder = match search_chord() {
@@ -230,28 +250,19 @@ pub fn shell_over(
                         )
                         .into_element();
                 }
-                let next_key = crate::components::sidebar::key_of_selection(
-                    selection_after_deck_delete(&snapshot, deck_id),
-                );
                 let bridge = deck_bridge.clone();
                 crate::ui::button::button()
                     .variant(crate::ui::button::Variant::Ghost)
                     .label("Delete deck")
                     .disabled(move || closed)
                     .on_press(move || {
-                        let next_key = next_key.clone();
-                        bridge.submit(
-                            Command::DeleteDeck { id: deck_id },
-                            true,
-                            Some(Box::new(move |result| match result {
-                                Ok(_) => {
-                                    tracing::info!(deck = deck_id, "deck deleted");
-                                    state.select(&next_key.into());
-                                    screen.set(Screen::Library);
-                                }
-                                Err(error) => state.refuse(crate::logging::describe(&error)),
-                            })),
-                        );
+                        delete_deck(
+                            &bridge,
+                            state,
+                            screen,
+                            &snapshot_signal.get_untracked(),
+                            deck_id,
+                        )
                     })
                     .into_element()
             });
@@ -298,6 +309,66 @@ pub fn shell_over(
         }
     };
 
+    let screens = dynamic(move || {
+        match screen.get() {
+            Screen::Study(session) => study_ctl.render(session).into_element(),
+            Screen::Settings => {
+                let cap = snapshot_signal.get_untracked().settings.new_per_day;
+                let mut values = Values::new(cap);
+                values.theme = theme;
+                let bridge = bridge.clone();
+                settings(
+                    values,
+                    library.clone(),
+                    move |cap| {
+                        bridge.apply(Command::SetSetting {
+                            key: SettingKey::NewPerDay,
+                            value: SettingValue::Number(cap),
+                        });
+                    },
+                    import.clone(),
+                    export.clone(),
+                    move || screen.set(Screen::Diagnostics),
+                )
+                .into_element()
+            }
+            Screen::Trash => {
+                let restore = bridge.clone();
+                let empty = bridge.clone();
+                crate::pages::trash::trash(
+                    snapshot_signal,
+                    move |id: Id| restore.apply(Command::RestoreCard { id }),
+                    move || empty.apply(Command::EmptyTrash),
+                )
+                .into_element()
+            }
+            Screen::Diagnostics => {
+                diagnostics(stopped, slow.get(), results, import.clone(), export.clone())
+                    .into_element()
+            }
+            Screen::Editor(id) => {
+                let library_view = library_view.clone();
+                editor_ctl.render(id, move || untracked(&library_view))
+            }
+            // Untracked: a read while building the library must not rebuild it, which would
+            // drop its buttons before they first render and panic on a disposed prop.
+            Screen::Library => untracked(&library_view),
+        }
+    });
+    let work_area = view().flex_1().child(screens).child(dynamic(move || {
+        // Hidden, the column leaves one way back: a control over the work area's top-left.
+        (!sidebar_open.get()).then(|| {
+            view().absolute().top_2().left_2().child(
+                icon_button()
+                    .icon(Lucide::PanelLeftOpen)
+                    .accessible("Show sidebar")
+                    .test_id("faux-unhide-sidebar")
+                    .variant(Variant::Ghost)
+                    .on_press(move || sidebar_open.set(true)),
+            )
+        })
+    }));
+
     // The system title bar is hidden (`App`'s window): the shell starts below the window buttons, and a
     // strip over that space moves the window.
     let bar = move || nsh_core::element::desktop::title_bar().top;
@@ -315,57 +386,12 @@ pub fn shell_over(
                 .h(bar)
                 .window_drag(true),
         )
-        .child(
-            view()
-                .w(tokens::sidebar_width())
-                .child(sidebar(state, pick)),
-        )
-        .child(view().flex_1().child(dynamic(move || {
-            match screen.get() {
-                Screen::Study(session) => study_ctl.render(session).into_element(),
-                Screen::Settings => {
-                    let cap = snapshot_signal.get_untracked().settings.new_per_day;
-                    let mut values = Values::new(cap);
-                    values.theme = theme;
-                    let bridge = bridge.clone();
-                    settings(
-                        values,
-                        library.clone(),
-                        move |cap| {
-                            bridge.apply(Command::SetSetting {
-                                key: SettingKey::NewPerDay,
-                                value: SettingValue::Number(cap),
-                            });
-                        },
-                        import.clone(),
-                        export.clone(),
-                        move || screen.set(Screen::Diagnostics),
-                    )
-                    .into_element()
-                }
-                Screen::Trash => {
-                    let restore = bridge.clone();
-                    let empty = bridge.clone();
-                    crate::pages::trash::trash(
-                        snapshot_signal,
-                        move |id: Id| restore.apply(Command::RestoreCard { id }),
-                        move || empty.apply(Command::EmptyTrash),
-                    )
-                    .into_element()
-                }
-                Screen::Diagnostics => {
-                    diagnostics(stopped, slow.get(), results, import.clone(), export.clone())
-                        .into_element()
-                }
-                Screen::Editor(id) => {
-                    let library_view = library_view.clone();
-                    editor_ctl.render(id, move || untracked(&library_view))
-                }
-                // Untracked: a read while building the library must not rebuild it, which would
-                // drop its buttons before they first render and panic on a disposed prop.
-                Screen::Library => untracked(&library_view),
-            }
-        })))
+        .child(sidebar_split(
+            sidebar_open,
+            sidebar_width,
+            sidebar(state, act),
+            work_area,
+        ))
         .child(dialog::dialog(palette_open, {
             let run = run.clone();
             let close = close.clone();
@@ -431,6 +457,7 @@ fn command_runner(
     screen: Signal<Screen>,
     palette_open: Signal<bool>,
     panel_open: Signal<bool>,
+    sidebar_open: Signal<bool>,
 ) -> Rc<dyn Fn(Key)> {
     Rc::new(move |command: Key| {
         tracing::debug!(command = command.name(), "keymap command");
@@ -455,6 +482,7 @@ fn command_runner(
             }
             Key::ShowPalette => palette_open.update(|open| *open = !*open),
             Key::ShowShortcuts => panel_open.update(|open| *open = !*open),
+            Key::ToggleSidebar => sidebar_open.update(|open| *open = !*open),
             _ => {}
         }
     })
@@ -466,44 +494,160 @@ fn bind_library_keys(screen: Signal<Screen>, run: Rc<dyn Fn(Key)>) {
         let run = run.clone();
         let command = binding.command;
         on_key(&stroke, move |_| {
-            if matches!(screen.get(), Screen::Library) {
+            // The sidebar's toggle is the shell's, so it answers on every screen.
+            if command == Key::ToggleSidebar || matches!(screen.get(), Screen::Library) {
                 run(command);
             }
         });
     }
 }
 
-fn sidebar_picker(
+/// Deletes `id` when it is empty, then selects what `selection_after_deck_delete` names; says why
+/// when it is not empty.
+fn delete_deck(
+    bridge: &StoreBridge,
+    state: Sidebar,
+    screen: Signal<Screen>,
+    snapshot: &Snapshot,
+    id: Id,
+) {
+    if let Some(reason) = deck_contents(snapshot, id).blocker_reason() {
+        state.refuse(format!("Has {reason}"));
+        return;
+    }
+    let next = key_of_selection(selection_after_deck_delete(snapshot, id));
+    submit_then(bridge, state, Command::DeleteDeck { id }, move |_| {
+        tracing::info!(deck = id, "deck deleted");
+        state.select(&next.into());
+        screen.set(Screen::Library);
+    });
+}
+
+/// Submits `command`; `done` hears its outcome, and a refusal is stated in the sidebar.
+fn submit_then(
+    bridge: &StoreBridge,
+    state: Sidebar,
+    command: Command,
+    done: impl FnOnce(Outcome) + 'static,
+) {
+    bridge.submit(
+        command,
+        true,
+        Some(Box::new(move |result| match result {
+            Ok(outcome) => done(outcome),
+            Err(error) => state.refuse(crate::logging::describe(&error)),
+        })),
+    );
+}
+
+/// Whether `deck` is `ancestor` or sits anywhere under it.
+fn within(snapshot: &Snapshot, mut deck: Id, ancestor: Id) -> bool {
+    loop {
+        if deck == ancestor {
+            return true;
+        }
+        match snapshot
+            .decks
+            .iter()
+            .find(|d| d.id == deck)
+            .and_then(|d| d.parent)
+        {
+            Some(parent) => deck = parent,
+            None => return false,
+        }
+    }
+}
+
+/// What the sidebar's actions do: rows choose a screen, the rest write through the store.
+fn sidebar_actions(
     bridge: StoreBridge,
     state: Sidebar,
     screen: Signal<Screen>,
+    snapshot_signal: Signal<Snapshot>,
+    query: Signal<String>,
+    palette_open: Signal<bool>,
+    sidebar_open: Signal<bool>,
 ) -> impl Fn(&Action) + Clone + 'static {
-    move |action: &Action| match action {
-        Action::CreateDeck { parent: None, name } => {
-            tracing::info!(name, "creating deck");
-            bridge.submit(
-                Command::CreateDeck {
-                    parent: None,
+    move |action: &Action| {
+        let snapshot = snapshot_signal.get_untracked();
+        match action {
+            Action::Select(key) => {
+                tracing::debug!(key = %key, "sidebar selected");
+                state.select(key);
+                screen.set(screen_for(key));
+            }
+            Action::OpenJumpTo => palette_open.set(true),
+            Action::Collapse => sidebar_open.set(false),
+            Action::CreateDeck { parent, name } => {
+                tracing::info!(name, "creating deck");
+                let parent = *parent;
+                let command = Command::CreateDeck {
+                    parent,
                     name: name.to_owned(),
-                },
-                true,
-                Some(Box::new(move |result| match result {
-                    Ok(Outcome::Deck(id)) => {
-                        state.select(&format!("deck:{id}").into());
+                };
+                submit_then(&bridge, state, command, move |outcome| {
+                    let Outcome::Deck(id) = outcome else { return };
+                    // The new row sits under an open parent, not a folded one.
+                    if let Some(parent) = parent {
+                        let mut open = state.expanded(Group::Decks);
+                        open.push(format!("deck:{parent}").into());
+                        state.set_expanded(Group::Decks, &open);
+                    }
+                    state.select(&format!("deck:{id}").into());
+                    screen.set(Screen::Library);
+                });
+            }
+            Action::RenameDeck { id, name } => {
+                let command = Command::RenameDeck {
+                    id: *id,
+                    name: name.to_owned(),
+                };
+                submit_then(&bridge, state, command, |_| {});
+            }
+            Action::ArchiveDeck(id) => {
+                let id = *id;
+                let selected = state.selected_key().as_deref().and_then(deck_of_key);
+                let leaving = selected.is_some_and(|deck| within(&snapshot, deck, id));
+                let next = key_of_selection(selection_after_deck_delete(&snapshot, id));
+                let command = Command::ArchiveDeck { id, archived: true };
+                submit_then(&bridge, state, command, move |_| {
+                    if leaving {
+                        state.select(&next.into());
+                    }
+                });
+            }
+            Action::DeleteDeck(id) => delete_deck(&bridge, state, screen, &snapshot, *id),
+            Action::CreateView(name) => {
+                let key = state.selected_key();
+                let spec = spec_for_new_view(&snapshot, key.as_deref(), &query.get_untracked());
+                let command = Command::CreateView {
+                    spec,
+                    name: name.to_owned(),
+                };
+                submit_then(&bridge, state, command, move |outcome| {
+                    if let Outcome::View(id) = outcome {
+                        state.select(&format!("view:{id}").into());
                         screen.set(Screen::Library);
                     }
-                    Ok(_) => {}
-                    Err(error) => state.refuse(crate::logging::describe(&error)),
-                })),
-            );
+                });
+            }
+            Action::RenameView { id, name } => {
+                let command = Command::RenameView {
+                    id: *id,
+                    name: name.to_owned(),
+                };
+                submit_then(&bridge, state, command, |_| {});
+            }
+            Action::DeleteView(id) => {
+                let id = *id;
+                let selected = state.selected_key().as_deref().and_then(view_of_key) == Some(id);
+                submit_then(&bridge, state, Command::DeleteView { id }, move |_| {
+                    if selected {
+                        state.select(&"all".into());
+                    }
+                });
+            }
         }
-        Action::Select(key) => {
-            tracing::debug!(key = %key, "sidebar selected");
-            state.select(key);
-            screen.set(screen_for(key));
-        }
-        // The rest of the column's actions are wired with the shell.
-        _ => {}
     }
 }
 

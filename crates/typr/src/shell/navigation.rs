@@ -154,9 +154,9 @@ impl LibraryNav {
                 // Escape cancels a deck being named before it does anything else.
                 Screen::Library if state.is_naming() => state.stop_naming(),
                 // Escape narrows the grid here, and the editor and the session bind their own Leave.
-                Screen::Library => state.select(&"inbox".into()),
+                Screen::Library => state.select(&"home".into()),
                 Screen::Settings | Screen::Diagnostics | Screen::Trash => {
-                    state.select(&"inbox".into());
+                    state.select(&"home".into());
                     screen.set(Screen::Library);
                 }
                 Screen::Editor(_) | Screen::Study(_) => {}

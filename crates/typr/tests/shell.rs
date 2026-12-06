@@ -96,7 +96,7 @@ fn an_empty_library_says_it_is_closed() -> Result<(), String> {
 }
 
 #[test]
-fn a_tag_draws_no_sidebar_row() -> Result<(), String> {
+fn a_tag_draws_a_sidebar_row() -> Result<(), String> {
     #[component]
     fn Tagged() -> impl IntoElement {
         typr::ui::tokens::install();
@@ -108,10 +108,12 @@ fn a_tag_draws_no_sidebar_row() -> Result<(), String> {
         typr::shell::shell(snapshot, true)
     }
     let mut app = Headless::start(EngineConfig::new(Root::of::<Tagged>())).unwrap();
-    app.wait_for("Inbox")?;
-    for gone in ["Tags", "verbs", "All cards", "Diagnostics"] {
-        assert!(!app.screen().shows(gone), "{gone} is not a sidebar row");
-    }
+    app.wait_for("role:treeitem[spanish]")?;
+    app.wait_for("role:treeitem[verbs]")?;
+    assert!(
+        !app.screen().shows("Diagnostics"),
+        "Diagnostics is not a sidebar row"
+    );
     Ok(())
 }
 
@@ -714,8 +716,8 @@ fn an_empty_deck_offers_a_new_card_that_opens_its_editor() -> Result<(), String>
     let root = empty_library_on_disk("empty");
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
-    // The app opens on the Inbox, which says why it is empty and still offers the first card.
-    app.wait_for("No cards are due or new")?;
+    // The app opens on Home, which says why it is empty and still offers the first card.
+    app.wait_for("No cards yet")?;
     app.press("role:button[New card]")?;
     app.wait_for("Attach image…")?;
     // The card is in the library, not only on the screen: the button writes through the store.
@@ -725,38 +727,34 @@ fn an_empty_deck_offers_a_new_card_that_opens_its_editor() -> Result<(), String>
 }
 
 #[test]
-fn the_library_opens_on_the_inbox_and_escape_returns_to_it() -> Result<(), String> {
+fn the_library_opens_on_home_and_escape_returns_to_it() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
-    // The only card is a diagram with no rectangle: it has no prompt, so the Inbox does not hold it
-    // and its deck does.
-    let root = diagram_on_disk("inbox-default");
+    let root = two_decks_on_disk("home-default");
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
-    app.wait_for("Biology")?;
+    app.wait_for("gato")?;
     assert!(
-        !app.screen().shows("the cell"),
-        "the Inbox opened, not the whole library"
+        app.screen().shows("perro"),
+        "Home opened: every deck's cards"
     );
-    app.press("Biology")?;
-    app.wait_for("the cell")?;
+    app.press("role:treeitem[Biology]")?;
+    app.wait_for_gone("gato", std::time::Duration::from_secs(5))?;
     app.press("Settings")?;
     app.wait_for("New cards a day")?;
     app.press_key("escape")?;
     app.wait_for_gone("New cards a day", std::time::Duration::from_secs(5))?;
-    assert!(
-        !app.screen().shows("the cell"),
-        "Escape went back to the Inbox"
-    );
+    app.wait_for("gato")?;
+    assert!(app.screen().shows("perro"), "Escape went back to Home");
     Ok(())
 }
 
 #[test]
-fn the_inbox_row_shows_the_library_from_another_screen() -> Result<(), String> {
+fn the_home_row_shows_the_library_from_another_screen() -> Result<(), String> {
     let mut app = start();
     app.wait_for("Settings")?;
     app.press("Settings")?;
     app.wait_for("New cards a day")?;
-    app.press("text:/^Inbox/")?;
+    app.press("role:treeitem[Home]")?;
     app.wait_for_gone("New cards a day", std::time::Duration::from_secs(5))?;
     // The search field names its chord, now that no sidebar row does.
     let chord = typr::components::sidebar::search_chord();
@@ -1074,7 +1072,7 @@ fn a_tile_delete_button_trashes_the_card_and_blocks_deck_delete_until_trash_is_e
     assert!(app.screen().enabled("role:button[Delete deck]")?);
     app.press("role:button[Delete deck]")?;
     app.wait_for_gone("role:treeitem[Spanish]", std::time::Duration::from_secs(5))?;
-    app.wait_for("No cards are due or new")?;
+    app.wait_for("No cards yet")?;
 
     let reader = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();
     assert!(reader.snapshot().unwrap().decks.is_empty());
@@ -1173,5 +1171,190 @@ fn deleting_a_diagram_card_from_the_editor_trashes_it() -> Result<(), String> {
             .all(|card| card.trashed_at.is_some()),
         "the diagram card is in Trash"
     );
+    Ok(())
+}
+
+const FIVE: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Waits until the sidebar row `selector` is the one in force.
+fn wait_selected(app: &mut Headless, selector: &str) -> Result<(), String> {
+    app.wait_for(selector)?;
+    for _ in 0..100 {
+        if app.screen().selected(selector)? {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    Err(format!("{selector} never became the selected row"))
+}
+
+/// A library in a temporary folder: Spanish (one card) with an empty Verbs under it.
+fn nested_on_disk(name: &str) -> std::path::PathBuf {
+    let root = library_on_disk(name);
+    let db = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();
+    let spanish = db.snapshot().unwrap().decks[0].id;
+    db.apply(
+        &typr_core::store::Command::CreateDeck {
+            parent: Some(spanish),
+            name: "Verbs".to_owned(),
+        },
+        0,
+    )
+    .unwrap();
+    root
+}
+
+fn open_library(root: &std::path::Path) -> Headless {
+    unsafe { std::env::set_var("TYPR_DATA_DIR", root) };
+    let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    in_the_real_window(&mut app).unwrap();
+    app
+}
+
+#[test]
+fn hiding_the_sidebar_offers_show_sidebar() -> Result<(), String> {
+    let mut app = start();
+    app.wait_for("Jump to…")?;
+    app.press("Hide sidebar")?;
+    app.wait_for_gone("Jump to…", FIVE)?;
+    app.wait_for("role:button[Show sidebar]")?;
+    app.press("role:button[Show sidebar]")?;
+    app.wait_for("Jump to…")?;
+    Ok(())
+}
+
+#[test]
+fn command_backslash_toggles_the_sidebar_on_any_screen() -> Result<(), String> {
+    let mut app = start();
+    app.wait_for("Settings")?;
+    app.press("Settings")?;
+    app.wait_for("New cards a day")?;
+    app.press_key("cmd+\\")?;
+    app.wait_for_gone("Jump to…", FIVE)?;
+    app.press_key("cmd+\\")?;
+    app.wait_for("Jump to…")?;
+    Ok(())
+}
+
+#[test]
+fn renaming_a_deck_from_its_menu_renames_it() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let mut app = open_library(&library_on_disk("menu-rename"));
+    app.wait_for("role:treeitem[Spanish]")?;
+    app.press("role:treeitem[Spanish]")?;
+    app.press("Deck actions")?;
+    app.press("Rename")?;
+    app.type_text("text:Spanish", "")?;
+    for _ in "Spanish".chars() {
+        app.press_key("backspace")?;
+    }
+    app.type_text("text:New name", "Español")?;
+    app.press_key("enter")?;
+    app.wait_for("role:treeitem[Español]")?;
+    app.wait_for_gone("role:treeitem[Spanish]", FIVE)?;
+    Ok(())
+}
+
+#[test]
+fn a_sub_deck_from_the_menu_nests_under_its_parent() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let mut app = open_library(&library_on_disk("menu-subdeck"));
+    app.wait_for("role:treeitem[Spanish]")?;
+    app.press("role:treeitem[Spanish]")?;
+    app.press("Deck actions")?;
+    app.press("New sub-deck")?;
+    app.type_text("text:Sub-deck name", "Verbs")?;
+    app.press_key("enter")?;
+    wait_selected(&mut app, "role:treeitem[Verbs]")?;
+    let reader = typr_core::store::Db::open(
+        &std::env::temp_dir()
+            .join(format!("typr-shell-menu-subdeck-{}", std::process::id()))
+            .join("typr.sqlite3"),
+    )
+    .unwrap();
+    let decks = reader.snapshot().unwrap().decks;
+    let spanish = decks.iter().find(|d| d.name == "Spanish").unwrap().id;
+    assert!(
+        decks
+            .iter()
+            .any(|d| d.name == "Verbs" && d.parent == Some(spanish))
+    );
+    Ok(())
+}
+
+#[test]
+fn archiving_the_selected_deck_moves_to_its_parent_or_all_cards() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let mut app = open_library(&nested_on_disk("menu-archive"));
+    app.wait_for("role:treeitem[Verbs]")?;
+    app.press("role:treeitem[Verbs]")?;
+    app.press("Deck actions")?;
+    app.press("Archive")?;
+    wait_selected(&mut app, "role:treeitem[Spanish]")?;
+    app.press("Deck actions")?;
+    app.press("Archive")?;
+    wait_selected(&mut app, "role:treeitem[All cards]")?;
+    Ok(())
+}
+
+#[test]
+fn deleting_an_empty_deck_from_its_menu_selects_its_parent() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let mut app = open_library(&nested_on_disk("menu-delete"));
+    app.wait_for("role:treeitem[Verbs]")?;
+    app.press("role:treeitem[Verbs]")?;
+    app.press("Deck actions")?;
+    app.press("Delete")?;
+    app.wait_for_gone("role:treeitem[Verbs]", FIVE)?;
+    wait_selected(&mut app, "role:treeitem[Spanish]")?;
+    Ok(())
+}
+
+#[test]
+fn a_blocked_delete_from_the_menu_says_why() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let mut app = open_library(&library_on_disk("menu-blocked"));
+    app.wait_for("role:treeitem[Spanish]")?;
+    app.press("role:treeitem[Spanish]")?;
+    // The deck's toolbar already says it once; the menu's refusal is the second.
+    app.wait_for("Has 1 card")?;
+    assert_eq!(app.screen().count("text:Has 1 card")?, 1);
+    app.press("Deck actions")?;
+    app.press("role:menuitem[Delete]")?;
+    for _ in 0..100 {
+        if app.screen().count("text:Has 1 card")? == 2 {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    Err("the refusal was not stated".into())
+}
+
+#[test]
+fn new_view_saves_the_current_scope() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let mut app = open_library(&library_on_disk("new-view"));
+    app.wait_for("role:treeitem[Spanish]")?;
+    app.press("role:treeitem[Spanish]")?;
+    app.press("role:button[New view] >> nth=0")?;
+    app.type_text("text:View name", "Mine")?;
+    app.press_key("enter")?;
+    wait_selected(&mut app, "role:treeitem[Mine]")?;
+    Ok(())
+}
+
+#[test]
+fn deleting_the_selected_view_selects_all_cards() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let mut app = open_library(&library_on_disk("delete-view"));
+    app.wait_for("role:treeitem[Spanish]")?;
+    app.press("role:button[New view] >> nth=0")?;
+    app.type_text("text:View name", "Mine")?;
+    app.press_key("enter")?;
+    wait_selected(&mut app, "role:treeitem[Mine]")?;
+    app.press("View actions")?;
+    app.press("role:menuitem[Delete]")?;
+    app.wait_for_gone("role:treeitem[Mine]", FIVE)?;
+    wait_selected(&mut app, "role:treeitem[All cards]")?;
     Ok(())
 }
