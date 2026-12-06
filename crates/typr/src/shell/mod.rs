@@ -226,6 +226,10 @@ pub fn shell_over(
         editor_ctl.clone(),
         cram.clone(),
     );
+    let on_save = {
+        let act = act.clone();
+        move |name: String| act(&Action::CreateView(name))
+    };
     let library_view = {
         let editor_new = editor_ctl.clone();
         let editor_open = editor_ctl.clone();
@@ -287,6 +291,7 @@ pub fn shell_over(
                     closed,
                     search_handle,
                     title_edit,
+                    on_save.clone(),
                     on_header.clone(),
                 ))
                 .child(archived)
@@ -697,11 +702,8 @@ fn sidebar_actions(
             Action::DeleteDeck(id) => delete_deck(&bridge, state, screen, &snapshot, *id),
             Action::CreateView(name) => {
                 let key = state.selected_key();
-                let spec = spec_for_new_view(
-                    &snapshot,
-                    key.as_deref(),
-                    &filter.with_untracked(|f| f.query.clone()),
-                );
+                let spec =
+                    filter.with_untracked(|f| spec_for_new_view(&snapshot, key.as_deref(), f));
                 let command = Command::CreateView {
                     spec,
                     name: name.to_owned(),

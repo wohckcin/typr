@@ -3,7 +3,8 @@
 
 pub mod deck_header;
 pub mod embed;
+pub mod filter_popover;
 pub mod sidebar;
 
 /// Every component module, by file name, for the appearance check, as [`crate::pages::NAMES`].
-pub const NAMES: &[&str] = &["deck_header", "embed", "sidebar"];
+pub const NAMES: &[&str] = &["deck_header", "embed", "filter_popover", "sidebar"];

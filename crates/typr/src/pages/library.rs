@@ -33,16 +33,11 @@ pub fn spec_of(snapshot: &Snapshot, key: Option<&str>) -> Option<ViewSpec> {
     Some(spec)
 }
 
-/// The spec a view saved from `key` starts as: the scope on screen, or the deck's cards, with the
-/// search field's `query`.
-pub fn spec_for_new_view(snapshot: &Snapshot, key: Option<&str>, query: &str) -> ViewSpec {
-    let mut spec = spec_of(snapshot, key).unwrap_or_else(|| {
-        let mut spec = ViewSpec::default();
-        spec.deck = key.and_then(deck_of_key);
-        spec
-    });
-    spec.query = query.to_owned();
-    spec
+/// The spec a view saved from `key` starts as: the scope on screen (a deck's cards, or the deck a
+/// saved view keeps) narrowed and ordered by `filter`.
+pub fn spec_for_new_view(snapshot: &Snapshot, key: Option<&str>, filter: &Filter) -> ViewSpec {
+    // Notebook, because a saved view does not store `pinned_first`.
+    workspace_spec(snapshot, key, filter, ViewMode::Notebook)
 }
 
 /// What narrows and orders the workspace's cards: the search, tags, mode, pin filter and sort. A

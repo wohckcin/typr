@@ -348,6 +348,7 @@ fn DeckHeaderScreen() -> impl IntoElement {
         component_ref::<typr::ui::input::Input>(),
         signal(false),
         |_| {},
+        |_| {},
     )
 }
 
@@ -356,6 +357,29 @@ check!(
     "deck_header",
     DeckHeaderScreen,
     "text:Spanish >> nth=1",
+    Token::Foreground
+);
+
+#[component]
+fn FilterPopoverScreen() -> impl IntoElement {
+    typr::ui::tokens::install();
+    let snapshot = signal(typr_core::model::Snapshot::default());
+    typr::components::filter_popover::filter_popover(
+        snapshot,
+        computed(|| None),
+        signal(typr::pages::library::Filter::for_scope(
+            &typr_core::model::Snapshot::default(),
+            None,
+        )),
+        |_| {},
+    )
+}
+
+check!(
+    appearance_filter_popover,
+    "filter_popover",
+    FilterPopoverScreen,
+    "text:Filter & Sort",
     Token::Foreground
 );
 
@@ -380,7 +404,7 @@ fn every_screen_has_a_light_and_dark_check() {
         "a page was added without a light/dark check"
     );
     assert_eq!(
-        ["deck_header", "embed", "sidebar"],
+        ["deck_header", "embed", "filter_popover", "sidebar"],
         typr::components::NAMES,
         "a component was added without a light/dark check"
     );

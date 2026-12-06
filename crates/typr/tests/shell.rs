@@ -1586,6 +1586,7 @@ fn RefreshingHeader() -> impl IntoElement {
             component_ref::<typr::ui::input::Input>(),
             signal(false),
             |_| {},
+            |_| {},
         ))
 }
 
@@ -1702,5 +1703,235 @@ fn the_deck_menu_blocks_delete_with_cards() -> Result<(), String> {
             .is_err()
     );
     assert_eq!(decks_on_disk(&root).len(), 1);
+    Ok(())
+}
+
+/// A Spanish deck of three cards, made at 1s, 2s and 3s, so Home reads them newest first. alfa has
+/// been reviewed (so it has a due date) and is pinned; beta carries the tag `verbs`.
+fn filter_on_disk(name: &str) -> std::path::PathBuf {
+    use typr_core::store::Command;
+    let root = library_on_disk(name);
+    let db = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();
+    let deck = db.snapshot().unwrap().decks[0].id;
+    let mut made = Vec::new();
+    for (at, markdown) in [
+        (1_000, "alfa\n---\na"),
+        (2_000, "beta\n---\nb"),
+        (3_000, "gamma\n---\nc"),
+    ] {
+        let command = Command::CreateCard {
+            deck,
+            markdown: markdown.to_owned(),
+        };
+        match db.apply(&command, at) {
+            Ok(typr_core::store::Outcome::Card(id)) => made.push(id),
+            other => panic!("card: {other:?}"),
+        }
+    }
+    let snapshot = db.snapshot().unwrap();
+    let id_of = |preview: &str| {
+        snapshot
+            .cards
+            .iter()
+            .find(|c| c.preview.starts_with(preview))
+            .unwrap()
+            .id
+    };
+    let (alfa, beta) = (id_of("alfa"), id_of("beta"));
+    // New cards all sit at position 0; number the deck so Deck order has an order to reverse.
+    for (at, name) in ["alfa", "beta", "gamma"].into_iter().enumerate() {
+        let card = id_of(name);
+        db.apply(
+            &Command::MoveCardTo {
+                card,
+                position: at as u32 + 1,
+            },
+            4_000,
+        )
+        .unwrap();
+    }
+    db.apply(
+        &Command::SetPinned {
+            card: alfa,
+            pinned: true,
+        },
+        4_000,
+    )
+    .unwrap();
+    db.apply(
+        &Command::SetTags {
+            card: beta,
+            tags: vec!["verbs".to_owned()],
+        },
+        4_000,
+    )
+    .unwrap();
+    db.apply(
+        &Command::Grade {
+            card: alfa,
+            key: "fwd".to_owned(),
+            grade: typr_core::model::Grade::Remembered,
+            duration_ms: None,
+        },
+        86_400_000,
+    )
+    .unwrap();
+    root
+}
+
+/// The names in the order they are drawn on screen: top to bottom, then left to right.
+fn drawn_order(app: &Headless, names: &[&str]) -> Vec<String> {
+    let mut found: Vec<(i64, i64, String)> = names
+        .iter()
+        .filter_map(|name| {
+            let at = app.screen().layout(&format!("text:{name}")).ok()??.bounds;
+            Some((
+                at.origin.y.0 as i64,
+                at.origin.x.0 as i64,
+                (*name).to_owned(),
+            ))
+        })
+        .collect();
+    found.sort();
+    found.into_iter().map(|(_, _, name)| name).collect()
+}
+
+fn open_filter(app: &mut Headless) -> Result<(), String> {
+    app.press("role:button[Filter & Sort]")?;
+    app.wait_for("Pinned only")
+}
+
+#[test]
+fn sorting_by_due_reorders_the_grid() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let mut app = open_library(&filter_on_disk("filter-due"));
+    app.wait_for("gamma")?;
+    let names = ["alfa", "beta", "gamma"];
+    // Home opens on the latest edit; alfa is pinned and so first.
+    assert_eq!(drawn_order(&app, &names), ["alfa", "gamma", "beta"]);
+    open_filter(&mut app)?;
+    app.press("role:combobox[Sort by]")?;
+    app.press("role:option[Due date]")?;
+    app.wait_for("role:combobox[Sort by]")?;
+    app.press_key("escape")?;
+    // Only alfa has a due date, and it is pinned: beta and gamma follow in a stable order.
+    assert_eq!(drawn_order(&app, &names)[0], "alfa");
+    app.press("role:button[Filter & Sort]")?;
+    app.press("role:combobox[Sort by]")?;
+    app.press("role:option[Deck order]")?;
+    app.press_key("escape")?;
+    assert_eq!(drawn_order(&app, &names), ["alfa", "beta", "gamma"]);
+    Ok(())
+}
+
+#[test]
+fn the_direction_toggle_flips_the_order() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let mut app = open_library(&filter_on_disk("filter-dir"));
+    app.wait_for("gamma")?;
+    open_filter(&mut app)?;
+    app.press("role:combobox[Sort by]")?;
+    app.press("role:option[Deck order]")?;
+    app.wait_for("Ascending")?;
+    app.press("role:button[Ascending]")?;
+    app.wait_for("Descending")?;
+    app.press_key("escape")?;
+    // Pinned cards still lead; the rest run in reverse deck order.
+    let names = ["alfa", "beta", "gamma"];
+    for _ in 0..40 {
+        if drawn_order(&app, &names) == ["alfa", "gamma", "beta"] {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    Err(format!("{:?}", drawn_order(&app, &names)))
+}
+
+#[test]
+fn pinned_only_hides_unpinned() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let mut app = open_library(&filter_on_disk("filter-pinned"));
+    app.wait_for("gamma")?;
+    open_filter(&mut app)?;
+    app.press("role:switch[Pinned only]")?;
+    app.wait_for_gone("gamma", FIVE)?;
+    assert!(app.screen().shows("alfa"));
+    assert!(!app.screen().shows("beta"));
+    Ok(())
+}
+
+#[test]
+fn a_tag_chip_filters_and_unfilters() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let mut app = open_library(&filter_on_disk("filter-tag"));
+    app.wait_for("gamma")?;
+    open_filter(&mut app)?;
+    app.press("role:button[verbs] >> nth=0")?;
+    app.wait_for_gone("gamma", FIVE)?;
+    assert!(app.screen().shows("beta"));
+    assert!(!app.screen().shows("alfa"));
+    app.press("role:button[verbs] >> nth=0")?;
+    app.wait_for("gamma")?;
+    assert!(app.screen().shows("alfa"));
+    Ok(())
+}
+
+#[test]
+fn save_as_view_stores_the_whole_filter() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = filter_on_disk("filter-save");
+    let mut app = open_library(&root);
+    app.wait_for("role:treeitem[Spanish]")?;
+    app.press("role:treeitem[Spanish]")?;
+    app.wait_for("role:button[Rename Spanish]")?;
+    open_filter(&mut app)?;
+    app.press("role:combobox[Sort by]")?;
+    app.press("role:option[Created]")?;
+    app.press("role:switch[Pinned only]")?;
+    app.press("role:button[verbs] >> nth=0")?;
+    app.press("role:button[Save as view…]")?;
+    app.type_text("text:View name", "Mine")?;
+    app.press_key("enter")?;
+    wait_selected(&mut app, "role:treeitem[Mine]")?;
+    let views = typr_core::store::Db::open(&root.join("typr.sqlite3"))
+        .unwrap()
+        .snapshot()
+        .unwrap()
+        .views;
+    let spec = &views[0].spec;
+    assert_eq!(spec.sort, typr_core::model::Sort::Created);
+    assert_eq!(spec.tags, ["verbs"]);
+    assert!(spec.pinned_only);
+    assert_eq!(spec.deck, Some(decks_on_disk(&root)[0].id));
+    Ok(())
+}
+
+#[test]
+fn reset_filter_restores_the_scope_default() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let mut app = open_library(&filter_on_disk("filter-reset"));
+    app.wait_for("gamma")?;
+    open_filter(&mut app)?;
+    app.press("role:switch[Pinned only]")?;
+    app.wait_for_gone("gamma", FIVE)?;
+    app.press("role:button[Reset filter]")?;
+    app.wait_for("gamma")?;
+    assert!(app.screen().shows("beta"));
+    assert!(!app.screen().enabled("role:button[Reset filter]")?);
+    Ok(())
+}
+
+#[test]
+fn switching_decks_clears_the_search() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let mut app = open_library(&two_decks_on_disk("filter-decks"));
+    app.wait_for("role:treeitem[Spanish]")?;
+    app.press("role:treeitem[Spanish]")?;
+    app.wait_for("gato")?;
+    app.type_text("text:/^Search cards/", "zzz")?;
+    app.wait_for_gone("gato", FIVE)?;
+    app.press("role:treeitem[Biology]")?;
+    app.wait_for("perro")?;
+    assert_eq!(app.screen().input_text("text:/^Search cards/")?, Some(""));
     Ok(())
 }

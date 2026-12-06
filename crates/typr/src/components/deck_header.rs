@@ -12,6 +12,7 @@ use typr_core::model::{Id, Snapshot, ViewMode};
 use typr_core::session::Queue;
 use typr_core::time::{Clock, SystemClock};
 
+use crate::components::filter_popover::filter_popover;
 use crate::components::sidebar::{deck_of_key, search_chord};
 use crate::pages::library::{Crumb, Filter, crumbs, offers_new_card, review_counts, title_of};
 use crate::ui::{
@@ -53,7 +54,8 @@ pub enum HeaderAction {
 /// What the deck menu needs: the deck, how it reverses, and what stops its deletion.
 type DeckFacts = Option<(Id, Option<bool>, Option<String>)>;
 
-/// The header over the scope `key` names. `editing` says whether the title is being renamed; the
+/// The header over the scope `key` names. `on_save` hears the name of a view to save from `filter`.
+/// `editing` says whether the title is being renamed; the
 /// owner clears it when the scope changes.
 #[allow(clippy::too_many_arguments)]
 pub fn deck_header(
@@ -64,6 +66,7 @@ pub fn deck_header(
     closed: Memo<bool>,
     search: ComponentRef<Input>,
     editing: Signal<bool>,
+    on_save: impl Fn(String) + Clone + 'static,
     on_action: impl Fn(HeaderAction) + Clone + 'static,
 ) -> impl IntoElement {
     let path = computed(move || snapshot.with(|s| key.with(|k| crumbs(s, k.as_deref()))));
@@ -314,6 +317,7 @@ pub fn deck_header(
             .child(new_card)
             .child(switcher)
             .child(search_field)
+            .child(filter_popover(snapshot, key, filter, on_save))
             .child(deck_menu),
     )
 }

@@ -248,11 +248,13 @@ fn a_view_scope_uses_its_saved_spec() {
     assert!(spec_of(&snapshot, Some("view:8")).is_none());
     // A view that is gone lists nothing, not every card.
     assert!(cards_in(&snapshot, Some("view:8"), NOW).is_empty());
-    assert_eq!(
-        spec_for_new_view(&snapshot, Some("deck:2"), "q").deck,
-        Some(2)
-    );
-    assert_eq!(spec_for_new_view(&snapshot, Some("view:7"), "q").query, "q");
+    let scoped = |key: &str, query: &str| {
+        let mut filter = Filter::for_scope(&snapshot, Some(key));
+        filter.query = query.to_owned();
+        spec_for_new_view(&snapshot, Some(key), &filter)
+    };
+    assert_eq!(scoped("deck:2", "q").deck, Some(2));
+    assert_eq!(scoped("view:7", "q").query, "q");
 }
 
 #[test]
