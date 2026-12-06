@@ -2,23 +2,23 @@
 
 ## Purpose
 
-A deck can be read in one of four ways — as a grid of tiles, as a list of one line per card, as a
-notebook of whole card contents, and as a column showing a single card at reading width — and the
-deck remembers the one it was left in. Moving the selection, acting on a card and reordering the
-deck behave the same way in all four.
+A deck can be read in one of five ways — as a grid of tiles, as a list of one line per card, as a
+notebook of whole card contents, as a column showing a single card at reading width, and as a table
+of sortable columns — and the deck remembers the one it was left in. Moving the selection, acting on a
+card and reordering the deck behave consistently across them.
 
 ## Requirements
 
-### Requirement: A deck is shown in one of four views
+### Requirement: A deck is shown in one of five views
 
-The system SHALL offer four views of a deck: a grid of tiles, a list of one line per card, a notebook of full
-card contents, and a column that shows one card's contents at reading width. Exactly one view SHALL be active
-per deck at a time.
+The system SHALL offer five views of a deck: a grid of tiles, a list of one line per card, a notebook of full
+card contents, a column that shows one card's contents at reading width, and a sortable table. Exactly one
+view SHALL be active per deck at a time.
 
 #### Scenario: The deck header names the active view
 
 - **WHEN** a deck is open in the grid view
-- **THEN** the deck header states that the grid view is active and offers the other three
+- **THEN** the deck header states that the grid view is active and offers the other four
 
 #### Scenario: Switching views keeps the selection
 

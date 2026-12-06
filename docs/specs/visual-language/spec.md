@@ -50,34 +50,27 @@ SHALL show a hover and a focus state that do not move it. What a card shows is `
 
 ### Requirement: The review surface holds one thing
 
-The system SHALL draw a review on a dimmed canvas with the card centred, SHALL separate the prompt from
-the revealed answer by spacing and type weight rather than by a rule, SHALL keep the answer area the same
-size before and after the reveal, and SHALL show the keyboard hints beneath the card.
+The system SHALL draw a review on a dimmed `review-backdrop` canvas with the card centred horizontally in a top-anchored frame (`min_h 320pt`), SHALL separate the prompt from revealed sides by spacing and a subtle `1pt` divider rule, SHALL keep the card's top edge and width fixed on reveal (expanding downward only when tall content exceeds `min_h`), and SHALL show the keyboard hints beneath the card.
 
-#### Scenario: Revealing does not move the card
-
+#### Scenario: Revealing keeps the prompt anchored
 - **WHEN** the answer is revealed
-- **THEN** the card's outer bounds are unchanged and the answer appears inside them
+- **THEN** the card's top y-coordinate and width are unchanged and the answer appears below the prompt inside the card
 
 #### Scenario: The hints sit under the card
-
 - **WHEN** a review is open
 - **THEN** the bindings are drawn below the card, secondary, and never inside it
 
 ### Requirement: The sidebar groups what the user has
 
-The system SHALL group the sidebar into Decks, Tags and Views under headings, SHALL show a count beside
-each group and beside each deck, and SHALL keep the grouping while filtering.
+The system SHALL group the sidebar into Navigation (`Home`, `Due today`, `All cards`), `Decks`, `Tags`, `Views`, and a sticky bottom footer, SHALL show right-aligned counts where applicable, and SHALL keep the grouping while filtering.
 
 #### Scenario: Groups are labelled and counted
-
 - **WHEN** the library holds three decks, two tags and one view
-- **THEN** the sidebar shows those three headings, each with its count
+- **THEN** the sidebar shows `Decks`, `Tags`, and `Views` with their items and counts
 
 #### Scenario: An empty group is still named
-
 - **WHEN** no view exists
-- **THEN** the Views heading is drawn with a count of zero and an action to make one
+- **THEN** the `Views` heading is drawn with a count of zero and an action to make one
 
 ### Requirement: Every empty screen says what to do
 
