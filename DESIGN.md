@@ -12,10 +12,9 @@ movement would cost more than it explains.
 
 | Change | Motion | Reduced motion | Kind |
 |---|---|---|---|
-| Sidebar row hover | colour transition, `INSTANT` | instant | plays |
-| Sidebar hover controls and row fills | colour, `INSTANT` | instant | plays |
+| Sidebar row hover | colour transition, `INSTANT`; rows and their hover controls are transparent until hovered or selected | instant | plays |
 | Sidebar collapse / expand | none: the panel `visible` snaps; `nsh_base::resizable` does not animate | n/a | no motion |
-| Splitter indicator | colour to `primary` at 20%, `INSTANT`; 9pt band (base's) | none (no indicator colour wash) | plays |
+| Splitter indicator | colour to `primary` at 20%, `INSTANT`; 9pt band (base's) | instant | plays |
 | Jump-to opens / closes | dialog `Fade` | none | plays |
 | Group count changes | none: a number updating is not motion | n/a | no motion |
 | Current row changes | none: the row's own fill changes in place | n/a | no motion |
