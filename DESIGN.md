@@ -39,12 +39,13 @@ explains. The line is revisited if the sidebar measures its rows for another rea
 
 | Change | Motion | Reduced motion | Kind |
 |---|---|---|---|
-| Tile hover (grid, child decks) | colour wash, `INSTANT`; the tile does not move | instant | plays |
-| Tile press | scale to `PRESS_SCALE`, `FAST` | no scale | plays |
+| Tile hover (grid, child decks) | the app's `tile` button: colour transition, `INSTANT`; the tile does not move | instant | plays |
+| Tile press (grid, child decks) | the same `tile` button: scale to `PRESS_SCALE` | no scale | plays |
 | Selection bar appears / leaves | fade and an `8pt` slide, `FAST`; the bar stays mounted through its exit | appears and leaves at once | plays |
 | View switch (grid, list, column, notebook, table) | none: the new view is the answer, and a cross-fade would show two layouts at once | n/a | no motion |
-| Filter popover opens / closes | `popover` fade | none | plays |
-| Row hover (list, table) | colour wash, `INSTANT` | instant | plays |
+| Filter popover opens / closes | `ui::popover`'s own motion, unchanged: opacity and scale from `ENTER_SCALE`, `INSTANT` | none (no starting or ending style) | plays |
+| Row hover (list) | none: hovering only reveals the row's edit and trash buttons, no fill transition | n/a | no motion |
+| Row hover (table) | none: the base `data_table` row hover fill is `tokens::hover()`, set with no transition | n/a | no motion |
 
 ## Card editor
 

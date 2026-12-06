@@ -2718,6 +2718,28 @@ fn shift_press_on_a_tile_toggles_it() -> Result<(), String> {
     Ok(())
 }
 
+/// Clear must empty the pick in the real window too, where the bar is a desktop surface.
+#[test]
+fn clear_empties_the_pick_in_the_real_window() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = picking_on_disk("pick-clear-real");
+    unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
+    let mut config = EngineConfig::new(Root::of::<typr::shell::App>());
+    config.environment.os = nsh_core::platform::Os::MacOs;
+    let mut app = Headless::start(config).unwrap();
+    in_the_real_window(&mut app)?;
+    app.wait_for("role:treeitem[Spanish]")?;
+    app.press("role:treeitem[Spanish]")?;
+    app.press("role:button[List]")?;
+    app.wait_for("role:checkbox[Select gato]")?;
+    app.press("role:checkbox[Select gato]")?;
+    app.press("role:checkbox[Select hola]")?;
+    app.wait_for("2 selected")?;
+    app.press("role:button[Clear]")?;
+    app.wait_for_gone("2 selected", FIVE)?;
+    Ok(())
+}
+
 #[test]
 fn the_selection_survives_a_view_switch() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
