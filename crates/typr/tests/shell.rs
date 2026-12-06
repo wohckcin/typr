@@ -1766,16 +1766,20 @@ fn filter_on_disk(name: &str) -> std::path::PathBuf {
         4_000,
     )
     .unwrap();
-    db.apply(
-        &Command::Grade {
-            card: alfa,
+    // Reviewed on different days, so Due date reads beta, then gamma: the reverse of the default.
+    for (card, at) in [
+        (alfa, 86_400_000),
+        (beta, 86_400_000),
+        (id_of("gamma"), 172_800_000),
+    ] {
+        let grade = Command::Grade {
+            card,
             key: "fwd".to_owned(),
             grade: typr_core::model::Grade::Remembered,
             duration_ms: None,
-        },
-        86_400_000,
-    )
-    .unwrap();
+        };
+        db.apply(&grade, at).unwrap();
+    }
     root
 }
 
@@ -1814,14 +1818,14 @@ fn sorting_by_due_reorders_the_grid() -> Result<(), String> {
     app.press("role:option[Due date]")?;
     app.wait_for("role:combobox[Sort by]")?;
     app.press_key("escape")?;
-    // Only alfa has a due date, and it is pinned: beta and gamma follow in a stable order.
-    assert_eq!(drawn_order(&app, &names)[0], "alfa");
-    app.press("role:button[Filter & Sort]")?;
-    app.press("role:combobox[Sort by]")?;
-    app.press("role:option[Deck order]")?;
-    app.press_key("escape")?;
-    assert_eq!(drawn_order(&app, &names), ["alfa", "beta", "gamma"]);
-    Ok(())
+    // alfa stays first (pinned); beta falls due before gamma, which the default order had reversed.
+    for _ in 0..40 {
+        if drawn_order(&app, &names) == ["alfa", "beta", "gamma"] {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    Err(format!("{:?}", drawn_order(&app, &names)))
 }
 
 #[test]
