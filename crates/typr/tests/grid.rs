@@ -271,3 +271,26 @@ fn scroll_to_the_last_card(app: &mut Headless) -> Result<(), String> {
     }
     app.wait_for("card 199")
 }
+
+#[test]
+fn hovering_the_tile_body_reveals_its_quick_actions() -> Result<(), String> {
+    let mut config = EngineConfig::new(Root::of::<Actions>());
+    config.environment.os = nsh_core::platform::Os::Web;
+    config.environment.idiom = nsh_core::platform::Idiom::Desktop;
+    let mut app = Headless::start(config).unwrap();
+    app.wait_for("one way")?;
+    let opacity = |app: &Headless| -> Result<f32, String> {
+        let style = app.screen().view_style("role:button[Pin one way]")?;
+        Ok(style.map_or(1.0, |s| s.effective_opacity))
+    };
+    assert_eq!(opacity(&app)?, 0.0, "the actions are hidden at rest");
+    // The preview text is the tile's body, not the actions row.
+    app.hover("text:one way")?;
+    for _ in 0..40 {
+        if opacity(&app)? > 0.9 {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    Err("hovering the tile body did not reveal its actions".into())
+}

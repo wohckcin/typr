@@ -2155,14 +2155,20 @@ fn grid_columns_follow_the_sidebar() -> Result<(), String> {
 fn arrow_keys_follow_grid_order() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
     let mut app = open_library(&filter_on_disk("arrows-order"));
-    let names = ["alfa", "beta", "gamma"];
+    let names = ["alfa", "beta", "gamma", "gato"];
     app.wait_for("gamma")?;
+    // alfa is pinned and gamma the latest edit: the drawn order is not the order the cards were made
+    // in (gato, alfa, beta, gamma), so a keyboard that walked by id would fail below.
     let drawn = drawn_order(&app, &names);
-    // Right selects the first drawn card and steps to the next; the card opened is the second drawn.
-    app.press_key("right")?;
-    app.press_key("right")?;
-    app.press_key("enter")?;
-    app.wait_for("Attach image…")?;
-    app.wait_for(&format!("text:{}", drawn[1]))?;
+    assert_eq!(drawn, ["alfa", "gamma", "beta", "gato"]);
+    // Each Down moves the ring one card along the drawn order; Enter opens the card it holds.
+    for name in drawn {
+        app.press_key("down")?;
+        app.press_key("enter")?;
+        app.wait_for("Attach image…")?;
+        app.wait_for(&format!("text:{name}"))?;
+        app.press_key("escape")?;
+        app.wait_for_gone("Attach image…", FIVE)?;
+    }
     Ok(())
 }

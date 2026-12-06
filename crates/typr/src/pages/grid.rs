@@ -225,6 +225,8 @@ fn tile_cell(
             Some(Schedule::Due) => "Due".to_owned(),
         })
     };
+    // The pointer anywhere on the tile, or the keyboard's card, shows the quick actions.
+    let hovered = signal(false);
     let width = handlers.width.clone();
     let tag_row = move || {
         let tags = tile.with(|t| t.as_ref().map(|t| t.tags.clone()).unwrap_or_default());
@@ -302,13 +304,16 @@ fn tile_cell(
         }));
     // Hidden until the pointer or the keyboard is on it, but always in the tree: a control that is
     // not drawn still has to be reachable by Tab and by a screen reader.
+    let shown = move || {
+        let chosen_id = chosen.get();
+        hovered.get() || tile.with(|t| t.as_ref().is_some_and(|t| chosen_id == Some(t.id)))
+    };
     let quick = view()
         .flex_row()
         .items_center()
         .justify_between()
         .gap_1()
-        .opacity(0.0_f32)
-        .hover(|s| s.opacity(1.0_f32))
+        .opacity(move || if shown() { 1.0_f32 } else { 0.0_f32 })
         .focus_within(|s| s.opacity(1.0_f32))
         .child(
             toggle()
@@ -358,6 +363,8 @@ fn tile_cell(
                 ),
         );
     view()
+        .on_mouse_enter(move |_: &MouseEvent| hovered.set(true))
+        .on_mouse_leave(move |_: &MouseEvent| hovered.set(false))
         .rounded(tokens::radius_card)
         .border_1()
         .border_color(ring)
