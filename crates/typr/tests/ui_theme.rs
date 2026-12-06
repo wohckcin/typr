@@ -13,17 +13,47 @@ fn Probe() -> impl IntoElement {
         let theme = nsh_base::theme();
         let backdrop = typr::ui::tokens::review_backdrop();
         format!(
-            "custom={} differs={} is_background={} radius={}",
+            "custom={} differs={} is_background={} radius={} radius_card={:?} radius_kbd={:?}",
             theme.color("review-backdrop").is_some(),
             backdrop.light != backdrop.dark,
             backdrop == theme.background,
             typr::ui::tokens::radius().0,
+            theme.number("radius-card"),
+            theme.number("radius-kbd"),
         )
     }))
 }
 
 fn start() -> Headless {
     Headless::start(EngineConfig::new(Root::of::<Probe>())).unwrap()
+}
+
+#[test]
+fn from_json_lenient_has_no_ignored_tokens() {
+    let (theme, ignored) = nsh_base::Theme::from_json_lenient(typr::ui::tokens::THEME)
+        .expect("theme.json parses cleanly");
+    assert!(
+        ignored.is_empty(),
+        "theme.json had ignored entries: {ignored:?}"
+    );
+    for role in [
+        "canvas",
+        "modal",
+        "modal-backdrop",
+        "inverted",
+        "tag-surface",
+        "kbd-surface",
+        "progress-track",
+        "switch-on",
+    ] {
+        assert!(
+            theme.color(role).is_some(),
+            "missing Mochi custom token `{role}` in theme.json"
+        );
+    }
+    assert_eq!(theme.radius.0, 6.0, "expected Mochi radius=6");
+    assert_eq!(theme.number("radius-card"), Some(8.0));
+    assert_eq!(theme.number("radius-kbd"), Some(4.0));
 }
 
 #[test]
@@ -36,8 +66,7 @@ fn the_apps_own_token_resolves_in_both_appearances() -> Result<(), String> {
 #[test]
 fn the_radius_is_the_themes() -> Result<(), String> {
     let mut app = start();
-    // The default theme's `radius` is 0.625rem, which is 10 points.
-    app.wait_for("text:/ radius=10/")?;
+    app.wait_for("text:/radius=6 radius_card=Some\\(8\\.0\\) radius_kbd=Some\\(4\\.0\\)/")?;
     Ok(())
 }
 
@@ -61,5 +90,89 @@ fn SuccessProbe() -> impl IntoElement {
 fn the_success_colour_is_set_and_differs_in_each_appearance() -> Result<(), String> {
     let mut app = Headless::start(EngineConfig::new(Root::of::<SuccessProbe>())).unwrap();
     app.wait_for("text:/success_set=true success_differs=true success_is_foreground=false/")?;
+    Ok(())
+}
+
+/// Verifies every Mochi typed token accessor resolves on a running engine.
+#[component]
+fn MochiAccessorsProbe() -> impl IntoElement {
+    typr::ui::tokens::install();
+    view().child(text(|| {
+        use typr::ui::tokens;
+        let theme = nsh_base::theme();
+        let all_match = [
+            ("canvas", tokens::canvas()),
+            ("modal", tokens::modal()),
+            ("modal-backdrop", tokens::modal_backdrop()),
+            ("card-hover", tokens::card_hover()),
+            ("card-border", tokens::card_border()),
+            ("card-dashed-border", tokens::card_dashed_border()),
+            ("card-dashed-foreground", tokens::card_dashed_foreground()),
+            ("card-dashed-hover", tokens::card_dashed_hover()),
+            ("button-surface", tokens::button_surface()),
+            ("button-hover", tokens::button_hover()),
+            ("button-active", tokens::button_active()),
+            ("button-border", tokens::button_border()),
+            ("primary-hover", tokens::primary_hover()),
+            ("primary-active", tokens::primary_active()),
+            ("primary-border", tokens::primary_border()),
+            ("inverted", tokens::inverted()),
+            ("inverted-hover", tokens::inverted_hover()),
+            ("inverted-active", tokens::inverted_active()),
+            ("inverted-foreground", tokens::inverted_foreground()),
+            ("tooltip-surface", tokens::tooltip_surface()),
+            ("tooltip-foreground", tokens::tooltip_foreground()),
+            ("destructive-surface", tokens::destructive_surface()),
+            ("destructive-hover", tokens::destructive_hover()),
+            ("destructive-active", tokens::destructive_active()),
+            ("destructive-border", tokens::destructive_border()),
+            ("success-surface", tokens::success_surface()),
+            ("link", tokens::link()),
+            ("tag-surface", tokens::tag_surface()),
+            ("tag-hover", tokens::tag_hover()),
+            ("tag-foreground", tokens::tag_foreground()),
+            ("kbd-surface", tokens::kbd_surface()),
+            ("kbd-border", tokens::kbd_border()),
+            ("kbd-foreground", tokens::kbd_foreground()),
+            ("cloze-surface", tokens::cloze_surface()),
+            ("cloze-hover", tokens::cloze_hover()),
+            ("progress-track", tokens::progress_track()),
+            ("progress-fill", tokens::progress_fill()),
+            ("progress-fill-strong", tokens::progress_fill_strong()),
+            ("progress-fill-red", tokens::progress_fill_red()),
+            ("switch-off", tokens::switch_off()),
+            ("switch-on", tokens::switch_on()),
+            ("sidebar-hover", tokens::sidebar_hover()),
+            ("sidebar-selected", tokens::sidebar_selected()),
+            ("input-border-active", tokens::input_border_active()),
+            ("input-placeholder", tokens::input_placeholder()),
+        ]
+        .into_iter()
+        .all(|(key, actual)| theme.color(key) == Some(actual));
+
+        let std_match = tokens::sidebar_bg() == theme.sidebar
+            && tokens::sidebar_foreground() == theme.sidebar_foreground
+            && tokens::sidebar_border() == theme.sidebar_border
+            && tokens::input() == theme.input
+            && tokens::muted() == theme.muted;
+
+        format!(
+            "all_match={} std_match={} rc={} rk={} mw={} rw={} smin={} smax={}",
+            all_match,
+            std_match,
+            tokens::radius_card().0,
+            tokens::radius_kbd().0,
+            tokens::modal_max_width().0,
+            tokens::reading_max_width().0,
+            tokens::sidebar_min_width().0,
+            tokens::sidebar_max_width().0,
+        )
+    }))
+}
+
+#[test]
+fn mochi_typed_token_accessors_match_theme() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<MochiAccessorsProbe>())).unwrap();
+    app.wait_for("text:/all_match=true std_match=true rc=8 rk=4 mw=540 rw=708 smin=180 smax=360/")?;
     Ok(())
 }

@@ -86,11 +86,22 @@ pub fn destructive() -> AdaptiveColor {
     theme().destructive
 }
 
+/// Resolves a custom theme color token `key`, falling back via `fallback` if absent.
+fn custom_color(key: &str, fallback: fn(&nsh_base::Theme) -> AdaptiveColor) -> AdaptiveColor {
+    let current = theme();
+    current.color(key).unwrap_or_else(|| fallback(&current))
+}
+
 /// Something that is fine: an open library's dot. Never the only cue; a word names the state too.
 ///
 /// A misspelled token falls back to the foreground, which shows as a dot that is not green.
 pub fn success() -> AdaptiveColor {
-    theme().color("success").unwrap_or(theme().foreground)
+    custom_color("success", |t| t.foreground)
+}
+
+/// Soft green surface highlight for success states.
+pub fn success_surface() -> AdaptiveColor {
+    custom_color("success-surface", |_| success().opacity(0.2))
 }
 
 /// The canvas a review is read on: the page dimmed a step, so the card sits above it.
@@ -98,14 +109,287 @@ pub fn success() -> AdaptiveColor {
 /// A misspelled token falls back to the page, which shows as a card with no canvas rather than
 /// silently looking plausible.
 pub fn review_backdrop() -> AdaptiveColor {
-    theme()
-        .color("review-backdrop")
-        .unwrap_or(theme().background)
+    custom_color("review-backdrop", |t| t.background)
+}
+
+/// Muted surface fill for tracks, chips, and segmented controls.
+pub fn muted() -> AdaptiveColor {
+    theme().muted
+}
+
+/// Recessed workspace and sidebar canvas.
+pub fn canvas() -> AdaptiveColor {
+    custom_color("canvas", |t| t.secondary)
+}
+
+/// Floating modal dialog surface.
+pub fn modal() -> AdaptiveColor {
+    custom_color("modal", |t| t.card)
+}
+
+/// Translucent modal backdrop mask.
+pub fn modal_backdrop() -> AdaptiveColor {
+    custom_color("modal-backdrop", |t| t.foreground.opacity(0.25))
+}
+
+/// Hovered card surface.
+pub fn card_hover() -> AdaptiveColor {
+    custom_color("card-hover", |t| t.card)
+}
+
+/// Card border and bottom lip color.
+pub fn card_border() -> AdaptiveColor {
+    custom_color("card-border", |t| t.border)
+}
+
+/// Dashed `+ New card` tile border color.
+pub fn card_dashed_border() -> AdaptiveColor {
+    custom_color("card-dashed-border", |t| t.border)
+}
+
+/// Dashed `+ New card` label and icon color.
+pub fn card_dashed_foreground() -> AdaptiveColor {
+    custom_color("card-dashed-foreground", |t| t.muted_foreground)
+}
+
+/// Dashed `+ New card` hover wash.
+pub fn card_dashed_hover() -> AdaptiveColor {
+    custom_color("card-dashed-hover", |t| t.accent)
+}
+
+/// Elevated default button fill.
+pub fn button_surface() -> AdaptiveColor {
+    custom_color("button-surface", |t| t.card)
+}
+
+/// Default button hover fill.
+pub fn button_hover() -> AdaptiveColor {
+    custom_color("button-hover", |t| t.accent)
+}
+
+/// Default button pressed fill.
+pub fn button_active() -> AdaptiveColor {
+    custom_color("button-active", |t| t.muted)
+}
+
+/// Default button border and bottom lip color.
+pub fn button_border() -> AdaptiveColor {
+    custom_color("button-border", |t| t.border)
+}
+
+/// Primary CTA hover fill.
+pub fn primary_hover() -> AdaptiveColor {
+    custom_color("primary-hover", |t| t.primary)
+}
+
+/// Primary CTA pressed fill.
+pub fn primary_active() -> AdaptiveColor {
+    custom_color("primary-active", |t| t.primary)
+}
+
+/// Primary CTA border color.
+pub fn primary_border() -> AdaptiveColor {
+    custom_color("primary-border", |t| t.primary)
+}
+
+/// Inverted CTA fill.
+pub fn inverted() -> AdaptiveColor {
+    custom_color("inverted", |t| t.foreground)
+}
+
+/// Inverted CTA hover fill.
+pub fn inverted_hover() -> AdaptiveColor {
+    custom_color("inverted-hover", |t| t.foreground)
+}
+
+/// Inverted CTA pressed fill.
+pub fn inverted_active() -> AdaptiveColor {
+    custom_color("inverted-active", |t| t.foreground)
+}
+
+/// Text and icons drawn on [`inverted`].
+pub fn inverted_foreground() -> AdaptiveColor {
+    custom_color("inverted-foreground", |t| t.background)
+}
+
+/// Floating tooltip bubble fill.
+pub fn tooltip_surface() -> AdaptiveColor {
+    custom_color("tooltip-surface", |t| t.foreground)
+}
+
+/// Text drawn inside a tooltip bubble.
+pub fn tooltip_foreground() -> AdaptiveColor {
+    custom_color("tooltip-foreground", |t| t.background)
+}
+
+/// Soft destructive button fill.
+pub fn destructive_surface() -> AdaptiveColor {
+    custom_color("destructive-surface", |t| t.destructive.opacity(0.1))
+}
+
+/// Soft destructive button hover fill.
+pub fn destructive_hover() -> AdaptiveColor {
+    custom_color("destructive-hover", |t| t.destructive.opacity(0.15))
+}
+
+/// Soft destructive button pressed fill.
+pub fn destructive_active() -> AdaptiveColor {
+    custom_color("destructive-active", |t| t.destructive.opacity(0.2))
+}
+
+/// Soft destructive button border color.
+pub fn destructive_border() -> AdaptiveColor {
+    custom_color("destructive-border", |t| t.destructive.opacity(0.5))
+}
+
+/// Inline and tag link color.
+pub fn link() -> AdaptiveColor {
+    custom_color("link", |t| t.primary)
+}
+
+/// Tag pill background.
+pub fn tag_surface() -> AdaptiveColor {
+    custom_color("tag-surface", |t| t.muted)
+}
+
+/// Tag pill hover background.
+pub fn tag_hover() -> AdaptiveColor {
+    custom_color("tag-hover", |t| t.accent)
+}
+
+/// Tag pill text color.
+pub fn tag_foreground() -> AdaptiveColor {
+    custom_color("tag-foreground", |t| t.muted_foreground)
+}
+
+/// Keycap badge background.
+pub fn kbd_surface() -> AdaptiveColor {
+    custom_color("kbd-surface", |t| t.muted)
+}
+
+/// Keycap badge border and bottom lip color.
+pub fn kbd_border() -> AdaptiveColor {
+    custom_color("kbd-border", |t| t.border)
+}
+
+/// Keycap badge label color.
+pub fn kbd_foreground() -> AdaptiveColor {
+    custom_color("kbd-foreground", |t| t.muted_foreground)
+}
+
+/// Cloze mask pill background.
+pub fn cloze_surface() -> AdaptiveColor {
+    custom_color("cloze-surface", |t| t.muted)
+}
+
+/// Cloze mask pill hover background.
+pub fn cloze_hover() -> AdaptiveColor {
+    custom_color("cloze-hover", |t| t.accent)
+}
+
+/// Progress bar track fill.
+pub fn progress_track() -> AdaptiveColor {
+    custom_color("progress-track", |t| t.muted)
+}
+
+/// Muted progress indicator fill.
+pub fn progress_fill() -> AdaptiveColor {
+    custom_color("progress-fill", |t| t.muted_foreground)
+}
+
+/// Strong progress indicator fill.
+pub fn progress_fill_strong() -> AdaptiveColor {
+    custom_color("progress-fill-strong", |t| t.foreground)
+}
+
+/// Danger or overdue progress indicator fill.
+pub fn progress_fill_red() -> AdaptiveColor {
+    custom_color("progress-fill-red", |t| t.destructive)
+}
+
+/// Switch track fill when off.
+pub fn switch_off() -> AdaptiveColor {
+    custom_color("switch-off", |t| t.muted)
+}
+
+/// Switch track fill when on.
+pub fn switch_on() -> AdaptiveColor {
+    custom_color("switch-on", |t| t.primary)
+}
+
+/// Sidebar surface background.
+pub fn sidebar_bg() -> AdaptiveColor {
+    theme().sidebar
+}
+
+/// Sidebar text and icon foreground.
+pub fn sidebar_foreground() -> AdaptiveColor {
+    theme().sidebar_foreground
+}
+
+/// Sidebar row hover wash.
+pub fn sidebar_hover() -> AdaptiveColor {
+    custom_color("sidebar-hover", |t| t.sidebar_accent)
+}
+
+/// Sidebar selected row wash.
+pub fn sidebar_selected() -> AdaptiveColor {
+    custom_color("sidebar-selected", |t| t.sidebar_accent)
+}
+
+/// Sidebar divider border color.
+pub fn sidebar_border() -> AdaptiveColor {
+    theme().sidebar_border
+}
+
+/// Recessed text input background.
+pub fn input() -> AdaptiveColor {
+    theme().input
+}
+
+/// Focused text input border color.
+pub fn input_border_active() -> AdaptiveColor {
+    custom_color("input-border-active", |t| t.ring)
+}
+
+/// Text input placeholder text color.
+pub fn input_placeholder() -> AdaptiveColor {
+    custom_color("input-placeholder", |t| t.muted_foreground)
 }
 
 /// The radius of a card surface and of a small control inside one.
 pub fn radius() -> Points {
     theme().radius
+}
+
+/// Flashcard tile and review card box radius (`8pt`).
+pub fn radius_card() -> Points {
+    px(theme().number("radius-card").unwrap_or(8.0))
+}
+
+/// Keycap and tooltip badge radius (`4pt`).
+pub fn radius_kbd() -> Points {
+    px(theme().number("radius-kbd").unwrap_or(4.0))
+}
+
+/// Maximum width of a floating modal dialog (`540pt`).
+pub fn modal_max_width() -> Points {
+    px(540.0)
+}
+
+/// Maximum width of centered reading and review card columns (`708pt`).
+pub fn reading_max_width() -> Points {
+    px(708.0)
+}
+
+/// Minimum resizable width of the sidebar (`180pt`).
+pub fn sidebar_min_width() -> Points {
+    px(180.0)
+}
+
+/// Maximum resizable width of the sidebar (`360pt`).
+pub fn sidebar_max_width() -> Points {
+    px(360.0)
 }
 
 /// The width of the sidebar: a layout measurement the screens take rather than write.
@@ -123,10 +407,14 @@ pub fn window_size() -> nsh_core::prelude::Size<Points> {
     nsh_core::prelude::size(px(960.0), px(1280.0))
 }
 
-/// The fill a row takes when it is the one in force: the hover wash, which is visibly a fill and
-/// never transparent. An unselected row takes the page's background, so the two always differ.
+/// The fill a row takes when it is the one in force: the sidebar selection wash, which is visibly a
+/// fill and never transparent. An unselected row takes the page's background, so the two always differ.
 pub fn row_fill(selected: bool) -> AdaptiveColor {
-    if selected { hover() } else { background() }
+    if selected {
+        sidebar_selected()
+    } else {
+        background()
+    }
 }
 
 /// The height a card tile is estimated at before it is measured: the list's scroll bar uses it.

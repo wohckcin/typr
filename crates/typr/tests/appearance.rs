@@ -35,6 +35,7 @@ where
     let mut config = EngineConfig::new(Root::of::<C>());
     config.environment.color_scheme = scheme;
     let mut app = Headless::start(config).expect("the screen starts");
+    app.first_render().expect("the screen settles");
     app.wait_for(selector).expect("the screen draws its text");
     let style = app
         .screen()
