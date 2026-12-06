@@ -2096,8 +2096,8 @@ fn moving_a_card_renumbers_its_deck() {
     let untouched = card(&mut db, other_deck, "cell\n---\nunit");
     assert_eq!(
         positions(&db, spanish),
-        vec![(first, 0), (second, 0), (third, 0)],
-        "a deck nobody has ordered keeps the order it arrived in"
+        vec![(first, 0), (second, 1), (third, 2)],
+        "a new card goes to the end of its deck"
     );
 
     db.apply(
@@ -2133,6 +2133,49 @@ fn moving_a_card_renumbers_its_deck() {
         vec![(first, 0), (second, 1), (third, 2)],
         "a position past the end puts the card last rather than failing"
     );
+}
+
+#[test]
+fn a_new_card_goes_to_the_end_of_its_deck() {
+    let dir = TempDir::new().expect("temp dir");
+    let mut db = open_temp(&dir);
+    let spanish = deck(&mut db, "Spanish");
+    let _a = card(&mut db, spanish, "uno\n---\none");
+    let _b = card(&mut db, spanish, "dos\n---\ntwo");
+    let c = card(&mut db, spanish, "tres\n---\nthree");
+    db.apply(
+        &Command::MoveCardTo {
+            card: c,
+            position: 0,
+        },
+        0,
+    )
+    .expect("move the last card to the front");
+    let fourth = card(&mut db, spanish, "cuatro\n---\nfour");
+    let ranked = positions(&db, spanish);
+    assert_eq!(
+        ranked.last().map(|r| r.0),
+        Some(fourth),
+        "the fourth card is last"
+    );
+
+    let biology = deck(&mut db, "Biology");
+    let cell = card(&mut db, biology, "cell\n---\nunit");
+    db.apply(
+        &Command::MoveCard {
+            id: c,
+            deck: biology,
+        },
+        0,
+    )
+    .expect("move into another deck");
+    let ranked = positions(&db, biology);
+    assert_eq!(
+        ranked.last().map(|r| r.0),
+        Some(c),
+        "a moved card lands last"
+    );
+    assert_eq!(ranked.first().map(|r| r.0), Some(cell));
 }
 
 /// The deck whose name is `name`, with its view.

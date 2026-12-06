@@ -25,7 +25,11 @@ impl Db {
 
     pub(super) fn move_card(&self, id: Id, deck: Id, now_ms: i64) -> Result<Outcome, StoreError> {
         let changed = self.conn.execute(
-            "UPDATE card SET deck_id = ?2, updated_at = ?3 WHERE id = ?1",
+            "UPDATE card SET updated_at = ?3,
+                 position = CASE WHEN deck_id = ?2 THEN position ELSE
+                     (SELECT COALESCE(MAX(position) + 1, 0) FROM card WHERE deck_id = ?2) END,
+                 deck_id = ?2
+             WHERE id = ?1",
             params![id, deck, now_ms],
         )?;
         // The card may have landed under a deck that sets a template, or left one behind.
@@ -105,8 +109,9 @@ impl Db {
     ) -> Result<Outcome, StoreError> {
         let shape = hidden::shape(markdown);
         self.conn.execute(
-            "INSERT INTO card (deck_id, markdown, sides, search_text, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
+            "INSERT INTO card (deck_id, markdown, sides, search_text, created_at, updated_at, position)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?5,
+                     (SELECT COALESCE(MAX(position) + 1, 0) FROM card WHERE deck_id = ?1))",
             params![
                 deck,
                 markdown,
@@ -174,8 +179,9 @@ impl Db {
         self.conn.execute(
             "INSERT INTO card
                 (deck_id, kind, image, caption, markdown, sides, search_text,
-                 created_at, updated_at)
-             VALUES (?1, 'diagram', ?2, ?3, '', 0, '', ?4, ?4)",
+                 created_at, updated_at, position)
+             VALUES (?1, 'diagram', ?2, ?3, '', 0, '', ?4, ?4,
+                     (SELECT COALESCE(MAX(position) + 1, 0) FROM card WHERE deck_id = ?1))",
             params![deck, image, caption, now_ms],
         )?;
         let id = self.conn.last_insert_rowid();
