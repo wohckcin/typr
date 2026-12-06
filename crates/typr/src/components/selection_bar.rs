@@ -37,6 +37,12 @@ pub enum BarAction {
     Clear,
 }
 
+/// The overlay spans the workspace's foot: it lets presses through to the cards on either side of
+/// the pill. `None` here would block the pill's buttons too, as would `BoxOnly` on the pill.
+const OVERLAY_POINTER: PointerEvents = PointerEvents::BoxNone;
+/// The pill and its buttons take presses.
+const PILL_POINTER: PointerEvents = PointerEvents::Auto;
+
 /// The bar over `picked` cards, shown while any are. `all_pinned` turns Pin into Unpin; `decks` are
 /// the live decks Move to… offers.
 pub fn selection_bar(
@@ -150,7 +156,7 @@ fn bar(
                 .rounded(tokens::radius_card)
                 .bg(tokens::inverted)
                 .test_id("selection-bar")
-                .pointer_events(PointerEvents::BoxOnly),
+                .pointer_events(PILL_POINTER),
         );
         // Faded and lowered by `motion::SLIDE` until `entered`, in both directions.
         let pill = if reduce_motion() {
@@ -171,7 +177,7 @@ fn bar(
             .bottom_0()
             .pb_6()
             .items_center()
-            .pointer_events(PointerEvents::None)
+            .pointer_events(OVERLAY_POINTER)
             .child(
                 pill.child(
                     text(move || format!("{} selected", picked.get()))
@@ -214,4 +220,20 @@ fn tag_popover(on_action: impl Fn(BarAction) + Clone + 'static) -> impl IntoElem
                 on_action(BarAction::Tag(name));
             }),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A headless press ignores pointer events, so the bar's reach is pinned here: no view around a
+    /// button may refuse a pointer.
+    #[test]
+    fn the_bars_buttons_receive_presses() {
+        assert_eq!(OVERLAY_POINTER, PointerEvents::BoxNone);
+        assert!(!matches!(
+            PILL_POINTER,
+            PointerEvents::None | PointerEvents::BoxOnly
+        ));
+    }
 }
