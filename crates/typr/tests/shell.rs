@@ -2172,3 +2172,91 @@ fn arrow_keys_follow_grid_order() -> Result<(), String> {
     }
     Ok(())
 }
+
+/// Switches the open deck to the List view and waits until its cards stack in one column.
+fn show_list(app: &mut Headless, names: &[&str]) -> Result<(), String> {
+    app.press("role:button[List]")?;
+    for _ in 0..100 {
+        let xs: Vec<i64> = names
+            .iter()
+            .filter_map(|n| {
+                app.screen()
+                    .layout(&format!("text:{n}"))
+                    .ok()??
+                    .bounds
+                    .origin
+                    .x
+                    .0
+                    .into()
+            })
+            .map(|x: f32| x as i64)
+            .collect();
+        if xs.len() == names.len() && xs.windows(2).all(|w| w[0] == w[1]) {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    Err("the cards never stacked into a list".to_owned())
+}
+
+#[test]
+fn the_list_shows_one_row_per_card() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let mut app = open_library(&filter_on_disk("list-rows"));
+    let names = ["alfa", "beta", "gamma", "gato"];
+    app.wait_for("gamma")?;
+    show_list(&mut app, &names)?;
+    assert_eq!(drawn_order(&app, &names).len(), 4);
+    Ok(())
+}
+
+#[test]
+fn switching_views_keeps_the_selected_card() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let mut app = open_library(&filter_on_disk("list-keeps"));
+    let names = ["alfa", "beta", "gamma", "gato"];
+    app.wait_for("gamma")?;
+    app.press_key("down")?;
+    app.press_key("down")?;
+    show_list(&mut app, &names)?;
+    // Down again moves from the card chosen in the grid (gamma, second) to the third: beta.
+    app.press_key("down")?;
+    app.press_key("enter")?;
+    app.wait_for("Attach image…")?;
+    app.wait_for("text:beta")?;
+    Ok(())
+}
+
+#[test]
+fn enter_edits_from_the_list() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let mut app = open_library(&filter_on_disk("list-enter"));
+    let names = ["alfa", "beta", "gamma", "gato"];
+    app.wait_for("gamma")?;
+    show_list(&mut app, &names)?;
+    app.press_key("down")?;
+    app.press_key("enter")?;
+    app.wait_for("Attach image…")?;
+    app.wait_for("text:alfa")?;
+    Ok(())
+}
+
+#[test]
+fn arrow_keys_follow_list_order() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let mut app = open_library(&filter_on_disk("list-arrows"));
+    let names = ["alfa", "beta", "gamma", "gato"];
+    app.wait_for("gamma")?;
+    show_list(&mut app, &names)?;
+    let drawn = drawn_order(&app, &names);
+    assert_eq!(drawn, ["alfa", "gamma", "beta", "gato"]);
+    for name in drawn {
+        app.press_key("down")?;
+        app.press_key("enter")?;
+        app.wait_for("Attach image…")?;
+        app.wait_for(&format!("text:{name}"))?;
+        app.press_key("escape")?;
+        app.wait_for_gone("Attach image…", FIVE)?;
+    }
+    Ok(())
+}

@@ -35,6 +35,7 @@ use crate::pages::library::{
     Filter, child_decks, empty_message, offers_new_card, spec_for_new_view, view_of,
     workspace_cards, workspace_spec,
 };
+use crate::pages::list::list;
 use crate::pages::settings::{LibraryInfo, Values, settings};
 use crate::ui::{
     button::{Variant, action, button, icon_button},
@@ -342,8 +343,12 @@ pub fn shell_over(
                 let delete = nav_delete.clone();
                 let pin_bridge = archive_bridge.clone();
                 let reverse_bridge = archive_bridge.clone();
-                column
-                    .child(grid(
+                let list_open = editor_open.clone();
+                let list_delete = nav_delete.clone();
+                let grid_view = move || {
+                    let (new_card, open, delete) = (new_card.clone(), open.clone(), delete.clone());
+                    let (pin_bridge, reverse_bridge) = (pin_bridge.clone(), reverse_bridge.clone());
+                    grid(
                         tiles,
                         selection,
                         // The window less the sidebar as it is now (none once hidden) and the
@@ -367,7 +372,21 @@ pub fn shell_over(
                             let command = Command::SetCardReverse { card, reverse };
                             submit_then(&reverse_bridge, state, command, |_| {});
                         },
-                    ))
+                    )
+                    .into_element()
+                };
+                let list_view = move || {
+                    let (list_open, list_delete) = (list_open.clone(), list_delete.clone());
+                    list(
+                        tiles,
+                        selection,
+                        move |id: Id| list_open.open(id),
+                        move |id: Id| list_delete.trash_card(id),
+                    )
+                    .into_element()
+                };
+                column
+                    .child(view_switch(view_memo, grid_view, list_view))
                     .into_element()
             });
             view()
@@ -689,6 +708,18 @@ fn delete_deck(
 
 /// What fills the workspace when no card is drawn: a filter that hides everything offers its reset,
 /// an empty deck offers its first card, and any other scope says why.
+/// The workspace body for the deck's view. A view without a module of its own shows the grid.
+pub(crate) fn view_switch(
+    view: Memo<ViewMode>,
+    grid: impl Fn() -> AnyElement + 'static,
+    list: impl Fn() -> AnyElement + 'static,
+) -> impl IntoElement {
+    dynamic(move || match view.get() {
+        ViewMode::List => list(),
+        _ => grid(),
+    })
+}
+
 fn workspace_empty(
     snapshot: Signal<Snapshot>,
     state: Sidebar,

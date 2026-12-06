@@ -117,6 +117,17 @@ pub fn tile_of(card: &CardSummary, now_ms: i64, both_ways: bool) -> Tile {
     }
 }
 
+/// How a schedule reads on a tile or a row; no schedule reads as New.
+pub(crate) fn schedule_text(schedule: Option<Schedule>) -> String {
+    match schedule {
+        Some(Schedule::New) | None => "New".to_owned(),
+        Some(Schedule::Interval(0)) => "Under a day".to_owned(),
+        Some(Schedule::Interval(1)) => "1 day".to_owned(),
+        Some(Schedule::Interval(days)) => format!("{days} days"),
+        Some(Schedule::Due) => "Due".to_owned(),
+    }
+}
+
 /// What a tile does, shared by every cell.
 #[derive(Clone)]
 struct Handlers {
@@ -189,7 +200,7 @@ fn slot(
 }
 
 /// How a tile's name reads to a screen reader: the first side, or "card" when it has none.
-fn spoken(
+pub(crate) fn spoken(
     verb: &'static str,
     preview: impl Fn() -> SharedString + 'static,
 ) -> impl Fn() -> SharedString {
@@ -216,15 +227,7 @@ fn tile_cell(
     let pinned = move || tile.with(|t| t.as_ref().is_some_and(|t| t.pinned));
     let both = move || tile.with(|t| t.as_ref().is_some_and(|t| t.both_ways));
     let id = move || tile.with(|t| t.as_ref().map(|t| t.id));
-    let schedule = move || {
-        tile.with(|t| match t.as_ref().map(|t| t.schedule) {
-            Some(Schedule::New) | None => "New".to_owned(),
-            Some(Schedule::Interval(0)) => "Under a day".to_owned(),
-            Some(Schedule::Interval(1)) => "1 day".to_owned(),
-            Some(Schedule::Interval(days)) => format!("{days} days"),
-            Some(Schedule::Due) => "Due".to_owned(),
-        })
-    };
+    let schedule = move || tile.with(|t| schedule_text(t.as_ref().map(|t| t.schedule)));
     // The pointer anywhere on the tile, or the keyboard's card, shows the quick actions.
     let hovered = signal(false);
     let width = handlers.width.clone();

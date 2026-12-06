@@ -23,6 +23,7 @@ screens=(
   crates/typr/src/components/filter_popover.rs
   crates/typr/src/pages/grid.rs
   crates/typr/src/pages/library.rs
+  crates/typr/src/pages/list.rs
   crates/typr/src/pages/editor/mod.rs
   crates/typr/src/pages/editor/events.rs
   crates/typr/src/pages/editor/diagram.rs

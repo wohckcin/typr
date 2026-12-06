@@ -23,6 +23,7 @@ use typr::pages::editor::editor;
 use typr::pages::grid::{Tile, grid};
 use typr::pages::history::{Record, history};
 use typr::pages::keymap::{Mode, jump_items, jump_to_page, panel};
+use typr::pages::list::list;
 use typr::pages::settings::{LibraryInfo, Values, settings};
 use typr::pages::study::study;
 use typr::ui::toast::Toasts;
@@ -150,6 +151,17 @@ fn GridScreen() -> impl IntoElement {
 }
 
 #[component]
+fn ListScreen() -> impl IntoElement {
+    typr::ui::tokens::install();
+    list(
+        computed(|| vec![Tile::new(1, "Front")]),
+        signal(None),
+        |_| {},
+        |_| {},
+    )
+}
+
+#[component]
 fn EditorScreen() -> impl IntoElement {
     typr::ui::tokens::install();
     editor().saved("Question")
@@ -252,6 +264,13 @@ check!(
     appearance_grid,
     "grid",
     GridScreen,
+    "text:Front",
+    Token::Foreground
+);
+check!(
+    appearance_list,
+    "list",
+    ListScreen,
     "text:Front",
     Token::Foreground
 );
@@ -419,6 +438,7 @@ fn every_screen_has_a_light_and_dark_check() {
         "history",
         "keymap",
         "library",
+        "list",
         "settings",
         "study",
         "trash",
