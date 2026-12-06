@@ -14,9 +14,13 @@ use nsh_core::prelude::*;
 use nsh_core::time::Clock;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
+use nsh_icon_lucide::Lucide;
 use typr::ui::button::{
     ButtonState, DEFAULT_PENDING_ANNOUNCEMENT, PENDING_ANNOUNCE_DELAY, Variant, button,
+    icon_button,
 };
+use typr::ui::size::Size;
+use typr::ui::surface::dashed_card;
 
 #[derive(Clone, Default)]
 struct Gate(Rc<RefCell<GateState>>);
@@ -530,5 +534,130 @@ fn custom_empty_and_unmounted_pending_announcements() -> Result<(), String> {
     unmounted.wait_for_gone("role:button[Custom]", Duration::from_secs(1))?;
     unmounted.fast_forward(Duration::from_secs(2))?;
     assert!(announcements(&unmounted).is_empty());
+    Ok(())
+}
+
+#[component]
+fn InvertedProbe() -> impl IntoElement {
+    typr::ui::tokens::install();
+    let count = signal(0_u32);
+    view()
+        .flex_row()
+        .child(
+            button()
+                .variant(Variant::Inverted)
+                .label("Continue")
+                .on_press(move || count.update(|n| *n += 1)),
+        )
+        .child(text(move || format!("inverted={}", count.get())))
+}
+
+#[test]
+fn a_press_on_the_inverted_button_runs_its_action() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<InvertedProbe>())).unwrap();
+    app.wait_for("inverted=0")?;
+    app.press("role:button[Continue]")?;
+    app.wait_for("inverted=1")?;
+    Ok(())
+}
+
+#[component]
+fn IconButtonProbe() -> impl IntoElement {
+    typr::ui::tokens::install();
+    let added = signal(0_u32);
+    let locked = signal(0_u32);
+    let busy_count = signal(0_u32);
+    let pending = signal(false);
+    view()
+        .gap_2()
+        .child(
+            icon_button()
+                .icon(Lucide::Plus)
+                .accessible("Add card")
+                .variant(Variant::Default)
+                .size(Size::Md)
+                .on_press(move || added.update(|n| *n += 1)),
+        )
+        .child(
+            icon_button()
+                .icon(Lucide::Lock)
+                .accessible("Locked action")
+                .disabled(true)
+                .on_press(move || locked.update(|n| *n += 1)),
+        )
+        .child(
+            icon_button()
+                .icon(Lucide::RefreshCw)
+                .accessible("Sync now")
+                .pending(pending)
+                .on_press(move || {
+                    busy_count.update(|n| *n += 1);
+                    pending.set(true);
+                }),
+        )
+        .child(text(move || {
+            format!(
+                "added={} locked={} busy={}",
+                added.get(),
+                locked.get(),
+                busy_count.get()
+            )
+        }))
+}
+
+#[test]
+fn icon_button_exposes_accessible_label_and_respects_disabled_and_pending() -> Result<(), String> {
+    let mut app = desktop_app::<IconButtonProbe>();
+    app.wait_for("added=0 locked=0 busy=0")?;
+
+    app.press("role:button[Add card]")?;
+    app.wait_for("added=1 locked=0 busy=0")?;
+
+    assert!(!app.screen().enabled("role:button[Locked action]")?);
+    assert!(app.press("role:button[Locked action]").is_err());
+    app.wait_for("added=1 locked=0 busy=0")?;
+
+    app.press("role:button[Sync now]")?;
+    app.wait_for("added=1 locked=0 busy=1")?;
+    assert!(app.screen().accessibility_state("role:button[Sync now]")?.busy);
+    app.press("role:button[Sync now]")?;
+    app.wait_for("added=1 locked=0 busy=1")?;
+    Ok(())
+}
+
+#[component]
+fn DashedCardProbe() -> impl IntoElement {
+    typr::ui::tokens::install();
+    let created = signal(0_u32);
+    let locked = signal(0_u32);
+    view()
+        .gap_2()
+        .child(
+            dashed_card()
+                .label("New card")
+                .icon(Some(Lucide::Plus.into()))
+                .on_press(move || created.update(|n| *n += 1)),
+        )
+        .child(
+            dashed_card()
+                .label("Disabled card")
+                .disabled(true)
+                .on_press(move || locked.update(|n| *n += 1)),
+        )
+        .child(text(move || {
+            format!("created={} locked={}", created.get(), locked.get())
+        }))
+}
+
+#[test]
+fn dashed_card_exposes_button_role_and_fires_on_press() -> Result<(), String> {
+    let mut app = desktop_app::<DashedCardProbe>();
+    app.wait_for("created=0 locked=0")?;
+    app.press("role:button[New card]")?;
+    app.wait_for("created=1 locked=0")?;
+
+    assert!(!app.screen().enabled("role:button[Disabled card]")?);
+    assert!(app.press("role:button[Disabled card]").is_err());
+    app.wait_for("created=1 locked=0")?;
     Ok(())
 }

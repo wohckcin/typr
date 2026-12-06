@@ -7,12 +7,14 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
-use nsh_base::button as base_button;
-use nsh_core::element::{JsObject, Prop, PropEnum, Renderer};
+use nsh_base::{ButtonElement as BaseButtonElement, button as base_button};
+use nsh_core::element::{ImageSrc, JsObject, Prop, PropEnum, Renderer};
 use nsh_core::prelude::*;
 
 use crate::ui::{
-    motion::{self, PRESS_SCALE},
+    elevation,
+    icons::{self, IconSize},
+    motion::{self, PRESS_SCALE, PRESS_SCALE_ICON},
     size::Size,
     tokens,
 };
@@ -31,6 +33,8 @@ pub enum Variant {
     /// An ordinary visible action.
     #[default]
     Default,
+    /// A high-contrast inverted call to action.
+    Inverted,
     /// A quiet toolbar or inline action.
     Ghost,
     /// An action that deletes or cannot be undone.
@@ -48,57 +52,58 @@ enum State {
 /// A fill by role, before the theme resolves it: what the control paints in a state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Fill {
-    /// The selection colour, at a percent of its strength.
-    Selection(u8),
-    /// The card surface.
-    Card,
-    /// The hover wash, at a percent of its strength.
-    Hover(u8),
-    /// Nothing at rest.
-    Clear,
-    /// The destructive colour, at a percent of its strength.
-    Destructive(u8),
+    /// Primary blue CTA fill across interaction states.
+    Primary(State),
+    /// Elevated default button fill across interaction states.
+    Button(State),
+    /// High-contrast inverted CTA fill across interaction states.
+    Inverted(State),
+    /// Ghost button fill across interaction states.
+    Ghost(State),
+    /// Soft red destructive fill across interaction states.
+    Destructive(State),
 }
 
 /// A fill's colour in the theme.
 fn resolve(fill: Fill) -> AdaptiveColor {
-    fn at(color: AdaptiveColor, percent: u8) -> AdaptiveColor {
-        color.opacity(f32::from(percent) / 100.0)
-    }
     match fill {
-        Fill::Selection(percent) => at(tokens::selection(), percent),
-        Fill::Card => tokens::card(),
-        Fill::Hover(percent) => at(tokens::hover(), percent),
-        Fill::Clear => at(tokens::background(), 0),
-        Fill::Destructive(percent) => at(tokens::destructive(), percent),
+        Fill::Primary(State::Rest) => tokens::selection(),
+        Fill::Primary(State::Hover) => tokens::primary_hover(),
+        Fill::Primary(State::Press) => tokens::primary_active(),
+        Fill::Button(State::Rest) => tokens::button_surface(),
+        Fill::Button(State::Hover) => tokens::button_hover(),
+        Fill::Button(State::Press) => tokens::button_active(),
+        Fill::Inverted(State::Rest) => tokens::inverted(),
+        Fill::Inverted(State::Hover) => tokens::inverted_hover(),
+        Fill::Inverted(State::Press) => tokens::inverted_active(),
+        Fill::Ghost(State::Rest) => tokens::background().opacity(0.0),
+        Fill::Ghost(State::Hover) => tokens::sidebar_hover(),
+        Fill::Ghost(State::Press) => tokens::sidebar_selected(),
+        Fill::Destructive(State::Rest) => tokens::destructive_surface(),
+        Fill::Destructive(State::Hover) => tokens::destructive_hover(),
+        Fill::Destructive(State::Press) => tokens::destructive_active(),
     }
 }
 
 impl Variant {
-    /// The fill and the text colour the variant draws with at rest.
-    fn colors(self) -> (AdaptiveColor, AdaptiveColor) {
-        let text = match self {
-            Variant::Primary | Variant::Destructive => tokens::selection_foreground(),
+    /// The text and icon colour the variant draws with.
+    fn text_color(self) -> AdaptiveColor {
+        match self {
+            Variant::Primary => tokens::selection_foreground(),
             Variant::Default | Variant::Ghost => tokens::foreground(),
-        };
-        (resolve(self.fill(State::Rest)), text)
+            Variant::Inverted => tokens::inverted_foreground(),
+            Variant::Destructive => tokens::destructive(),
+        }
     }
 
-    /// What the control paints in `state`: a wash over the rest fill, deeper when pressed.
+    /// What the control paints in `state`: Mochi's state token per variant.
     fn fill(self, state: State) -> Fill {
-        match (self, state) {
-            (Variant::Primary, State::Rest) => Fill::Selection(100),
-            (Variant::Primary, State::Hover) => Fill::Selection(85),
-            (Variant::Primary, State::Press) => Fill::Selection(75),
-            (Variant::Destructive, State::Rest) => Fill::Destructive(100),
-            (Variant::Destructive, State::Hover) => Fill::Destructive(85),
-            (Variant::Destructive, State::Press) => Fill::Destructive(75),
-            (Variant::Default, State::Rest) => Fill::Card,
-            (Variant::Default, State::Hover) => Fill::Hover(100),
-            (Variant::Default, State::Press) => Fill::Hover(90),
-            (Variant::Ghost, State::Rest) => Fill::Clear,
-            (Variant::Ghost, State::Hover) => Fill::Hover(60),
-            (Variant::Ghost, State::Press) => Fill::Hover(90),
+        match self {
+            Variant::Primary => Fill::Primary(state),
+            Variant::Default => Fill::Button(state),
+            Variant::Inverted => Fill::Inverted(state),
+            Variant::Ghost => Fill::Ghost(state),
+            Variant::Destructive => Fill::Destructive(state),
         }
     }
 }
@@ -198,41 +203,41 @@ fn announce_pending(pending: Prop<bool>, announcement: Prop<SharedString>) {
     });
 }
 
-/// A button, filled with the variant's colours and sized from the scale.
-#[component]
-pub fn Button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl IntoElement {
-    announce_pending(props.pending, props.pending_announcement);
-
-    let variant = props.variant.get_untracked();
-    let sized = props.size.get_untracked();
-    let (fill, text_color) = variant.colors();
-
+/// Shared button chrome across [`Button`] and [`IconButton`]: Mochi's variant fills, borders,
+/// elevation, press scale (respecting reduced motion), disabled/pending blocking, and focus ring.
+#[allow(clippy::too_many_arguments)]
+fn styled_button(
+    variant: Variant,
+    sized: Size,
+    press_scale: f32,
+    disabled: Prop<bool>,
+    focusable_when_disabled: Option<Prop<bool>>,
+    pending: Prop<bool>,
+    accessible: impl Fn() -> Option<SharedString> + 'static,
+    on_press: impl Fn() + 'static,
+) -> BaseButtonElement {
     // NSH's `disabled(true)` removes a view from Tab order, so `focusable_when_disabled` and
     // `pending` keep `disabled(false)` on the base button while refusing presses and dimming
     // visually, matching ui-sdk.
-    let natively_disabled = move || props.disabled.get() && !props.focusable_when_disabled.get();
-    let blocked = computed(move || props.disabled.get() || props.pending.get());
-    let has_render = computed(move || props.render.with(Option::is_some));
+    let natively_disabled = move || {
+        disabled.get() && !focusable_when_disabled.is_some_and(|focusable| focusable.get())
+    };
+    let blocked = computed(move || disabled.get() || pending.get());
 
-    base_button()
+    let styled = base_button()
         .disabled(natively_disabled)
-        .busy(move || props.pending.get())
+        .busy(move || pending.get())
         .on_press(move || {
-            if !props.disabled.get_untracked() && !props.pending.get_untracked() {
-                cx.emit(ButtonEvent::Press);
+            if !disabled.get_untracked() && !pending.get_untracked() {
+                on_press();
             }
         })
-        .accessibility_label(move || props.accessible.get())
-        .min_h(sized.min_height())
-        .px(sized.pad_x())
-        .py(sized.pad_y())
+        .accessibility_label(accessible)
         .items_center()
         .justify_center()
         .rounded(sized.radius())
-        .bg(move || fill)
-        .text_color(move || text_color)
-        .border_1()
-        .border_color(tokens::border)
+        .bg(move || resolve(variant.fill(State::Rest)))
+        .text_color(move || variant.text_color())
         .transition_colors()
         .transition_transform()
         .duration(motion::INSTANT)
@@ -256,30 +261,127 @@ pub fn Button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl IntoElement {
             if reduce_motion() {
                 style
             } else {
-                style.scale(move || if blocked.get() { 1.0 } else { PRESS_SCALE })
+                style.scale(move || if blocked.get() { 1.0 } else { press_scale })
             }
         })
         .focus_visible(tokens::focus_ring)
         .opacity(move || if blocked.get() { 0.5_f32 } else { 1.0_f32 })
-        .disabled_style(|style| style.opacity(0.5))
-        .child(dynamic(move || {
-            if has_render.get() {
-                let render = props.render.get()?;
-                let state = ButtonState {
-                    disabled: props.disabled.get(),
-                    pending: props.pending.get(),
-                    error: props.error.get(),
-                };
-                Some(render.render("content", state).into_element())
-            } else {
-                Some(
-                    sized
-                        .text(props.label)
-                        .text_color(move || text_color)
-                        .into_element(),
-                )
-            }
-        }))
+        .disabled_style(|style| style.opacity(0.5));
+
+    match variant {
+        Variant::Primary => elevation::button(styled)
+            .border_1()
+            .border_color(tokens::primary_border),
+        Variant::Default => elevation::button(styled)
+            .border_1()
+            .border_b(px(2.0))
+            .border_color(tokens::button_border),
+        Variant::Inverted => elevation::inverted_button(styled),
+        Variant::Destructive => styled
+            .border_1()
+            .border_color(tokens::destructive_border),
+        Variant::Ghost => styled,
+    }
+}
+
+/// A button, filled with the variant's colours and sized from the scale.
+#[component]
+pub fn Button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl IntoElement {
+    announce_pending(props.pending, props.pending_announcement);
+
+    let variant = props.variant.get_untracked();
+    let sized = props.size.get_untracked();
+    let has_render = computed(move || props.render.with(Option::is_some));
+
+    styled_button(
+        variant,
+        sized,
+        PRESS_SCALE,
+        props.disabled,
+        Some(props.focusable_when_disabled),
+        props.pending,
+        move || props.accessible.get(),
+        move || cx.emit(ButtonEvent::Press),
+    )
+    .min_h(sized.min_height())
+    .px(sized.pad_x())
+    .py(sized.pad_y())
+    .child(dynamic(move || {
+        if has_render.get() {
+            let render = props.render.get()?;
+            let state = ButtonState {
+                disabled: props.disabled.get(),
+                pending: props.pending.get(),
+                error: props.error.get(),
+            };
+            Some(render.render("content", state).into_element())
+        } else {
+            Some(
+                sized
+                    .text(props.label)
+                    .text_color(move || variant.text_color())
+                    .into_element(),
+            )
+        }
+    }))
+}
+
+/// An icon-only button's props.
+#[derive(Clone, PartialEq, Props)]
+#[non_exhaustive]
+pub struct IconButtonProps {
+    /// The icon glyph drawn inside the button (for example `Lucide::Plus`).
+    pub icon: Prop<SharedString>,
+    /// What screen readers say for this icon-only button.
+    pub accessible: Prop<SharedString>,
+    /// What it is for: the variant sets its colours.
+    #[prop(default)]
+    pub variant: Prop<Variant>,
+    /// How large it is: square frame and icon tier together.
+    #[prop(default)]
+    pub size: Prop<Size>,
+    /// Whether presses do nothing and the button leaves Tab order.
+    #[prop(default)]
+    pub disabled: Prop<bool>,
+    /// Whether the button's action is still running. Keeps focus, sets `busy`, and ignores
+    /// presses meanwhile.
+    #[prop(default)]
+    pub pending: Prop<bool>,
+}
+
+/// What an icon button reports.
+#[derive(Event)]
+pub enum IconButtonEvent {
+    /// Pressed while neither disabled nor pending.
+    Press,
+}
+
+/// A compact square icon button with a required accessible label and icon press scale.
+#[component]
+pub fn IconButton(props: IconButtonProps, cx: Scope<IconButtonEvent>) -> impl IntoElement {
+    let variant = props.variant.get_untracked();
+    let sized = props.size.get_untracked();
+    let icon_size = match sized {
+        Size::Sm => IconSize::Sm,
+        Size::Md => IconSize::Md,
+        Size::Lg => IconSize::Lg,
+    };
+
+    styled_button(
+        variant,
+        sized,
+        PRESS_SCALE_ICON,
+        props.disabled,
+        None,
+        props.pending,
+        move || Some(props.accessible.get()),
+        move || cx.emit(IconButtonEvent::Press),
+    )
+    .size(sized.min_height())
+    .child(
+        icons::icon(move || ImageSrc::from(props.icon.get()), icon_size)
+            .text_color(move || variant.text_color()),
+    )
 }
 
 /// A press target drawn as its own children, for a card that is more than a label: a grid tile
@@ -346,6 +448,7 @@ mod tests {
         for variant in [
             Variant::Primary,
             Variant::Default,
+            Variant::Inverted,
             Variant::Ghost,
             Variant::Destructive,
         ] {
@@ -361,7 +464,13 @@ mod tests {
     #[test]
     fn the_press_fill_is_mapped_without_motion() {
         // Reduced motion skips the scale only, so the fills stay apart whatever the setting says.
-        for variant in [Variant::Primary, Variant::Default, Variant::Ghost] {
+        for variant in [
+            Variant::Primary,
+            Variant::Default,
+            Variant::Inverted,
+            Variant::Ghost,
+            Variant::Destructive,
+        ] {
             assert_ne!(
                 variant.fill(State::Hover),
                 variant.fill(State::Press),
