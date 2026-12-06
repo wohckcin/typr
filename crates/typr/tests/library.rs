@@ -17,6 +17,19 @@ fn cards_in(snapshot: &Snapshot, key: Option<&str>, now: i64) -> Vec<CardSummary
     workspace_cards(snapshot, key, &filter, ViewMode::Grid, now)
 }
 
+#[test]
+fn find_matches_folds_and_counts() {
+    use typr::pages::column::find_matches;
+    let text = "Canción y canción";
+    let found = find_matches(text, "cancion");
+    assert_eq!(found.len(), 2);
+    assert_eq!(&text[found[0].clone()], "Canción");
+    assert_eq!(&text[found[1].clone()], "canción");
+    assert!(find_matches(text, "").is_empty());
+    // Matches do not overlap.
+    assert_eq!(find_matches("aaa", "aa").len(), 1);
+}
+
 fn card(id: i64, deck: i64, preview: &str, pinned: bool, position: i64) -> CardSummary {
     let mut card = CardSummary::default();
     card.id = id;

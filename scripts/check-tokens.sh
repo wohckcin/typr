@@ -21,6 +21,7 @@ screens=(
   crates/typr/src/components/child_decks.rs
   crates/typr/src/components/deck_header.rs
   crates/typr/src/components/filter_popover.rs
+  crates/typr/src/pages/column.rs
   crates/typr/src/pages/grid.rs
   crates/typr/src/pages/library.rs
   crates/typr/src/pages/list.rs

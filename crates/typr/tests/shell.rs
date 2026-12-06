@@ -2260,3 +2260,85 @@ fn arrow_keys_follow_list_order() -> Result<(), String> {
     }
     Ok(())
 }
+
+/// Two cards in one deck, numbered so the Column view reads alfa first; alfa's second side repeats
+/// a word the find row can count.
+fn column_on_disk(name: &str) -> std::path::PathBuf {
+    use typr_core::store::{Command, Db, Outcome};
+    let root = library_on_disk(name);
+    let db = Db::open(&root.join("typr.sqlite3")).unwrap();
+    let deck = db.snapshot().unwrap().decks[0].id;
+    for (at, markdown) in [(1, "alfa\n---\nCanción y canción"), (2, "beta\n---\ndos")] {
+        match db.apply(
+            &Command::CreateCard {
+                deck,
+                markdown: markdown.to_owned(),
+            },
+            1_000,
+        ) {
+            Ok(Outcome::Card(card)) => {
+                let moved = Command::MoveCardTo { card, position: at };
+                db.apply(&moved, 1_000).unwrap();
+            }
+            other => panic!("card: {other:?}"),
+        }
+    }
+    root
+}
+
+fn show_column(name: &str) -> Result<Headless, String> {
+    let mut app = open_library(&column_on_disk(name));
+    app.wait_for("role:button[Column]")?;
+    app.press("role:button[Column]")?;
+    app.wait_for("Find in card")?;
+    Ok(app)
+}
+
+#[test]
+fn column_find_reports_the_current_match() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let mut app = show_column("column-find")?;
+    app.wait_for("text:Canción y canción")?;
+    app.type_text("label:Find in card", "cancion")?;
+    app.wait_for("text:1 of 2")?;
+    app.press("role:button[Next match]")?;
+    app.wait_for("text:2 of 2")?;
+    app.press("role:button[Next match]")?;
+    app.wait_for("text:1 of 2")?;
+    app.press("role:button[Previous match]")?;
+    app.wait_for("text:2 of 2")?;
+    Ok(())
+}
+
+#[test]
+fn column_find_says_no_match() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let mut app = show_column("column-nomatch")?;
+    app.type_text("label:Find in card", "zzz")?;
+    app.wait_for("text:No match")?;
+    Ok(())
+}
+
+#[test]
+fn column_edit_opens_the_editor() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let mut app = show_column("column-edit")?;
+    app.wait_for("text:Canción y canción")?;
+    app.press("role:button[Edit]")?;
+    app.wait_for("Attach image…")?;
+    Ok(())
+}
+
+#[test]
+fn arrow_keys_follow_column_order() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let mut app = show_column("column-arrows")?;
+    // The first card is chosen without a key: its second side is on the right.
+    app.wait_for("text:Canción y canción")?;
+    app.press_key("down")?;
+    app.wait_for("text:dos")?;
+    app.wait_for_gone("text:Canción y canción", FIVE)?;
+    app.press_key("up")?;
+    app.wait_for("text:Canción y canción")?;
+    Ok(())
+}

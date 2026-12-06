@@ -29,6 +29,7 @@ use crate::components::sidebar::{
     Action, Group, Naming, Sidebar, deck_of_key, due_counts, items_from, key_of_selection, sidebar,
     view_of_key,
 };
+use crate::pages::column::column as column_page;
 use crate::pages::diagnostics::{SlowCommand, diagnostics};
 use crate::pages::grid::{Tile, both_ways, grid, tile_of};
 use crate::pages::library::{
@@ -136,15 +137,22 @@ pub fn shell_over(
     );
     let study_ctl = StudyController::new(bridge.clone(), snapshot_signal, screen, state);
 
-    let tiles = computed(move || {
+    let cards = computed(move || {
         let snapshot = snapshot_signal.get();
         let now = SystemClock.now_ms();
         let key = state.selected_key();
         let view = view_of(&snapshot, key.as_deref(), scope_view.get());
         workspace_cards(&snapshot, key.as_deref(), &filter.get(), view, now)
-            .iter()
-            .map(|card| tile_of(card, now, both_ways(&snapshot, card)))
-            .collect::<Vec<_>>()
+    });
+    let tiles = computed(move || {
+        let snapshot = snapshot_signal.get();
+        let now = SystemClock.now_ms();
+        cards.with(|cards| {
+            cards
+                .iter()
+                .map(|card| tile_of(card, now, both_ways(&snapshot, card)))
+                .collect::<Vec<_>>()
+        })
     });
 
     // The appearance the window follows is the library's `theme`, not `nsh.json`'s. One effect
@@ -344,6 +352,8 @@ pub fn shell_over(
                 let pin_bridge = archive_bridge.clone();
                 let reverse_bridge = archive_bridge.clone();
                 let list_open = editor_open.clone();
+                let column_open = editor_open.clone();
+                let column_bridge = archive_bridge.clone();
                 let list_delete = nav_delete.clone();
                 let grid_view = move || {
                     let (new_card, open, delete) = (new_card.clone(), open.clone(), delete.clone());
@@ -385,8 +395,23 @@ pub fn shell_over(
                     )
                     .into_element()
                 };
+                let column_view = move || {
+                    let edit = column_open.clone();
+                    let column_bridge = column_bridge.clone();
+                    column_page(
+                        tiles,
+                        cards,
+                        selection,
+                        move |id: Id| edit.open(id),
+                        move |card: Id, reverse: Option<bool>| {
+                            let command = Command::SetCardReverse { card, reverse };
+                            submit_then(&column_bridge, state, command, |_| {});
+                        },
+                    )
+                    .into_element()
+                };
                 column
-                    .child(view_switch(view_memo, grid_view, list_view))
+                    .child(view_switch(view_memo, grid_view, list_view, column_view))
                     .into_element()
             });
             view()
@@ -711,9 +736,11 @@ pub(crate) fn view_switch(
     view: Memo<ViewMode>,
     grid: impl Fn() -> AnyElement + 'static,
     list: impl Fn() -> AnyElement + 'static,
+    column: impl Fn() -> AnyElement + 'static,
 ) -> impl IntoElement {
     dynamic(move || match view.get() {
         ViewMode::List => list(),
+        ViewMode::Column => column(),
         _ => grid(),
     })
 }

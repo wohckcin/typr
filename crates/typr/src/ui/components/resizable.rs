@@ -29,13 +29,47 @@ pub fn sidebar_split(
     side: impl IntoElement + 'static,
     main: impl IntoElement + 'static,
 ) -> impl IntoElement {
+    split(
+        "Resize sidebar",
+        open,
+        width,
+        tokens::sidebar_min_width()..tokens::sidebar_max_width(),
+        side,
+        main,
+    )
+}
+
+/// The Column view's list beside the card, split by a draggable edge within the list's own range.
+pub fn column_split(
+    width: Signal<Points>,
+    side: impl IntoElement + 'static,
+    main: impl IntoElement + 'static,
+) -> impl IntoElement {
+    split(
+        "Resize list",
+        signal(true),
+        width,
+        tokens::column_list_min_width()..tokens::column_list_max_width(),
+        side,
+        main,
+    )
+}
+
+fn split(
+    label: &'static str,
+    open: Signal<bool>,
+    width: Signal<Points>,
+    range: std::ops::Range<Points>,
+    side: impl IntoElement + 'static,
+    main: impl IntoElement + 'static,
+) -> impl IntoElement {
     h_resizable()
-        .handle_accessibility_label(Some("Resize sidebar".into()))
+        .handle_accessibility_label(Some(label.into()))
         .handle_style(handle_line)
         .child(
             resizable_panel()
                 .size(move || Some(width.get()))
-                .size_range(tokens::sidebar_min_width()..tokens::sidebar_max_width())
+                .size_range(range.clone())
                 .fixed(true)
                 .visible(move || open.get())
                 .on_resize(move |size: &Points| width.set(*size))

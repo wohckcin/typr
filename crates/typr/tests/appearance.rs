@@ -18,6 +18,7 @@ use typr_core::session::{Entry, Queue, Session};
 
 use typr::components::embed::embedded;
 use typr::components::sidebar::{Action, Group, Item, Sidebar, sidebar};
+use typr::pages::column::column;
 use typr::pages::diagnostics::{SlowCommand, diagnostics};
 use typr::pages::editor::editor;
 use typr::pages::grid::{Tile, grid};
@@ -151,6 +152,23 @@ fn GridScreen() -> impl IntoElement {
 }
 
 #[component]
+fn ColumnScreen() -> impl IntoElement {
+    typr::ui::tokens::install();
+    column(
+        computed(|| vec![Tile::new(1, "Front")]),
+        computed(|| {
+            let mut card = typr_core::model::CardSummary::default();
+            card.id = 1;
+            card.markdown = "Front".to_owned();
+            vec![card]
+        }),
+        signal(Some(1)),
+        |_| {},
+        |_, _| {},
+    )
+}
+
+#[component]
 fn ListScreen() -> impl IntoElement {
     typr::ui::tokens::install();
     list(
@@ -265,6 +283,13 @@ check!(
     "grid",
     GridScreen,
     "text:Front",
+    Token::Foreground
+);
+check!(
+    appearance_column,
+    "column",
+    ColumnScreen,
+    "text:Front >> nth=0",
     Token::Foreground
 );
 check!(
@@ -432,6 +457,7 @@ check!(
 #[test]
 fn every_screen_has_a_light_and_dark_check() {
     let checked = [
+        "column",
         "diagnostics",
         "editor",
         "grid",

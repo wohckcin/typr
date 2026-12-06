@@ -1,6 +1,7 @@
 //! The app's pages. Each file is one page, built only from `crate::ui` components, the app's own
 //! `crate::components` and the tokens.
 
+pub mod column;
 pub mod diagnostics;
 pub mod editor;
 pub mod grid;
@@ -15,6 +16,7 @@ pub mod trash;
 /// Every page module, by file name. The appearance check compares its own list with this one, so a
 /// page added here without a light/dark check fails by name.
 pub const NAMES: &[&str] = &[
+    "column",
     "diagnostics",
     "editor",
     "grid",
