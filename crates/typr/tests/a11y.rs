@@ -113,7 +113,7 @@ fn the_library_names_every_control_and_survives_the_keyboard() -> Result<(), Str
     app.wait_for("role:treeitem[Spanish]")?;
     app.wait_for("role:button[Settings]")?;
     // Each row's name is its label alone: the glyph before it has no name of its own.
-    app.wait_for("role:treeitem[Inbox]")?;
+    app.wait_for("role:treeitem[Home]")?;
     app.wait_for("role:button[Trash]")?;
     keyboard_pass(&mut app, "Spanish")
 }

@@ -44,12 +44,16 @@ fn start() -> Headless {
 #[test]
 fn the_decks_of_the_library_are_listed_with_their_due_counts() -> Result<(), String> {
     let mut app = start();
-    // The decks are one tree, and a row's due count rides in its label: the base element gives a
-    // row no trailing slot.
-    app.wait_for("Spanish 1")?;
+    // The decks are one tree, and a row's due count is its badge, not part of its name.
+    app.wait_for("role:treeitem[Spanish]")?;
     assert!(app.screen().shows("Biology"));
-    // The due card is in Verbs, so Spanish above it counts it too.
-    assert!(app.screen().shows("Verbs 1"));
+    // The due card is in Verbs, so Spanish above it counts it too: a badge on each.
+    app.wait_for("role:treeitem[Verbs]")?;
+    assert_eq!(
+        app.screen().count("text:/^1$/")?,
+        3,
+        "Due today, Spanish and Verbs"
+    );
     Ok(())
 }
 
@@ -68,9 +72,14 @@ fn a_parent_deck_counts_the_cards_due_under_it() -> Result<(), String> {
         typr::shell::shell(snapshot, true)
     }
     let mut app = Headless::start(EngineConfig::new(Root::of::<TwoDue>())).unwrap();
-    // The count rides in the row's label, and a parent counts what sits under it.
-    app.wait_for("Spanish 2")?;
-    app.wait_for("Verbs 2")?;
+    // The count is the row's badge, and a parent counts what sits under it.
+    app.wait_for("role:treeitem[Spanish]")?;
+    app.wait_for("role:treeitem[Verbs]")?;
+    assert_eq!(
+        app.screen().count("text:/^2$/")?,
+        3,
+        "Due today, Spanish and Verbs"
+    );
     Ok(())
 }
 
@@ -114,7 +123,7 @@ fn the_settings_row_opens_settings_and_escape_returns() -> Result<(), String> {
     app.wait_for("New cards a day")?;
     app.press_key("escape")?;
     app.wait_for_gone("New cards a day", std::time::Duration::from_secs(5))?;
-    app.wait_for("Spanish 1")?;
+    app.wait_for("role:treeitem[Spanish]")?;
     Ok(())
 }
 

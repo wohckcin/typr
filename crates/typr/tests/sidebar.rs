@@ -63,6 +63,12 @@ fn probe(open: bool) -> impl IntoElement {
                 .label("Refresh")
                 .on_press(move || state.refresh(fixture())),
         )
+        .child(
+            typr::ui::button::button()
+                .variant(typr::ui::button::Variant::Ghost)
+                .label("Forget")
+                .on_press(move || last.set(String::from("none"))),
+        )
 }
 
 #[component]
@@ -361,7 +367,6 @@ fn a_sub_deck_is_named_under_the_selected_deck() -> Result<(), String> {
         last(&app),
         "last=CreateDeck { parent: Some(1), name: \"Verbs2\" }"
     );
-    app.wait_for("Sub-deck name").err();
     app.wait_for_gone("text:Sub-deck name", GONE)?;
     Ok(())
 }
@@ -405,6 +410,9 @@ fn opening_deck_actions_does_not_fold_or_reselect() -> Result<(), String> {
     let mut app = open();
     select_spanish(&mut app)?;
     app.wait_for("Verbs")?;
+    // Forget the Select that choosing the deck reported, so a second one would show.
+    app.press("Forget")?;
+    app.wait_for("text:last=none")?;
     app.press("Deck actions")?;
     app.wait_for("Rename")?;
     assert!(
@@ -412,10 +420,10 @@ fn opening_deck_actions_does_not_fold_or_reselect() -> Result<(), String> {
         "pressing the menu folded the deck"
     );
     assert!(app.screen().shows("selected=deck:1"));
-    assert!(
-        last(&app).starts_with("last=Select"),
-        "the press reported {}",
-        last(&app)
+    assert_eq!(
+        last(&app),
+        "last=none",
+        "pressing the menu reported an action"
     );
     Ok(())
 }
