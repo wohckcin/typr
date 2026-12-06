@@ -4,6 +4,7 @@
 pub mod button;
 pub mod checkbox;
 pub mod command;
+pub mod data_table;
 pub mod dialog;
 pub mod editor;
 pub mod input;

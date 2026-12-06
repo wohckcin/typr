@@ -12,6 +12,7 @@ pub mod list;
 pub mod notebook;
 pub mod settings;
 pub mod study;
+pub mod table;
 pub mod trash;
 
 /// Every page module, by file name. The appearance check compares its own list with this one, so a
@@ -28,5 +29,6 @@ pub const NAMES: &[&str] = &[
     "notebook",
     "settings",
     "study",
+    "table",
     "trash",
 ];

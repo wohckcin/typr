@@ -39,6 +39,7 @@ use crate::pages::library::{
 use crate::pages::list::list;
 use crate::pages::notebook::notebook;
 use crate::pages::settings::{LibraryInfo, Values, settings};
+use crate::pages::table::table;
 use crate::ui::{
     button::{Variant, action, button, icon_button},
     dialog,
@@ -369,6 +370,7 @@ pub fn shell_over(
                 let column_bridge = archive_bridge.clone();
                 let list_delete = nav_delete.clone();
                 let notebook_open = editor_open.clone();
+                let table_open = editor_open.clone();
                 let notebook_nav = nav_delete.clone();
                 let notebook_insert = insert_card.clone();
                 let grid_view = move || {
@@ -441,6 +443,10 @@ pub fn shell_over(
                     )
                     .into_element()
                 };
+                let table_view = move || {
+                    let open = table_open.clone();
+                    table(cards, filter, selection, move |id: Id| open.open(id)).into_element()
+                };
                 column
                     .child(view_switch(
                         view_memo,
@@ -448,6 +454,7 @@ pub fn shell_over(
                         list_view,
                         column_view,
                         notebook_view,
+                        table_view,
                     ))
                     .into_element()
             });
@@ -779,19 +786,21 @@ fn delete_deck(
     });
 }
 
-/// The workspace body for the deck's view. A view without a module of its own shows the grid.
+/// The workspace body for the deck's view.
 pub(crate) fn view_switch(
     view: Memo<ViewMode>,
     grid: impl Fn() -> AnyElement + 'static,
     list: impl Fn() -> AnyElement + 'static,
     column: impl Fn() -> AnyElement + 'static,
     notebook: impl Fn() -> AnyElement + 'static,
+    table: impl Fn() -> AnyElement + 'static,
 ) -> impl IntoElement {
     dynamic(move || match view.get() {
         ViewMode::List => list(),
         ViewMode::Column => column(),
         ViewMode::Notebook => notebook(),
-        _ => grid(),
+        ViewMode::Table => table(),
+        ViewMode::Grid => grid(),
     })
 }
 

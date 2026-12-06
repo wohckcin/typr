@@ -1,0 +1,251 @@
+//! DataTable: `nsh_base`'s data table, drawn with the app's tokens. The base table owns scrolling,
+//! only making the rows in view, column resizing and what a screen reader hears; this names the
+//! columns and rows by the app's ids and paints the header, rows and selection.
+
+use nsh_base::text_view::PartStyle;
+use nsh_base::{
+    DataTable as BaseTable, DataTableColumn, DataTablePress, DataTableRows, DataTableSelection,
+    DataTableSort, DataTableSortDirection, DataTableStyles, data_table as base_table,
+};
+use nsh_core::element::{JsObject, Prop, StyleRefinement};
+use nsh_core::prelude::*;
+use typr_core::model::Id;
+
+use crate::ui::tokens;
+
+/// A column of a [`DataTable`].
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub struct Column {
+    /// Who it is: what a header press reports.
+    pub key: SharedString,
+    /// The words of its header.
+    pub title: SharedString,
+    /// Its starting width; a drag of its edge changes it.
+    pub width: Points,
+    /// Its header sorts.
+    #[prop(default)]
+    pub sortable: bool,
+}
+
+impl Column {
+    /// A column that does not sort.
+    pub fn new(
+        key: impl Into<SharedString>,
+        title: impl Into<SharedString>,
+        width: Points,
+    ) -> Self {
+        Self {
+            key: key.into(),
+            title: title.into(),
+            width,
+            sortable: false,
+        }
+    }
+
+    /// The column, sortable.
+    pub fn sortable(mut self) -> Self {
+        self.sortable = true;
+        self
+    }
+}
+
+/// The column the rows are ordered by, and which way.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub struct Sorted {
+    /// The column's key.
+    pub key: SharedString,
+    /// Largest first.
+    #[prop(default)]
+    pub descending: bool,
+}
+
+/// What a data table reports.
+#[derive(Debug, Clone, PartialEq, Event)]
+pub enum DataTableEvent {
+    /// A row was pressed: its id.
+    #[args(id)]
+    RowPressed(Id),
+    /// A sortable column's header was pressed: its key.
+    #[args(key)]
+    HeaderPressed(SharedString),
+}
+
+/// Props for [`DataTable`]: the app orders the rows and keeps the selection.
+#[derive(Clone, PartialEq, Props)]
+#[non_exhaustive]
+pub struct DataTableProps {
+    /// The columns, left to right.
+    #[prop(default)]
+    pub columns: Prop<Vec<Column>>,
+    /// The rows, already ordered: one text per column.
+    #[prop(default)]
+    pub rows: Prop<Vec<Vec<SharedString>>>,
+    /// The id of each row, in the rows' order.
+    #[prop(default)]
+    pub row_ids: Prop<Vec<Id>>,
+    /// The column the rows are ordered by, shown on its header.
+    #[prop(default)]
+    pub sorted: Prop<Option<Sorted>>,
+    /// The selected row's id.
+    #[prop(default)]
+    pub selected: Prop<Option<Id>>,
+    /// What a screen reader calls the table.
+    #[prop(default)]
+    pub accessibility_label: Prop<Option<SharedString>>,
+}
+
+/// The parts' looks: a recessed header in small muted type, rows over a hairline, the selected row
+/// filled.
+fn styles() -> DataTableStyles {
+    let part = |s: StyleRefinement| Some(PartStyle(s.into()));
+    let mut styles = DataTableStyles::default();
+    styles.header = part(
+        StyleRefinement::default()
+            .bg(tokens::canvas())
+            .border_b_1()
+            .border_color(tokens::border()),
+    );
+    styles.header_cell = part(
+        StyleRefinement::default()
+            .px_3()
+            .text_xs()
+            .text_color(tokens::muted_foreground()),
+    );
+    styles.row = part(
+        StyleRefinement::default()
+            .bg(tokens::background())
+            .border_b_1()
+            .border_color(tokens::border()),
+    );
+    styles.row_hover = part(StyleRefinement::default().bg(tokens::hover()));
+    styles.row_selected = part(
+        StyleRefinement::default()
+            .bg(tokens::selection())
+            .text_color(tokens::selection_foreground()),
+    );
+    styles.cell = part(
+        StyleRefinement::default()
+            .px_3()
+            .text_sm()
+            .text_color(tokens::foreground()),
+    );
+    styles
+}
+
+/// A table of the app's rows that scrolls over any number of them, selecting by id.
+#[component]
+pub fn DataTable(props: DataTableProps, cx: Scope<DataTableEvent>) -> impl IntoElement {
+    // The widths the user dragged to, by key; a column not dragged keeps its own.
+    let widths = signal(Vec::<(SharedString, Points)>::new());
+    let table = component_ref::<BaseTable>();
+    let columns = move || {
+        let dragged = widths.get();
+        props.columns.with(|columns| {
+            columns
+                .iter()
+                .map(|c| {
+                    let mut column = DataTableColumn::default();
+                    column.key = c.key.clone();
+                    column.title = Some(c.title.clone());
+                    column.width = Some(
+                        dragged
+                            .iter()
+                            .find(|(k, _)| *k == c.key)
+                            .map_or(c.width, |(_, w)| *w),
+                    );
+                    column.sortable = c.sortable;
+                    column
+                })
+                .collect::<Vec<_>>()
+        })
+    };
+    let data = move || {
+        let rows = props.rows.get();
+        let keys: Vec<SharedString> = props
+            .columns
+            .with(|c| c.iter().map(|c| c.key.clone()).collect());
+        keys.iter()
+            .enumerate()
+            .fold(DataTableRows::new(rows.len()), |data, (at, key)| {
+                data.texts(
+                    key,
+                    rows.iter()
+                        .map(|row| row.get(at).cloned().unwrap_or_default()),
+                )
+            })
+    };
+    let selection = move || {
+        let selected = props.selected.get()?;
+        let row = props
+            .row_ids
+            .with(|ids| ids.iter().position(|id| *id == selected))?;
+        let mut selection = DataTableSelection::default();
+        selection.row = Some(row as u32);
+        Some(selection)
+    };
+    let sort = move || {
+        props.sorted.get().map(|s| {
+            let mut sort = DataTableSort::default();
+            sort.key = s.key;
+            sort.direction = if s.descending {
+                DataTableSortDirection::Descending
+            } else {
+                DataTableSortDirection::Ascending
+            };
+            sort
+        })
+    };
+    let key_at = move |column: u32| props.columns.with(|c| c.get(column as usize).cloned());
+    base_table()
+        .component_ref(&table)
+        .flex_1()
+        .columns(columns)
+        .data(data)
+        .row_height(tokens::list_row_min_height())
+        .font_size(tokens::points(14.0))
+        .sort(sort)
+        .selection(selection)
+        .column_selectable(false)
+        .movable_columns(false)
+        .accessibility_label(move || props.accessibility_label.get())
+        // Read where the theme is in force, so the parts take the installed tokens.
+        .styles(styles)
+        .on_row_press(move |press: &DataTablePress| {
+            // The keys stay the workspace's, so the arrows go on from the row the press chose.
+            if let Some(api) = table.api::<nsh_base::DataTableApi>() {
+                api.blur();
+            }
+            if let Some(id) = props
+                .row_ids
+                .with(|ids| ids.get(press.row as usize).copied())
+            {
+                cx.emit(DataTableEvent::RowPressed(id));
+            }
+        })
+        .on_column_press(move |press: &nsh_base::DataTableColumnPress| {
+            if let Some(api) = table.api::<nsh_base::DataTableApi>() {
+                api.blur();
+            }
+            if let Some(column) = key_at(press.column).filter(|c| c.sortable) {
+                cx.emit(DataTableEvent::HeaderPressed(column.key));
+            }
+        })
+        .on_sort_change(move |next: &Option<DataTableSort>| {
+            // The app decides the next order; the base table's cycle only names the column.
+            let key = next
+                .as_ref()
+                .map(|s| s.key.clone())
+                .or_else(|| props.sorted.get().map(|s| s.key));
+            if let Some(key) = key {
+                cx.emit(DataTableEvent::HeaderPressed(key));
+            }
+        })
+        .on_column_resize(move |event: &nsh_base::DataTableEvent| {
+            if let nsh_base::DataTableEvent::ColumnResize(key, width) = event {
+                widths.update(|w| {
+                    w.retain(|(k, _)| k != key);
+                    w.push((key.clone(), *width));
+                });
+            }
+        })
+}

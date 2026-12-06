@@ -28,6 +28,7 @@ use typr::pages::list::list;
 use typr::pages::notebook::notebook;
 use typr::pages::settings::{LibraryInfo, Values, settings};
 use typr::pages::study::study;
+use typr::pages::table::table;
 use typr::ui::toast::Toasts;
 
 /// The resolved style of the first text matching `selector`: font size in bits, weight, colour.
@@ -198,6 +199,25 @@ fn NotebookScreen() -> impl IntoElement {
 }
 
 #[component]
+fn TableScreen() -> impl IntoElement {
+    typr::ui::tokens::install();
+    table(
+        computed(|| {
+            let mut card = typr_core::model::CardSummary::default();
+            card.id = 1;
+            card.markdown = "Front".to_owned();
+            vec![card]
+        }),
+        signal(typr::pages::library::Filter::for_scope(
+            &Snapshot::default(),
+            None,
+        )),
+        signal(None),
+        |_| {},
+    )
+}
+
+#[component]
 fn EditorScreen() -> impl IntoElement {
     typr::ui::tokens::install();
     editor().saved("Question")
@@ -314,6 +334,13 @@ check!(
     appearance_notebook,
     "notebook",
     NotebookScreen,
+    "text:Front",
+    Token::Foreground
+);
+check!(
+    appearance_table,
+    "table",
+    TableScreen,
     "text:Front",
     Token::Foreground
 );
@@ -493,6 +520,7 @@ fn every_screen_has_a_light_and_dark_check() {
         "notebook",
         "settings",
         "study",
+        "table",
         "trash",
     ];
     assert_eq!(

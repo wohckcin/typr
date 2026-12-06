@@ -2485,3 +2485,121 @@ fn alt_down_steps_one_place_in_deck_order_past_a_pinned_card() -> Result<(), Str
     wait_for_order(&root, &["B", a, "C", "D"]);
     Ok(())
 }
+
+/// Two cards in a table, with what the table changes read out: the filter's order, the chosen card
+/// and the card opened.
+#[component]
+fn TableProbe() -> impl IntoElement {
+    use typr::pages::library::Filter;
+    typr::ui::tokens::install();
+    let filter = signal(Filter::for_scope(&Snapshot::default(), None));
+    let chosen = signal(None::<i64>);
+    let opened = signal(None::<i64>);
+    let cards = computed(|| {
+        [(1, "alfa"), (2, "beta")]
+            .into_iter()
+            .map(|(id, markdown)| {
+                let mut card = CardSummary::default();
+                card.id = id;
+                card.markdown = markdown.to_owned();
+                card.sides = 1;
+                card
+            })
+            .collect::<Vec<_>>()
+    });
+    view()
+        .flex_1()
+        .child(text(move || {
+            filter.with(|f| format!("sort={:?} dir={:?}", f.sort, f.dir))
+        }))
+        .child(text(move || {
+            format!("chosen={:?} opened={:?}", chosen.get(), opened.get())
+        }))
+        .child(typr::pages::table::table(
+            cards,
+            filter,
+            chosen,
+            move |id| opened.set(Some(id)),
+        ))
+}
+
+fn start_table() -> Result<Headless, String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<TableProbe>())).unwrap();
+    in_the_real_window(&mut app)?;
+    app.wait_for("text:alfa")?;
+    Ok(app)
+}
+
+#[test]
+fn the_table_lists_six_columns() -> Result<(), String> {
+    let mut app = start_table()?;
+    for title in [
+        "Card",
+        "Sides",
+        "Tags",
+        "Status / Due",
+        "Reviews",
+        "Updated",
+    ] {
+        app.wait_for(&format!("text:{title}"))?;
+    }
+    Ok(())
+}
+
+#[test]
+fn a_header_press_sorts_then_flips() -> Result<(), String> {
+    let mut app = start_table()?;
+    app.press("text:Status / Due")?;
+    app.wait_for("text:sort=DueDate dir=Ascending")?;
+    app.press("text:Status / Due")?;
+    app.wait_for("text:sort=DueDate dir=Descending")?;
+    // The header's sort button flips it once, not once for it and again for the title under it.
+    app.press("id:sort:due")?;
+    app.wait_for("text:sort=DueDate dir=Ascending")?;
+    Ok(())
+}
+
+#[test]
+fn an_unsortable_header_does_nothing() -> Result<(), String> {
+    let mut app = start_table()?;
+    app.wait_for("text:sort=LastEdited dir=Descending")?;
+    app.press("text:Tags")?;
+    app.press("text:Sides")?;
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    app.wait_for("text:sort=LastEdited dir=Descending")?;
+    Ok(())
+}
+
+#[test]
+fn pressing_a_selected_row_opens_it() -> Result<(), String> {
+    let mut app = start_table()?;
+    app.press("text:beta")?;
+    app.wait_for("text:chosen=Some(2) opened=None")?;
+    app.press("text:beta")?;
+    app.wait_for("text:chosen=Some(2) opened=Some(2)")?;
+    Ok(())
+}
+
+#[test]
+fn arrow_keys_follow_table_order() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let mut app = open_library(&filter_on_disk("table-arrows"));
+    let names = ["alfa", "beta", "gamma", "gato"];
+    app.wait_for("gamma")?;
+    app.press("role:button[Table]")?;
+    app.wait_for("text:Status / Due")?;
+    let drawn = drawn_order(&app, &names);
+    assert_eq!(drawn, ["alfa", "gamma", "beta", "gato"]);
+    // A press chooses the first row; the keys go on from it, not from inside the table.
+    app.press("text:alfa")?;
+    for name in &drawn[1..] {
+        app.press_key("down")?;
+        app.press_key("enter")?;
+        app.wait_for("Attach image…")?;
+        app.wait_for(&format!("text:{name}"))?;
+        app.press_key("escape")?;
+        app.wait_for_gone("Attach image…", FIVE)?;
+        app.wait_for("text:Status / Due")?;
+    }
+    Ok(())
+}
