@@ -14,11 +14,13 @@ use crate::pages::editor::{cover_box, image_reference, resolve_images};
 use crate::pages::keymap::keystroke_of;
 use crate::ui::{
     button::{Variant, action, button, icon_button},
+    icons::{self, IconSize},
+    input::{InputSubmit, InputValueChange, input},
     menu::{Entry as MenuEntry, menu_of},
     progress::{ProgressTone, progress},
     separator::separator,
     size::Size,
-    status::{badge, keycap},
+    status::keycap,
     surface::surface,
     text_view::text_view,
     tokens,
@@ -65,6 +67,48 @@ impl Default for Review {
             on_action: std::rc::Rc::new(|_| {}),
         }
     }
+}
+
+/// `Save as view…`, which opens a field for the name; `Save` stays off while the name is empty.
+fn save_as_view(on_action: std::rc::Rc<dyn Fn(ReviewAction)>) -> impl IntoElement {
+    let naming = signal(false);
+    let draft = signal(SharedString::default());
+    let save = move || {
+        let name = draft.get_untracked().trim().to_owned();
+        if !name.is_empty() {
+            on_action(ReviewAction::SaveView(name));
+            naming.set(false);
+        }
+    };
+    dynamic(move || {
+        if !naming.get() {
+            return action(Variant::Ghost, "Save as view…", move || naming.set(true))
+                .into_element();
+        }
+        let save = save.clone();
+        let submit = save.clone();
+        view()
+            .flex_row()
+            .items_center()
+            .gap_2()
+            .child(
+                input()
+                    .size(Size::Sm)
+                    .placeholder("View name")
+                    .auto_focus(true)
+                    .value(move || Some(draft.get()))
+                    .on_value_change(move |ev: &InputValueChange| draft.set(ev.value.clone()))
+                    .on_submit(move |_: &InputSubmit| submit()),
+            )
+            .child(
+                button()
+                    .variant(Variant::Primary)
+                    .label("Save")
+                    .disabled(move || draft.get().trim().is_empty())
+                    .on_press(move || save()),
+            )
+            .into_element()
+    })
 }
 
 /// Reveals the answer when the face allows it. Grading is never offered before a reveal.
@@ -278,35 +322,47 @@ fn study_view(
         move || session.with(|s| s.borrow().current().map(|e| (e.card, e.prompt.clone())));
     let (edit_action, reset_action) = (on_action.clone(), on_action);
     let (leave_menu, settings_menu) = (on_leave.clone(), on_settings.clone());
-    let menu = menu_of(
-        icon_button()
-            .icon(Lucide::Ellipsis)
-            .accessible("Session menu")
-            .variant(Variant::Ghost)
-            .test_id("review-menu")
-            .on_press(|| {}),
-        vec![
-            MenuEntry::new(
+    // Rebuilt as the session moves, so a finished one drops the entries that act on a card.
+    let menu = dynamic(move || {
+        version.get();
+        let finished = session.with(|s| s.borrow().finished());
+        let mut entries = Vec::new();
+        if !finished {
+            let (edit, reset) = (edit_action.clone(), reset_action.clone());
+            entries.push(MenuEntry::new(
                 "Edit card",
                 Box::new(move || {
                     if let Some((card, _)) = current() {
-                        edit_action(ReviewAction::Edit(card));
+                        edit(ReviewAction::Edit(card));
                     }
                 }),
-            ),
-            MenuEntry::new(
+            ));
+            entries.push(MenuEntry::new(
                 "Reset history",
                 Box::new(move || {
                     if let Some((card, key)) = current() {
-                        reset_action(ReviewAction::ResetHistory(card, key));
+                        reset(ReviewAction::ResetHistory(card, key));
                     }
                 }),
-            ),
-            MenuEntry::new("Shuffle queue", Box::new(shuffle)),
-            MenuEntry::new("Settings", Box::new(settings_menu)),
-            MenuEntry::new("Leave session", Box::new(leave_menu)),
-        ],
-    );
+            ));
+        }
+        entries.push(MenuEntry::new("Shuffle queue", Box::new(shuffle)));
+        entries.push(MenuEntry::new("Settings", Box::new(settings_menu.clone())));
+        entries.push(MenuEntry::new(
+            "Leave session",
+            Box::new(leave_menu.clone()),
+        ));
+        menu_of(
+            icon_button()
+                .icon(Lucide::Ellipsis)
+                .accessible("Session menu")
+                .variant(Variant::Ghost)
+                .test_id("review-menu")
+                .on_press(|| {}),
+            entries,
+        )
+        .into_element()
+    });
     // The bar fills with what is answered; a forgotten card waiting to come back turns it red.
     let progress_row = dynamic(move || {
         version.get();
@@ -370,31 +426,50 @@ fn study_view(
             version.get();
             let finished = session.with(|s| s.borrow().finished());
             if finished {
-                // The summary: what was answered, how it went, and the way back.
-                let (reviewed, remembered, forgot) = session.with(|s| {
-                    let s = s.borrow();
-                    let grades = s.grades();
+                let cram = session.with(|s| s.borrow().mode() == Mode::Cram);
+                let (remembered, forgot) = session.with(|s| {
+                    let grades = s.borrow().grades().to_vec();
                     let remembered = grades.iter().filter(|g| **g == Grade::Remembered).count();
-                    (grades.len(), remembered, grades.len() - remembered)
+                    (remembered, grades.len() - remembered)
                 });
+                let answers = remembered + forgot;
+                // shortcut: "due now" is what the session held, not a fresh count of the library.
                 let due = session.with(|s| s.borrow().grades().len() + s.borrow().remaining());
-                let leave = on_leave.clone();
-                return view()
-                    .gap_3()
-                    .child(badge().label(format!("Session complete · {reviewed} reviewed")))
+                let stats = if cram {
+                    let noun = if answers == 1 { "answer" } else { "answers" };
+                    format!("{answers} {noun} · nothing was scheduled")
+                } else {
+                    format!("Remembered {remembered} · Forgot {forgot} · {due} due now")
+                };
+                let (leave, again) = (on_leave.clone(), review.on_action.clone());
+                let mut buttons = view().flex_row().gap_2().child(action(
+                    Variant::Primary,
+                    "Back to library",
+                    move || leave.clone()(),
+                ));
+                buttons = buttons.child(action(Variant::Default, "Cram", move || {
+                    again(ReviewAction::Cram)
+                }));
+                let mut card = surface()
+                    .p_8()
+                    .gap_4()
+                    .items_center()
+                    .test_id("review-summary")
                     .child(
-                        text(format!(
-                            "Remembered {remembered} · Forgot {forgot} · {due} due when you started"
-                        ))
-                        .text_sm()
-                        .text_color(tokens::foreground),
+                        icons::icon(Lucide::CircleCheck, IconSize::Lg).text_color(tokens::success),
                     )
-                    .child(view().flex_row().child(action(
-                        Variant::Default,
-                        "Back to the library",
-                        move || leave.clone()(),
-                    )))
-                    .into_element();
+                    .child(
+                        text("You're done!")
+                            .text_xl()
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(tokens::foreground),
+                    )
+                    .child(text(stats).text_sm().text_color(tokens::muted_foreground))
+                    .child(buttons);
+                if cram {
+                    card = card.child(save_as_view(review.on_action.clone()));
+                }
+                return card.into_element();
             }
             // A picture face is drawn here (the core's `lines` skips it): masked while it is the face
             // asked, uncovered once revealed. shortcut: one picture per card, drawn above its text.
@@ -482,7 +557,9 @@ fn study_view(
                 .child(dynamic(move || {
                     version.get();
                     let reveal_ok = session.with(|s| can_reveal(&s.borrow()));
-                    let pairs = if reveal_ok {
+                    let pairs = if session.with(|s| s.borrow().finished()) {
+                        vec![(Command::Leave, "Leave")]
+                    } else if reveal_ok {
                         vec![(Command::Reveal, "Show answer")]
                     } else {
                         vec![

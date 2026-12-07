@@ -536,12 +536,25 @@ pub fn shell_over(
     let screens = dynamic(move || {
         match screen.get() {
             Screen::Study(session) => {
-                // Tasks 6 and 7 give each action its doing.
-                let on_action: Rc<dyn Fn(ReviewAction)> = Rc::new(|action| match action {
-                    ReviewAction::Edit(_)
-                    | ReviewAction::ResetHistory(..)
-                    | ReviewAction::Cram
-                    | ReviewAction::SaveView(_) => {}
+                // Task 7 gives Edit and ResetHistory their doing.
+                let (cram, saved, bridge) = (cram.clone(), study_ctl.clone(), bridge.clone());
+                let on_action: Rc<dyn Fn(ReviewAction)> = Rc::new(move |action| match action {
+                    ReviewAction::Edit(_) | ReviewAction::ResetHistory(..) => {}
+                    ReviewAction::Cram => cram(),
+                    ReviewAction::SaveView(name) => {
+                        let Some(spec) = saved.last_cram() else {
+                            return;
+                        };
+                        let command = Command::CreateView {
+                            spec,
+                            name: name.clone(),
+                        };
+                        submit_then(&bridge, state, command, move |outcome| {
+                            if matches!(outcome, Outcome::View(_)) {
+                                results.push(format!("Saved view {name}").into());
+                            }
+                        });
+                    }
                 });
                 study_ctl.render(session, on_action).into_element()
             }

@@ -124,7 +124,7 @@ fn a_diagram_without_its_picture_still_reviews() -> Result<(), String> {
     app.press("role:button[Show answer]")?;
     app.wait_for("role:button[Remembered]")?;
     app.press("role:button[Remembered]")?;
-    app.wait_for("text:/Session complete · 1 reviewed/")?;
+    app.wait_for("text:You're done!")?;
     Ok(())
 }
 
@@ -210,7 +210,7 @@ fn a_grade_is_offered_only_after_the_reveal_and_completes_the_session() -> Resul
     app.press("role:button[Show answer]")?;
     app.wait_for("role:button[Remembered]")?;
     app.press("role:button[Remembered]")?;
-    app.wait_for("text:/Session complete · 1 reviewed/")?;
+    app.wait_for("text:You're done!")?;
     Ok(())
 }
 
@@ -248,7 +248,7 @@ fn a_refused_grade_leaves_the_card_answerable() -> Result<(), String> {
     app.wait_for("role:button[Remembered]")?;
     app.press("role:button[Remembered]")?;
     app.wait_for("role:button[Remembered]")?;
-    assert!(!app.screen().shows("Session complete"));
+    assert!(!app.screen().shows("You're done!"));
     app.wait_for("text:/was not saved/")?;
     Ok(())
 }
@@ -260,7 +260,7 @@ fn the_keyboard_reveals_and_grades_as_the_keymap_says() -> Result<(), String> {
     app.press_key("space")?;
     app.wait_for("role:button[Remembered]")?;
     app.press_key("j")?;
-    app.wait_for("text:/Session complete · 1 reviewed/")?;
+    app.wait_for("text:You're done!")?;
     Ok(())
 }
 
@@ -373,9 +373,26 @@ fn the_summary_reports_both_grades_and_the_way_back() -> Result<(), String> {
     app.wait_for("role:button[Show answer]")?;
     app.press("role:button[Show answer]")?;
     app.press("role:button[Remembered]")?;
-    app.wait_for("text:/Session complete · 1 reviewed/")?;
-    app.wait_for("text:/Remembered 1 · Forgot 0 · 1 due when you started/")?;
-    app.wait_for("role:button[Back to the library]")?;
+    app.wait_for("text:You're done!")?;
+    app.wait_for("text:/Remembered 1 · Forgot 0 · 1 due now/")?;
+    app.wait_for("role:button[Back to library]")?;
+    app.wait_for("role:button[Cram]")?;
+    // Nothing is left to edit or reset on the summary, so the menu leaves those two out.
+    app.press("id:review-menu")?;
+    app.wait_for("Shuffle queue")?;
+    assert!(!app.screen().shows("Edit card"));
+    assert!(!app.screen().shows("Reset history"));
+    Ok(())
+}
+
+#[test]
+fn a_cram_summary_says_nothing_was_scheduled() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<Cramming>())).unwrap();
+    app.wait_for("role:button[Show answer]")?;
+    app.press("role:button[Show answer]")?;
+    app.press("role:button[Remembered]")?;
+    app.wait_for("text:1 answer · nothing was scheduled")?;
+    app.wait_for("role:button[Save as view…]")?;
     Ok(())
 }
 

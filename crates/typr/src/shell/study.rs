@@ -31,6 +31,8 @@ pub(super) struct StudyController {
     version: Signal<u32>,
     refused: Signal<bool>,
     sidebar: Sidebar,
+    /// The spec of the cram on screen (or the last one run), which `Save as view…` stores.
+    last_cram: Signal<Option<ViewSpec>>,
     /// The header title of the session on screen, fixed when the session starts.
     title: Rc<RefCell<SharedString>>,
     /// The directory a card's attached pictures live in: the one the editor draws them from.
@@ -63,6 +65,7 @@ impl StudyController {
             version,
             refused,
             sidebar,
+            last_cram: signal(None),
             title: Rc::new(RefCell::new("Review".into())),
             attachments,
         }
@@ -146,6 +149,7 @@ impl StudyController {
     /// Crams the cards `spec` selects: one entry per prompt, whatever the schedule says. Does nothing
     /// when no card qualifies.
     pub(super) fn cram(&self, spec: ViewSpec) {
+        self.last_cram.set(Some(spec.clone()));
         let screen = self.screen;
         let version = self.version;
         let refused = self.refused;
@@ -176,6 +180,11 @@ impl StudyController {
                 screen.set(Screen::Study(Rc::new(RefCell::new(Session::cram(entries)))));
             })),
         );
+    }
+
+    /// The spec of the cram last started, if any.
+    pub(super) fn last_cram(&self) -> Option<ViewSpec> {
+        self.last_cram.get_untracked()
     }
 
     /// Renders an active study session wired to async grading through the store worker.

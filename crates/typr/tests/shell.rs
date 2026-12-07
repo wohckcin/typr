@@ -461,7 +461,7 @@ fn a_due_session_opens_from_the_library_and_grades_back_to_the_store() -> Result
     app.wait_for("role:button[Show answer]")?;
     app.press("role:button[Show answer]")?;
     app.press("role:button[Remembered]")?;
-    app.wait_for("text:/Session complete · 1 reviewed/")?;
+    app.wait_for("text:You're done!")?;
     // The grade reached the store: the card has a review recorded through the shell.
     let reader = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();
     let card = reader
@@ -515,8 +515,8 @@ fn a_slow_grade_is_recorded_on_the_diagnostics_screen() -> Result<(), String> {
     app.wait_for("role:button[Show answer]")?;
     app.press("role:button[Show answer]")?;
     app.press("role:button[Remembered]")?;
-    app.wait_for("text:/Session complete · 1 reviewed/")?;
-    app.press("Back to the library")?;
+    app.wait_for("text:You're done!")?;
+    app.press("Back to library")?;
     app.press("Settings")?;
     // The last settings row sits below the fold of the default window.
     app.set_viewport(Size {
@@ -1649,6 +1649,33 @@ fn x_crams_the_filtered_cards() -> Result<(), String> {
     app.wait_for("role:button[Show answer]")?;
     assert!(app.screen().shows("hola"));
     assert!(!app.screen().shows("gato"), "the search kept only hola");
+    Ok(())
+}
+
+#[test]
+fn saving_a_cram_as_a_view() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = two_cards_on_disk("cram-save-view");
+    let mut app = open_library(&root);
+    app.wait_for("gato")?;
+    app.press_key("x")?;
+    for _ in 0..2 {
+        app.wait_for("role:button[Show answer]")?;
+        app.press_key("space")?;
+        app.press_key("j")?;
+    }
+    app.wait_for("text:You're done!")?;
+    assert!(
+        !app.screen().shows("Exam drill"),
+        "a cram alone makes no view"
+    );
+    app.press("role:button[Save as view…]")?;
+    app.type_text("text:/^View name/", "Exam drill")?;
+    app.press("role:button[Save]")?;
+    app.press("Back to library")?;
+    app.press("Exam drill")?;
+    app.wait_for("role:button[gato]")?;
+    app.wait_for("role:button[hola]")?;
     Ok(())
 }
 
