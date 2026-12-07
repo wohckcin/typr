@@ -323,6 +323,16 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
         }
     };
     // The actions under the source: small buttons in a row that wraps, never stretched.
+    // A refused save is told beside the actions, and under the header where there are none.
+    let refused = move || {
+        dynamic(move || match save_error.get() {
+            Some(reason) => text(reason)
+                .text_xs()
+                .text_color(tokens::destructive)
+                .into_element(),
+            None => view().into_element(),
+        })
+    };
     let toolbar = {
         let root = root.clone();
         move || {
@@ -401,12 +411,28 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
                         .into_element(),
                     None => view().into_element(),
                 }))
+                .child(refused())
         }
     };
     let source_pane = move |padded: bool| {
         let pane = view().flex_1().gap_2();
         let pane = if padded { pane.px_8() } else { pane };
-        pane.child(source_editor::editor(
+        let table_template = table_template.clone();
+        // A templated card is edited through its fields, so they sit above the source in both modes.
+        pane.child(dynamic(move || match &table_template {
+            // The field table is the card's own only when a template is in force.
+            Some(template) => field_table(template.fields.clone(), move |name, value| {
+                fields.update(
+                    |rows| match rows.iter_mut().find(|(field, _)| field == name) {
+                        Some(row) => row.1 = value.to_owned(),
+                        None => rows.push((name.to_owned(), value.to_owned())),
+                    },
+                );
+            })
+            .into_element(),
+            None => view().into_element(),
+        }))
+        .child(source_editor::editor(
             draft,
             move |text: &str| {
                 cx.emit(EditorEvent::Draft(CardText {
@@ -423,7 +449,6 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
         move || {
             let root = root.clone();
             let preview_template = preview_template.clone();
-            let table_template = table_template.clone();
             view()
                 .flex_1()
                 .gap_3()
@@ -432,19 +457,6 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
                         .text_xs()
                         .text_color(tokens::muted_foreground),
                 )
-                .child(dynamic(move || match &table_template {
-                    // The field table is the card's own only when a template is in force.
-                    Some(template) => field_table(template.fields.clone(), move |name, value| {
-                        fields.update(|rows| {
-                            match rows.iter_mut().find(|(field, _)| field == name) {
-                                Some(row) => row.1 = value.to_owned(),
-                                None => rows.push((name.to_owned(), value.to_owned())),
-                            }
-                        });
-                    })
-                    .into_element(),
-                    None => view().into_element(),
-                }))
                 .child(dynamic(move || {
                     let sides_of: Vec<String> = match &preview_template {
                         // A templated card's text is the template rendered from its fields.
@@ -521,14 +533,6 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
                 }
             },
         ))
-        // A refused save is told beside the button that made it.
-        .child(dynamic(move || match save_error.get() {
-            Some(reason) => text(reason)
-                .text_xs()
-                .text_color(tokens::destructive)
-                .into_element(),
-            None => view().into_element(),
-        }))
         .child(
             view()
                 .flex_1()
@@ -545,7 +549,12 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
                     EditorMode::Split => {
                         column_split(split_width, source_pane(false), preview_pane()).into_element()
                     }
-                    EditorMode::Preview => preview_pane().into_element(),
+                    EditorMode::Preview => view()
+                        .flex_1()
+                        .gap_3()
+                        .child(refused())
+                        .child(preview_pane())
+                        .into_element(),
                 })),
         )
         .child(leave_decision(asking, move |answer| match answer {

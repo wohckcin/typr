@@ -172,7 +172,7 @@ fn an_edited_template_field_is_stored_with_the_card() -> Result<(), String> {
     app.wait_for("role:button[gato]")?;
     app.press("role:button[gato]")?;
     app.wait_for("Fields")?;
-    app.clear("text:cat >> nth=1")?;
+    app.clear("text:cat >> nth=0")?;
     app.type_text("text:Value", "feline")?;
     app.wait_for("Unsaved")?;
     app.press("role:button[Save]")?;

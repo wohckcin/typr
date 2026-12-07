@@ -520,6 +520,62 @@ fn a_templated_card_shows_its_field_table_and_previews_the_template() -> Result<
     Ok(())
 }
 
+#[component]
+fn TemplatedEdit() -> impl IntoElement {
+    typr::ui::tokens::install();
+    view().child(editor().saved("stored").mode(EditorMode::Edit).template({
+        let mut template = Template::new("<<Word>>\n---\n<<Meaning>>");
+        template.fields = vec![TemplateField::new("Word", "gato")];
+        template
+    }))
+}
+
+#[test]
+fn a_templated_card_shows_its_field_table_in_edit_mode_without_the_preview() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<TemplatedEdit>())).unwrap();
+    app.wait_for("Fields")?;
+    app.wait_for("label:Card source")?;
+    assert!(!app.screen().shows("text:Preview"));
+    Ok(())
+}
+
+fn refused_probe(mode: EditorMode) -> impl IntoElement {
+    typr::ui::tokens::install();
+    editor()
+        .saved("Question\n---\nAnswer")
+        .mode(mode)
+        .save_error(Some("Disk full".into()))
+}
+
+#[component]
+fn RefusedSplit() -> impl IntoElement {
+    refused_probe(EditorMode::Split)
+}
+
+#[component]
+fn RefusedPreview() -> impl IntoElement {
+    refused_probe(EditorMode::Preview)
+}
+
+#[test]
+fn a_refused_save_is_told_beside_the_toolbar_and_in_preview_mode() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<RefusedSplit>())).unwrap();
+    app.set_viewport(Size {
+        width: px(1000.0),
+        height: px(800.0),
+    })?;
+    app.wait_for("text:Disk full")?;
+    let error = app.screen().layout("text:Disk full")?.ok_or("no error")?;
+    let attach = app
+        .screen()
+        .layout("role:button[Attach image…]")?
+        .ok_or("no Attach button")?;
+    assert!((error.bounds.origin.y.0 - attach.bounds.origin.y.0).abs() < 32.0);
+    let mut app = Headless::start(EngineConfig::new(Root::of::<RefusedPreview>())).unwrap();
+    app.wait_for("text:Disk full")?;
+    Ok(())
+}
+
 #[test]
 fn a_card_without_a_template_shows_no_field_table() -> Result<(), String> {
     let mut app = Headless::start(EngineConfig::new(Root::of::<Probe>())).unwrap();
