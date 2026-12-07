@@ -399,6 +399,16 @@ pub fn modal_max_width() -> Points {
     px(540.0)
 }
 
+/// Width of the card editor as a floating modal (`780pt`).
+pub fn editor_modal_width() -> Points {
+    px(780.0)
+}
+
+/// Width of the card editor's info drawer (`280pt`).
+pub fn inspector_width() -> Points {
+    px(280.0)
+}
+
 /// Maximum width of centered reading and review card columns (`708pt`).
 pub fn reading_max_width() -> Points {
     px(708.0)

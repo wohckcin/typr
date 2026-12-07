@@ -948,3 +948,135 @@ fn a_diagram_card_offers_close_and_delete() -> Result<(), String> {
     app.wait_for("text:/deleted=yes/")?;
     Ok(())
 }
+
+fn mode_probe(mode: EditorMode) -> impl IntoElement {
+    typr::ui::tokens::install();
+    editor().saved("Question\n---\nAnswer").mode(mode)
+}
+
+#[component]
+fn EditMode() -> impl IntoElement {
+    mode_probe(EditorMode::Edit)
+}
+
+#[component]
+fn PreviewMode() -> impl IntoElement {
+    mode_probe(EditorMode::Preview)
+}
+
+#[component]
+fn SplitMode() -> impl IntoElement {
+    mode_probe(EditorMode::Split)
+}
+
+#[component]
+fn EmptySaves() -> impl IntoElement {
+    typr::ui::tokens::install();
+    let saved = signal(String::from("nothing saved"));
+    view()
+        .flex_1()
+        .child(
+            editor()
+                .saved("")
+                .on_save(move |card: &CardText| saved.set(card.text.replace('\n', "|"))),
+        )
+        .child(text(move || format!("saved={}", saved.get())))
+}
+
+#[test]
+fn edit_mode_shows_only_the_source() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<EditMode>())).unwrap();
+    app.wait_for("label:Card source")?;
+    assert!(!app.screen().shows("text:Preview"));
+    Ok(())
+}
+
+#[test]
+fn preview_mode_shows_only_the_card() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<PreviewMode>())).unwrap();
+    app.wait_for("text:Question")?;
+    app.wait_for("text:Answer")?;
+    assert_eq!(app.screen().count("label:Card source")?, 0);
+    Ok(())
+}
+
+#[test]
+fn split_mode_labels_the_preview_and_separates_sides() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<SplitMode>())).unwrap();
+    app.wait_for("text:Preview")?;
+    // The source also holds the words, so the sides are found as the surfaces they are drawn on.
+    let mut sides: Vec<_> = app
+        .screen()
+        .layout_nodes()
+        .into_iter()
+        .filter(|node| node.test_id.as_deref() == Some("preview-side"))
+        .collect();
+    assert_eq!(sides.len(), 2, "one surface per side");
+    sides.sort_by(|a, b| a.bounds.origin.y.0.total_cmp(&b.bounds.origin.y.0));
+    let (question, answer) = (&sides[0], &sides[1]);
+    assert!(answer.bounds.origin.y.0 >= question.bounds.origin.y.0 + question.bounds.size.height.0);
+    app.wait_for("text:Question")?;
+    Ok(())
+}
+
+#[test]
+fn the_toolbar_buttons_are_small_and_not_stretched() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<EditMode>())).unwrap();
+    app.set_viewport(Size {
+        width: px(1000.0),
+        height: px(800.0),
+    })?;
+    app.wait_for("role:button[Attach image…]")?;
+    let button = app
+        .screen()
+        .layout("role:button[Attach image…]")?
+        .ok_or("no Attach button")?;
+    // A stretched button would fill the editor's width, which is most of the window.
+    assert!(
+        button.bounds.size.width.0 < 500.0,
+        "{}",
+        button.bounds.size.width.0
+    );
+    assert!(
+        button.bounds.size.height.0 < 32.0,
+        "{}",
+        button.bounds.size.height.0
+    );
+    Ok(())
+}
+
+#[test]
+fn add_side_and_hide_text_insert_at_the_caret() -> Result<(), String> {
+    for (button, written) in [("+ Add side", "saved=|---|"), ("Hide text", "saved={{}}")] {
+        let mut app = Headless::start(EngineConfig::new(Root::of::<EmptySaves>())).unwrap();
+        app.wait_for(&format!("role:button[{button}]"))?;
+        app.press(&format!("role:button[{button}]"))?;
+        app.wait_for("Unsaved")?;
+        app.press("role:button[Save]")?;
+        app.wait_for(&format!("text:{written}"))?;
+    }
+    Ok(())
+}
+
+#[test]
+fn the_toolbar_wraps_in_a_narrow_window() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<SplitMode>())).unwrap();
+    app.set_viewport(Size {
+        width: px(390.0),
+        height: px(800.0),
+    })?;
+    app.wait_for("role:button[Attach image…]")?;
+    for label in [
+        "+ Add side",
+        "Hide text",
+        "Attach image…",
+        "Make it a diagram…",
+    ] {
+        let Some(found) = app.screen().layout(&format!("role:button[{label}]"))? else {
+            continue;
+        };
+        let right = found.bounds.origin.x.0 + found.bounds.size.width.0;
+        assert!(right <= 390.0, "{label} ends at {right}");
+    }
+    Ok(())
+}

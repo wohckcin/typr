@@ -13,7 +13,7 @@ use nsh_core::element::Prop;
 use typr_core::content::{hidden, sides};
 use typr_core::error::StoreError;
 use typr_core::library::has_content;
-use typr_core::model::Id;
+use typr_core::model::{Id, Settings};
 
 use crate::pages::keymap::keystroke_of;
 
@@ -22,9 +22,11 @@ use crate::ui::{
     editor::{self as source_editor, editor_handle, insert_at_caret},
     icons::Lucide,
     menu::{Entry, menu_of},
+    resizable::column_split,
     select::{SelectItem, select},
     size::Size,
     status::badge,
+    surface::surface,
     text_view::text_view,
     toggle::{ToggleVariant, toggle, toggle_group},
     tokens,
@@ -207,6 +209,9 @@ pub struct EditorProps {
     /// Whether the card's info is open.
     #[prop(default)]
     pub info_open: Prop<bool>,
+    /// The preview's text size in points; 0 is the settings default.
+    #[prop(default)]
+    pub preview_font_size: Prop<u32>,
 }
 
 /// The whole editor: the source or the diagram pane, the preview (from the template when one is in
@@ -219,8 +224,6 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
     let diagram = props.diagram.get_untracked();
     let root: std::rc::Rc<PathBuf> =
         std::rc::Rc::new(PathBuf::from(props.attachments.get_untracked().to_string()));
-    let attach_root = root.clone();
-    let preview_root = root.clone();
     let mode = signal(props.mode.get_untracked());
     if let Some(diagram) = diagram {
         // A diagram clears back to a text card, which is the only way its picture is let go; the
@@ -307,6 +310,180 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
             .label(if dirty() { "Unsaved" } else { "Saved" })
             .into_element()
     });
+    let preview_size = props.preview_font_size;
+    // The source starts at half the body, which the split keeps within its range.
+    let split_width = signal(tokens::column_list_min_width());
+    let sized = signal(false);
+    // Typed at the caret; an editor that is not mounted gets the text on a new line instead.
+    let insert = move |text: &str| {
+        if !insert_at_caret(&source_handle, text) {
+            draft.update(|d| *d = format!("{d}\n{text}"));
+            let text = draft.get_untracked();
+            cx.emit(EditorEvent::Draft(CardText { text }));
+        }
+    };
+    // The actions under the source: small buttons in a row that wraps, never stretched.
+    let toolbar = {
+        let root = root.clone();
+        move || {
+            let drawn_root = root.clone();
+            let attach_root = root.clone();
+            view()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .child(small("+ Add side", move || insert("\n---\n")))
+                .child(small("Hide text", move || insert("{{}}")))
+                .child(dynamic(move || {
+                    if has_content(&draft.get()) {
+                        return view().into_element();
+                    }
+                    let pressed_root = drawn_root.clone();
+                    small("Make it a diagram…", move || {
+                        let root = pressed_root.clone();
+                        spawn(async move {
+                            let answer = pick_paths(OpenDialog::files().multiple(false)).await;
+                            let path = match first_picked(answer) {
+                                Ok(Some(path)) => path,
+                                Ok(None) => return,
+                                Err(why) => {
+                                    attach_error.set(Some(why.into()));
+                                    return;
+                                }
+                            };
+                            match attach_image(&path, root.as_path()) {
+                                Ok(name) => {
+                                    attach_error.set(None);
+                                    cx.emit(EditorEvent::StartDiagram(DiagramStart { name }));
+                                }
+                                Err(error) => {
+                                    attach_error.set(Some(crate::logging::describe(&error).into()))
+                                }
+                            }
+                        });
+                    })
+                    .into_element()
+                }))
+                .child(small("Attach image…", move || {
+                    let root = attach_root.clone();
+                    spawn(async move {
+                        let answer = pick_paths(OpenDialog::files().multiple(true)).await;
+                        let path = match first_picked(answer) {
+                            Ok(Some(path)) => path,
+                            Ok(None) => return,
+                            Err(why) => {
+                                attach_error.set(Some(why.into()));
+                                return;
+                            }
+                        };
+                        match attach_image(&path, root.as_path()) {
+                            Ok(name) => {
+                                let reference = image_reference(
+                                    path.file_stem()
+                                        .and_then(|stem| stem.to_str())
+                                        .unwrap_or("image"),
+                                    &name,
+                                );
+                                insert(&reference);
+                                attach_error.set(None);
+                            }
+                            Err(error) => {
+                                attach_error.set(Some(crate::logging::describe(&error).into()))
+                            }
+                        }
+                    });
+                }))
+                .child(dynamic(move || match attach_error.get() {
+                    Some(reason) => text(reason)
+                        .text_xs()
+                        .text_color(tokens::destructive)
+                        .into_element(),
+                    None => view().into_element(),
+                }))
+        }
+    };
+    let source_pane = move |padded: bool| {
+        let pane = view().flex_1().gap_2();
+        let pane = if padded { pane.px_8() } else { pane };
+        pane.child(source_editor::editor(
+            draft,
+            move |text: &str| {
+                cx.emit(EditorEvent::Draft(CardText {
+                    text: text.to_owned(),
+                }))
+            },
+            Some(&source_handle),
+        ))
+        .child(toolbar())
+    };
+    // The card as it will read: the field table (for a template), then each side on its own surface.
+    let preview_pane = {
+        let root = root.clone();
+        move || {
+            let root = root.clone();
+            let preview_template = preview_template.clone();
+            let table_template = table_template.clone();
+            view()
+                .flex_1()
+                .gap_3()
+                .child(
+                    text("Preview")
+                        .text_xs()
+                        .text_color(tokens::muted_foreground),
+                )
+                .child(dynamic(move || match &table_template {
+                    // The field table is the card's own only when a template is in force.
+                    Some(template) => field_table(template.fields.clone(), move |name, value| {
+                        fields.update(|rows| {
+                            match rows.iter_mut().find(|(field, _)| field == name) {
+                                Some(row) => row.1 = value.to_owned(),
+                                None => rows.push((name.to_owned(), value.to_owned())),
+                            }
+                        });
+                    })
+                    .into_element(),
+                    None => view().into_element(),
+                }))
+                .child(dynamic(move || {
+                    let sides_of: Vec<String> = match &preview_template {
+                        // A templated card's text is the template rendered from its fields.
+                        Some(template) => {
+                            let rendered = template_preview(
+                                &template.text,
+                                &fields.get(),
+                                template.deck.as_deref(),
+                            );
+                            sides::split(&rendered)
+                                .iter()
+                                .map(|side| side.to_string())
+                                .collect()
+                        }
+                        None => sides::split(&draft.get())
+                            .iter()
+                            .map(|side| side.to_string())
+                            .collect(),
+                    };
+                    // 0 is "not chosen yet": the settings default.
+                    let size = match preview_size.get() {
+                        0 => Settings::DEFAULT_PREVIEW_FONT_SIZE,
+                        chosen => chosen,
+                    };
+                    let mut column = view().gap_3();
+                    for side in sides_of {
+                        let drawn = resolve_images(&preview_of(&side), root.as_path());
+                        column = column.child(
+                            surface().test_id("preview-side").child(
+                                text_view()
+                                    .text_size(tokens::points(size as f32))
+                                    .source(move || SharedString::from(drawn.clone())),
+                            ),
+                        );
+                    }
+                    column.into_element()
+                }))
+        }
+    };
     view()
         .flex_1()
         .gap_3()
@@ -354,153 +531,22 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
         }))
         .child(
             view()
-                .flex_row()
                 .flex_1()
+                .flex_row()
                 .gap_3()
-                .child(
-                    view()
-                        .flex_1()
-                        .gap_2()
-                        .child(source_editor::editor(
-                            draft,
-                            move |text: &str| {
-                                cx.emit(EditorEvent::Draft(CardText {
-                                    text: text.to_owned(),
-                                }))
-                            },
-                            Some(&source_handle),
-                        ))
-                        .child(dynamic({
-                            let drawn_root = root.clone();
-                            move || {
-                                if has_content(&draft.get()) {
-                                    return view().into_element();
-                                }
-                                let pressed_root = drawn_root.clone();
-                                action(Variant::Default, "Make it a diagram…", move || {
-                                    let root = pressed_root.clone();
-                                    spawn(async move {
-                                        let answer =
-                                            pick_paths(OpenDialog::files().multiple(false)).await;
-                                        let path = match first_picked(answer) {
-                                            Ok(Some(path)) => path,
-                                            Ok(None) => return,
-                                            Err(why) => {
-                                                attach_error.set(Some(why.into()));
-                                                return;
-                                            }
-                                        };
-                                        match attach_image(&path, root.as_path()) {
-                                            Ok(name) => {
-                                                attach_error.set(None);
-                                                cx.emit(EditorEvent::StartDiagram(DiagramStart {
-                                                    name,
-                                                }));
-                                            }
-                                            Err(error) => attach_error
-                                                .set(Some(crate::logging::describe(&error).into())),
-                                        }
-                                    });
-                                })
-                                .into_element()
-                            }
-                        }))
-                        .child(action(Variant::Default, "Attach image…", move || {
-                            let root = attach_root.clone();
-                            spawn(async move {
-                                let answer = pick_paths(OpenDialog::files().multiple(true)).await;
-                                let path = match first_picked(answer) {
-                                    Ok(Some(path)) => path,
-                                    Ok(None) => return,
-                                    Err(why) => {
-                                        attach_error.set(Some(why.into()));
-                                        return;
-                                    }
-                                };
-                                match attach_image(&path, root.as_path()) {
-                                    Ok(name) => {
-                                        let reference = image_reference(
-                                            path.file_stem()
-                                                .and_then(|stem| stem.to_str())
-                                                .unwrap_or("image"),
-                                            &name,
-                                        );
-                                        if !insert_at_caret(&source_handle, &reference) {
-                                            draft.update(|text| {
-                                                *text = format!("{text}\n{reference}")
-                                            });
-                                            let text = draft.get_untracked();
-                                            cx.emit(EditorEvent::Draft(CardText { text }));
-                                        }
-                                        attach_error.set(None);
-                                    }
-                                    Err(error) => attach_error
-                                        .set(Some(crate::logging::describe(&error).into())),
-                                }
-                            });
-                        }))
-                        .child(dynamic(move || match attach_error.get() {
-                            Some(reason) => text(reason)
-                                .text_xs()
-                                .text_color(tokens::destructive)
-                                .into_element(),
-                            None => view().into_element(),
-                        })),
-                )
-                .child(
-                    view()
-                        .flex_1()
-                        .gap_3()
-                        .child(
-                            text("Preview")
-                                .text_xs()
-                                .text_color(tokens::muted_foreground),
-                        )
-                        .child(dynamic(move || {
-                            let root = preview_root.clone();
-                            let sides_of: Vec<String> = match &preview_template {
-                                // A templated card's text is the template rendered from its fields.
-                                Some(template) => {
-                                    let rendered = template_preview(
-                                        &template.text,
-                                        &fields.get(),
-                                        template.deck.as_deref(),
-                                    );
-                                    sides::split(&rendered)
-                                        .iter()
-                                        .map(|side| side.to_string())
-                                        .collect()
-                                }
-                                None => sides::split(&draft.get())
-                                    .iter()
-                                    .map(|side| side.to_string())
-                                    .collect(),
-                            };
-                            let mut column = view().gap_3();
-                            for side in sides_of {
-                                let drawn = resolve_images(&preview_of(&side), root.as_path());
-                                column = column.child(
-                                    text_view().source(move || SharedString::from(drawn.clone())),
-                                );
-                            }
-                            column.into_element()
-                        }))
-                        .child(dynamic(move || match &table_template {
-                            // The field table is the card's own only when a template is in force.
-                            Some(template) => {
-                                field_table(template.fields.clone(), move |name, value| {
-                                    fields.update(|rows| {
-                                        match rows.iter_mut().find(|(field, _)| field == name) {
-                                            Some(row) => row.1 = value.to_owned(),
-                                            None => rows.push((name.to_owned(), value.to_owned())),
-                                        }
-                                    });
-                                })
-                                .into_element()
-                            }
-                            None => view().into_element(),
-                        })),
-                ),
+                .on_layout(move |bounds: &Bounds<Points>| {
+                    if !sized.get_untracked() {
+                        sized.set(true);
+                        split_width.set(tokens::points(bounds.size.width.0 / 2.0));
+                    }
+                })
+                .child(dynamic(move || match mode.get() {
+                    EditorMode::Edit => source_pane(true).into_element(),
+                    EditorMode::Split => {
+                        column_split(split_width, source_pane(false), preview_pane()).into_element()
+                    }
+                    EditorMode::Preview => preview_pane().into_element(),
+                })),
         )
         .child(leave_decision(asking, move |answer| match answer {
             Answer::Save => {
@@ -640,6 +686,15 @@ fn header(
                 .on_press(close)
                 .into_element()
         }))
+}
+
+/// A toolbar button: small, and as wide as its label.
+fn small(label: &'static str, on_press: impl Fn() + 'static) -> impl IntoElement {
+    button()
+        .size(Size::Sm)
+        .variant(Variant::Default)
+        .label(label)
+        .on_press(on_press)
 }
 
 /// The first picture a dialog returned. A cancelled dialog is no error; a failed one says why.
