@@ -183,6 +183,10 @@ impl StudyController {
         let review = Review {
             title: self.title.borrow().clone(),
             on_action,
+            // No data root leaves the path empty: a picture then shows its muted frame.
+            attachments: crate::paths::data_root()
+                .map(|root| crate::paths::attachments_root(&root))
+                .unwrap_or_default(),
             ..Review::default()
         };
         let bridge = self.bridge.clone();

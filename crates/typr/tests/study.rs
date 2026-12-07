@@ -7,7 +7,8 @@ use std::rc::Rc;
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
-use typr::pages::study::{can_reveal, entry_for, study};
+use typr::pages::study::{Review, can_reveal, entry_for, study, study_with};
+use typr_core::model::MaskRect;
 use typr_core::session::{Entry, Queue, Session};
 
 #[component]
@@ -20,6 +21,57 @@ fn Probe() -> impl IntoElement {
         || {},
         || {},
     )
+}
+
+#[component]
+fn Diagram() -> impl IntoElement {
+    typr::ui::tokens::install();
+    let masks = |n: usize| vec![MaskRect::new(0.1, 0.1, 0.2, 0.2); n];
+    let entries = vec![Entry::mask_group(
+        1,
+        "mask:1",
+        "plate.png",
+        Some("The heart".to_owned()),
+        masks(2),
+        0,
+    )];
+    let review = Review {
+        attachments: std::env::temp_dir().join("typr-no-such-attachments"),
+        ..Review::default()
+    };
+    study_with(
+        Rc::new(RefCell::new(Session::new(Queue::Due, entries))),
+        review,
+        |_, _, _| Ok(()),
+        || {},
+        || {},
+    )
+}
+
+#[test]
+fn a_diagram_masks_its_group_until_revealed() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<Diagram>())).unwrap();
+    app.wait_for("role:button[Show answer]")?;
+    assert_eq!(app.screen().count("id:review-mask")?, 2);
+    app.press("role:button[Show answer]")?;
+    app.wait_for("role:button[Remembered]")?;
+    assert_eq!(app.screen().count("id:review-mask")?, 0);
+    assert_eq!(app.screen().count("id:review-mask-shown")?, 2);
+    Ok(())
+}
+
+#[test]
+fn a_diagram_without_its_picture_still_reviews() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<Diagram>())).unwrap();
+    app.wait_for("The heart")?;
+    app.wait_for("id:review-diagram")?;
+    let frame = bounds_of(&app, "id:review-diagram")?;
+    assert!(frame.size.width.0 > 0.0 && frame.size.height.0 > 0.0);
+    app.press("role:button[Show answer]")?;
+    app.wait_for("role:button[Remembered]")?;
+    app.press("role:button[Remembered]")?;
+    app.wait_for("text:/Session complete · 1 reviewed/")?;
+    Ok(())
 }
 
 #[test]

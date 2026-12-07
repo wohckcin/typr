@@ -10,6 +10,7 @@ use typr_core::session::{Mode, Session};
 pub use typr_core::session::{entries_for, entry_for};
 use typr_core::time::{Clock, SystemClock};
 
+use crate::pages::editor::cover_box;
 use crate::pages::keymap::keystroke_of;
 use crate::ui::{
     button::{Variant, action, button, icon_button},
@@ -84,13 +85,24 @@ pub fn study(
     on_leave: impl Fn() + Clone + 'static,
     on_settings: impl Fn() + Clone + 'static,
 ) -> impl IntoElement {
+    study_with(session, Review::default(), on_grade, on_leave, on_settings)
+}
+
+/// [`study`] with the header title, attachments directory and menu actions of `review`.
+pub fn study_with(
+    session: std::rc::Rc<std::cell::RefCell<Session>>,
+    review: Review,
+    on_grade: impl Fn(Id, String, Grade) -> Result<(), GradeRefused> + Clone + 'static,
+    on_leave: impl Fn() + Clone + 'static,
+    on_settings: impl Fn() + Clone + 'static,
+) -> impl IntoElement {
     let version = signal(0_u32);
     let refused = signal(false);
     study_view(
         session,
         version,
         refused,
-        Review::default(),
+        review,
         move |session_ref, id, key, grade| {
             let taken = on_grade(id, key, grade).is_ok();
             refused.set(!taken);
@@ -138,6 +150,59 @@ pub fn study_async(
         on_leave,
         on_settings,
     )
+}
+
+/// A diagram face: the picture with a cover over each rectangle of the active group. A picture that
+/// is missing from disk leaves a muted frame, so the card still reviews. shortcut: the frame is 4:3
+/// whatever the picture's own shape, so a picture of another shape is stretched under its covers;
+/// upgrade when the image's natural size is available.
+fn diagram_face(
+    path: &std::path::Path,
+    caption: Option<String>,
+    masks: Vec<typr_core::model::MaskRect>,
+    shown: bool,
+) -> impl IntoElement {
+    let size = signal((0.0_f32, 0.0_f32));
+    let mut frame = view()
+        .w_full()
+        .aspect_ratio(4.0 / 3.0)
+        .overflow_hidden()
+        .bg(tokens::muted)
+        .test_id("review-diagram")
+        .on_layout(move |bounds: &Bounds<Points>| {
+            size.set((bounds.size.width.0, bounds.size.height.0));
+        });
+    if path.is_file() {
+        let markdown = format!("![]({})", path.display());
+        frame = frame.child(text_view().source(move || SharedString::from(markdown.clone())));
+    }
+    let covers = dynamic(move || {
+        let dims = size.get();
+        let mut layer = view().absolute().inset(tokens::flush());
+        for rect in masks.iter().copied() {
+            let (left, top, width, height) = cover_box(dims, rect);
+            let cover = view()
+                .absolute()
+                .left(tokens::points(left))
+                .top(tokens::points(top))
+                .w(tokens::points(width))
+                .h(tokens::points(height));
+            layer = layer.child(if shown {
+                cover
+                    .border_1()
+                    .border_color(tokens::success)
+                    .test_id("review-mask-shown")
+            } else {
+                cover.bg(tokens::muted).test_id("review-mask")
+            });
+        }
+        layer.into_element()
+    });
+    let mut face = view().gap_2().child(frame.child(covers));
+    if let Some(caption) = caption {
+        face = face.child(text(caption).text_sm().text_color(tokens::muted_foreground));
+    }
+    face
 }
 
 fn study_view(
@@ -296,6 +361,7 @@ fn study_view(
         )
         .child(progress_row)
         .child(menu);
+    let attachments = review.attachments.clone();
     let body = view()
         .gap_4()
         .child(dynamic(move || {
@@ -328,6 +394,21 @@ fn study_view(
                     )))
                     .into_element();
             }
+            // A picture face is drawn here (the core's `lines` skips it): masked while it is the face
+            // asked, uncovered once revealed. shortcut: one picture per card, drawn above its text.
+            let picture = session.with(|s| {
+                let s = s.borrow();
+                let entry = s.current()?;
+                let at = s.revealed().min(entry.faces.len().saturating_sub(1));
+                let (image, caption, masks) = entry.faces.get(at)?.picture()?;
+                let shown = s.revealed() > at;
+                Some((
+                    image.to_owned(),
+                    caption.map(str::to_owned),
+                    masks.to_vec(),
+                    shown,
+                ))
+            });
             let lines: Vec<String> = session.with(|s| {
                 s.borrow()
                     .lines()
@@ -341,6 +422,14 @@ fn study_view(
                 .gap_6()
                 .min_h(tokens::review_card_min_height)
                 .test_id("review-card");
+            if let Some((image, caption, masks, shown)) = picture {
+                card = card.child(diagram_face(
+                    &attachments.join(image),
+                    caption,
+                    masks,
+                    shown,
+                ));
+            }
             for (i, line) in lines.into_iter().enumerate() {
                 if i > 0 {
                     card = card.child(separator());
