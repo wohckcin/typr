@@ -38,6 +38,10 @@ pub(super) struct StudyController {
     title: Rc<RefCell<SharedString>>,
     /// The directory a card's attached pictures live in: the one the editor draws them from.
     attachments: std::path::PathBuf,
+    /// The shell's sidebar, which a session hides.
+    sidebar_open: Signal<bool>,
+    /// Whether the sidebar was open when the session began; `None` outside a session.
+    sidebar_before: Signal<Option<bool>>,
 }
 
 impl StudyController {
@@ -47,6 +51,7 @@ impl StudyController {
         screen: Signal<Screen>,
         sidebar: Sidebar,
         attachments: std::path::PathBuf,
+        sidebar_open: Signal<bool>,
     ) -> Self {
         let version = signal(0_u32);
         let refused = signal(false);
@@ -69,7 +74,20 @@ impl StudyController {
             last_cram: signal(None),
             title: Rc::new(RefCell::new("Review".into())),
             attachments,
+            sidebar_open,
+            sidebar_before: signal(None),
         }
+    }
+
+    /// Hides the sidebar for a session, remembering how it stood. A session started from a session's
+    /// summary (cram) keeps the value stored by the first.
+    fn enter(&self) {
+        enter_session(self.sidebar_open, self.sidebar_before);
+    }
+
+    /// Puts the sidebar back as it was before the session. Every way out of a session calls this.
+    pub(super) fn leave(&self) {
+        leave_session(self.sidebar_open, self.sidebar_before);
     }
 
     /// The header title for a session started from the sidebar's `key`: a deck by name, any other
@@ -107,6 +125,7 @@ impl StudyController {
         let version = self.version;
         let refused = self.refused;
         let sidebar = self.sidebar;
+        let this = self.clone();
         let title = Rc::clone(&self.title);
         let scope_title = self.title_of(self.sidebar.selected_key().as_deref());
         self.bridge.submit(
@@ -140,6 +159,7 @@ impl StudyController {
                 refused.set(false);
                 version.update(|v| *v += 1);
                 *title.borrow_mut() = scope_title;
+                this.enter();
                 screen.set(Screen::Study(Rc::new(RefCell::new(
                     Session::new(queue, entries).with_learning_step(step),
                 ))));
@@ -155,6 +175,7 @@ impl StudyController {
         let version = self.version;
         let refused = self.refused;
         let sidebar = self.sidebar;
+        let this = self.clone();
         let title = Rc::clone(&self.title);
         self.bridge.submit(
             Command::CardsForView { spec },
@@ -178,6 +199,7 @@ impl StudyController {
                 refused.set(false);
                 version.update(|v| *v += 1);
                 *title.borrow_mut() = "Cram".into();
+                this.enter();
                 screen.set(Screen::Study(Rc::new(RefCell::new(Session::cram(entries)))));
             })),
         );
@@ -214,6 +236,7 @@ impl StudyController {
         let version = self.version;
         let refused = self.refused;
         let screen = self.screen;
+        let (leave_on_exit, leave_for_settings) = (self.clone(), self.clone());
         study_async(
             session,
             version,
@@ -257,10 +280,28 @@ impl StudyController {
             },
             move || {
                 tracing::debug!("leaving study session");
+                leave_on_exit.leave();
                 screen.set(Screen::Library);
                 bridge_leave.reopen();
             },
-            move || screen.set(Screen::Settings),
+            move || {
+                leave_for_settings.leave();
+                screen.set(Screen::Settings);
+            },
         )
+    }
+}
+
+fn enter_session(open: Signal<bool>, before: Signal<Option<bool>>) {
+    if before.get_untracked().is_none() {
+        before.set(Some(open.get_untracked()));
+    }
+    open.set(false);
+}
+
+fn leave_session(open: Signal<bool>, before: Signal<Option<bool>>) {
+    if let Some(was) = before.get_untracked() {
+        before.set(None);
+        open.set(was);
     }
 }

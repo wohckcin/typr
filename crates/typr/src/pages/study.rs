@@ -328,7 +328,10 @@ fn study_view(
     // Rebuilt as the session moves, so a finished one drops the entries that act on a card.
     let menu = dynamic(move || {
         version.get();
-        let finished = session.with(|s| s.borrow().finished());
+        let (finished, cram) = session.with(|s| {
+            let s = s.borrow();
+            (s.finished(), s.mode() == Mode::Cram)
+        });
         let mut entries = Vec::new();
         if !finished {
             let (edit, reset) = (edit_action.clone(), reset_action.clone());
@@ -340,14 +343,17 @@ fn study_view(
                     }
                 }),
             ));
-            entries.push(MenuEntry::new(
-                "Reset history",
-                Box::new(move || {
-                    if let Some((card, key)) = current() {
-                        reset(ReviewAction::ResetHistory(card, key));
-                    }
-                }),
-            ));
+            // A cram writes nothing, so there is no history of its own to reset.
+            if !cram {
+                entries.push(MenuEntry::new(
+                    "Reset history",
+                    Box::new(move || {
+                        if let Some((card, key)) = current() {
+                            reset(ReviewAction::ResetHistory(card, key));
+                        }
+                    }),
+                ));
+            }
         }
         entries.push(MenuEntry::new("Shuffle queue", Box::new(shuffle)));
         entries.push(MenuEntry::new("Settings", Box::new(settings_menu.clone())));

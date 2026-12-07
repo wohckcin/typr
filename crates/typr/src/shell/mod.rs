@@ -142,12 +142,14 @@ pub fn shell_over(
         screen,
         library.attachments.clone(),
     );
+    let sidebar_open = signal(true);
     let study_ctl = StudyController::new(
         bridge.clone(),
         snapshot_signal,
         screen,
         state,
         library.attachments.clone(),
+        sidebar_open,
     );
 
     let cards = computed(move || {
@@ -193,7 +195,6 @@ pub fn shell_over(
         panel_open.set(false);
     });
 
-    let sidebar_open = signal(true);
     let sidebar_width = signal(tokens::sidebar_width());
 
     // Cramming the cards the filter shows: the study filters queue cards a spec cannot name, so
@@ -533,13 +534,24 @@ pub fn shell_over(
     };
 
     let editor_jump = editor_ctl.clone();
+    // The card whose history `Reset history` is asking about.
+    let reset_pending: Signal<Option<(Id, String)>> = signal(None);
+    let reset_open = signal(false);
+    let reset_bridge = bridge.clone();
     let screens = dynamic(move || {
         match screen.get() {
             Screen::Study(session) => {
-                // Task 7 gives Edit and ResetHistory their doing.
                 let (cram, saved, bridge) = (cram.clone(), study_ctl.clone(), bridge.clone());
+                let editor = editor_ctl.clone();
                 let on_action: Rc<dyn Fn(ReviewAction)> = Rc::new(move |action| match action {
-                    ReviewAction::Edit(_) | ReviewAction::ResetHistory(..) => {}
+                    ReviewAction::Edit(card) => {
+                        saved.leave();
+                        editor.open(card);
+                    }
+                    ReviewAction::ResetHistory(card, key) => {
+                        reset_pending.set(Some((card, key)));
+                        reset_open.set(true);
+                    }
                     ReviewAction::Cram => cram(),
                     ReviewAction::SaveView(name) => {
                         let Some(spec) = saved.last_cram() else {
@@ -696,6 +708,42 @@ pub fn shell_over(
                 }
             },
         ))
+        .child(dialog::dialog(reset_open, {
+            move || {
+                let bridge = reset_bridge.clone();
+                view()
+                    .gap_3()
+                    .child(
+                        text("Reset this card's history?")
+                            .text_sm()
+                            .text_color(tokens::foreground),
+                    )
+                    .child(
+                        view()
+                            .flex_row()
+                            .gap_2()
+                            .child(action(Variant::Destructive, "Reset", move || {
+                                reset_open.set(false);
+                                let Some((card, key)) = reset_pending.get_untracked() else {
+                                    return;
+                                };
+                                let command = Command::ResetHistory { card, key };
+                                bridge.submit(
+                                    command,
+                                    true,
+                                    Some(Box::new(move |result| {
+                                        if result.is_err() {
+                                            results.push("The history was not reset.".into());
+                                        }
+                                    })),
+                                );
+                            }))
+                            .child(action(Variant::Ghost, "Cancel", move || {
+                                reset_open.set(false)
+                            })),
+                    )
+            }
+        }))
         .child(dialog::dialog(panel_open, {
             let close = close.clone();
             move || {

@@ -1672,7 +1672,11 @@ fn saving_a_cram_as_a_view() -> Result<(), String> {
     app.press("role:button[Save as view…]")?;
     app.type_text("text:/^View name/", "Exam drill")?;
     app.press("role:button[Save]")?;
-    app.press("Back to library")?;
+    app.wait_for("Save as view…")?;
+    // The saved-view toast and the snapshot refresh rebuild the summary; a press during that is lost.
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    app.press("role:button[Back to library]")?;
+    app.wait_for("Exam drill")?;
     app.press("Exam drill")?;
     app.wait_for("role:button[gato]")?;
     app.wait_for("role:button[hola]")?;
@@ -1701,6 +1705,109 @@ fn a_cram_answer_writes_no_review() -> Result<(), String> {
         let was = before.iter().find(|c| c.id == card.id).unwrap();
         assert_eq!(card.due_at, was.due_at, "the schedule did not move");
     }
+    Ok(())
+}
+
+#[test]
+fn a_session_hides_the_sidebar() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = due_library_on_disk("session-hides-sidebar");
+    let mut app = open_library(&root);
+    app.wait_for("role:button[Review due 1]")?;
+    assert_eq!(app.screen().count("id:faux-unhide-sidebar")?, 0);
+    app.press("role:button[Review due 1]")?;
+    app.wait_for("role:button[Show answer]")?;
+    app.wait_for("id:faux-unhide-sidebar")?;
+    Ok(())
+}
+
+#[test]
+fn leaving_restores_the_sidebar() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = due_library_on_disk("leaving-restores-sidebar");
+    // Open before the session: open after it.
+    let mut app = open_library(&root);
+    app.wait_for("role:button[Review due 1]")?;
+    app.press("role:button[Review due 1]")?;
+    app.wait_for("id:faux-unhide-sidebar")?;
+    app.press_key("escape")?;
+    app.wait_for_gone("id:faux-unhide-sidebar", FIVE)?;
+    app.wait_for("role:button[Review due 1]")?;
+    // Closed before the session: closed after it.
+    app.press("Hide sidebar")?;
+    app.wait_for("id:faux-unhide-sidebar")?;
+    app.press_key("s")?;
+    app.wait_for("role:button[Show answer]")?;
+    app.press_key("escape")?;
+    app.wait_for("role:button[gato]")?;
+    app.wait_for("id:faux-unhide-sidebar")?;
+    Ok(())
+}
+
+#[test]
+fn edit_card_opens_the_editor_on_that_card() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = due_library_on_disk("session-edit-card");
+    let mut app = open_library(&root);
+    app.wait_for("role:button[Review due 1]")?;
+    app.press("role:button[Review due 1]")?;
+    app.wait_for("role:button[Show answer]")?;
+    app.press("id:review-menu")?;
+    app.press("text:Edit card")?;
+    app.wait_for_gone("role:button[Show answer]", FIVE)?;
+    app.wait_for("gato")?;
+    // The session ended, so the sidebar is back.
+    app.wait_for_gone("id:faux-unhide-sidebar", FIVE)?;
+    Ok(())
+}
+
+#[test]
+fn reset_history_asks_then_resets() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    // The card was graded once before the app opens, so its log holds one review.
+    let root = due_library_on_disk("session-reset-history");
+    let reviews = |root: &std::path::Path| {
+        let db = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();
+        let card = db.snapshot().unwrap().cards.first().expect("the card").id;
+        db.review_count(card).unwrap()
+    };
+    assert_eq!(reviews(&root), 1);
+    let mut app = open_library(&root);
+    app.wait_for("role:button[Review due 1]")?;
+    app.press("role:button[Review due 1]")?;
+    app.wait_for("role:button[Show answer]")?;
+    app.press("id:review-menu")?;
+    app.press("text:Reset history")?;
+    app.wait_for("Reset this card's history?")?;
+    app.press("role:button[Cancel]")?;
+    app.wait_for_gone("Reset this card's history?", FIVE)?;
+    assert_eq!(reviews(&root), 1, "Cancel leaves the log");
+    app.press("id:review-menu")?;
+    app.press("text:Reset history")?;
+    app.wait_for("Reset this card's history?")?;
+    app.press("role:button[Reset]")?;
+    for _ in 0..60 {
+        if reviews(&root) == 0 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert_eq!(reviews(&root), 0, "Reset empties the log");
+    Ok(())
+}
+
+#[test]
+fn a_cram_offers_no_reset_history() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = two_cards_on_disk("cram-no-reset");
+    let mut app = open_library(&root);
+    app.wait_for("gato")?;
+    app.press_key("x")?;
+    app.wait_for("role:button[Show answer]")?;
+    app.press("id:review-menu")?;
+    app.wait_for("Shuffle queue")?;
+    assert!(app.screen().shows("Edit card"));
+    assert!(!app.screen().shows("Reset history"));
     Ok(())
 }
 
