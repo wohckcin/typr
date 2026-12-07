@@ -329,3 +329,103 @@ fn the_card_is_centred() -> Result<(), String> {
     );
     Ok(())
 }
+#[component]
+fn Pair() -> impl IntoElement {
+    typr::ui::tokens::install();
+    let entries = vec![
+        Entry::sides(1, ["Q1", "A1"], 0),
+        Entry::sides(2, ["Q2", "A2"], 0),
+    ];
+    study(
+        std::rc::Rc::new(std::cell::RefCell::new(Session::new(Queue::Due, entries))),
+        |_, _, _| Ok(()),
+        || {},
+        || {},
+    )
+}
+
+#[test]
+fn the_header_counts_what_is_reviewed() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<Pair>())).unwrap();
+    app.wait_for("text:0 / 2")?;
+    app.press_key("space")?;
+    app.wait_for("role:button[Remembered]")?;
+    app.press("role:button[Remembered]")?;
+    app.wait_for("text:1 / 2")?;
+    Ok(())
+}
+
+#[test]
+fn the_menu_offers_the_session_commands() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<Pair>())).unwrap();
+    app.wait_for("id:review-progress")?;
+    app.press("id:review-menu")?;
+    for label in [
+        "Edit card",
+        "Reset history",
+        "Shuffle queue",
+        "Settings",
+        "Leave session",
+    ] {
+        app.wait_for(label)?;
+    }
+    Ok(())
+}
+
+#[component]
+fn Trio() -> impl IntoElement {
+    typr::ui::tokens::install();
+    let entries = (1..=3)
+        .map(|n| Entry::sides(n, ["Q", "A"], 0))
+        .collect::<Vec<_>>();
+    study(
+        std::rc::Rc::new(std::cell::RefCell::new(Session::new(Queue::Due, entries))),
+        |_, _, _| Ok(()),
+        || {},
+        || {},
+    )
+}
+
+#[test]
+fn shuffle_queue_in_the_menu_keeps_the_session() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<Trio>())).unwrap();
+    app.wait_for("text:0 / 3")?;
+    app.press("id:review-menu")?;
+    app.press("text:Shuffle queue")?;
+    app.wait_for("text:0 / 3")?;
+    app.wait_for("role:button[Show answer]")?;
+    assert!(!app.screen().shows("Shuffle queue"), "the menu closes");
+    Ok(())
+}
+
+#[component]
+fn Filled() -> impl IntoElement {
+    typr::ui::tokens::install();
+    view().h_full().child(study(
+        std::rc::Rc::new(std::cell::RefCell::new(Session::new(
+            Queue::Due,
+            vec![Entry::sides(1, ["Q", "A"], 0)],
+        ))),
+        |_, _, _| Ok(()),
+        || {},
+        || {},
+    ))
+}
+
+#[test]
+fn the_backdrop_fills_the_window() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<Filled>())).unwrap();
+    app.set_viewport(Size {
+        width: px(960.0),
+        height: px(640.0),
+    })?;
+    app.wait_for("Q")?;
+    let canvas = app
+        .screen()
+        .layout("id:review-canvas")?
+        .ok_or("review-canvas missing layout")?
+        .bounds;
+    let bottom = canvas.origin.y.0 + canvas.size.height.0;
+    assert!((bottom - 640.0).abs() <= 1.0, "{canvas:?}");
+    Ok(())
+}

@@ -40,6 +40,7 @@ use crate::pages::library::{
 use crate::pages::list::list;
 use crate::pages::notebook::notebook;
 use crate::pages::settings::{LibraryInfo, Values, settings};
+use crate::pages::study::ReviewAction;
 use crate::pages::table::table;
 use crate::ui::{
     button::{Variant, action, button, icon_button},
@@ -528,7 +529,16 @@ pub fn shell_over(
     let editor_jump = editor_ctl.clone();
     let screens = dynamic(move || {
         match screen.get() {
-            Screen::Study(session) => study_ctl.render(session).into_element(),
+            Screen::Study(session) => {
+                // Tasks 6 and 7 give each action its doing.
+                let on_action: Rc<dyn Fn(ReviewAction)> = Rc::new(|action| match action {
+                    ReviewAction::Edit(_)
+                    | ReviewAction::ResetHistory(..)
+                    | ReviewAction::Cram
+                    | ReviewAction::SaveView(_) => {}
+                });
+                study_ctl.render(session, on_action).into_element()
+            }
             Screen::Settings => {
                 let cap = snapshot_signal.get_untracked().settings.new_per_day;
                 let mut values = Values::new(cap);

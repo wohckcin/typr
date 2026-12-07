@@ -4,6 +4,7 @@
 
 use crate::keymap::{Command, Surface};
 use nsh_core::prelude::*;
+use nsh_icon_lucide::Lucide;
 use typr_core::model::{Grade, Id};
 use typr_core::session::{Mode, Session};
 pub use typr_core::session::{entries_for, entry_for};
@@ -11,7 +12,9 @@ use typr_core::time::{Clock, SystemClock};
 
 use crate::pages::keymap::keystroke_of;
 use crate::ui::{
-    button::{Variant, action},
+    button::{Variant, action, icon_button},
+    menu::{Entry as MenuEntry, menu_of},
+    progress::{ProgressTone, progress},
     separator::separator,
     status::badge,
     surface::surface,
@@ -21,6 +24,40 @@ use crate::ui::{
 
 /// The line a refused grade leaves on screen, so a failed write is visible.
 pub const REFUSED: &str = "The grade was not saved. Grade again to retry.";
+
+/// What the header's menu asks of the screen's owner.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ReviewAction {
+    /// Open this card in the editor.
+    Edit(Id),
+    /// Clear the history of this card's prompt.
+    ResetHistory(Id, String),
+    /// Cram the cards of the session's scope.
+    Cram,
+    /// Save the session's scope as a view with this name.
+    SaveView(String),
+}
+
+/// What the review screen shows and asks beyond the session itself.
+#[derive(Clone)]
+pub struct Review {
+    /// The header's title: what is being reviewed.
+    pub title: SharedString,
+    /// The directory a card's attachments live in.
+    pub attachments: std::path::PathBuf,
+    /// Where the menu and the summary send what the person asked.
+    pub on_action: std::rc::Rc<dyn Fn(ReviewAction)>,
+}
+
+impl Default for Review {
+    fn default() -> Self {
+        Self {
+            title: "Review".into(),
+            attachments: std::path::PathBuf::new(),
+            on_action: std::rc::Rc::new(|_| {}),
+        }
+    }
+}
 
 /// Reveals the answer when the face allows it. Grading is never offered before a reveal.
 pub fn can_reveal(session: &Session) -> bool {
@@ -46,6 +83,7 @@ pub fn study(
         session,
         version,
         refused,
+        Review::default(),
         move |session_ref, id, key, grade| {
             let taken = on_grade(id, key, grade).is_ok();
             refused.set(!taken);
@@ -70,6 +108,7 @@ pub fn study_async(
     session: std::rc::Rc<std::cell::RefCell<Session>>,
     version: Signal<u32>,
     refused: Signal<bool>,
+    review: Review,
     on_grade: impl Fn(Id, String, Grade) -> Option<u64> + Clone + 'static,
     on_leave: impl Fn() + Clone + 'static,
     on_settings: impl Fn() + Clone + 'static,
@@ -78,6 +117,7 @@ pub fn study_async(
         session,
         version,
         refused,
+        review,
         move |session_ref, id, key, grade| match on_grade(id, key, grade) {
             Some(command_id) => {
                 refused.set(false);
@@ -97,6 +137,7 @@ fn study_view(
     session: std::rc::Rc<std::cell::RefCell<Session>>,
     version: Signal<u32>,
     refused: Signal<bool>,
+    review: Review,
     dispatch_grade: impl Fn(&std::cell::RefCell<Session>, Id, String, Grade) + Clone + 'static,
     on_leave: impl Fn() + Clone + 'static,
     on_settings: impl Fn() + Clone + 'static,
@@ -142,12 +183,13 @@ fn study_view(
             version.update(|v| *v += 1);
         });
     }
+    let shuffle = move || {
+        let seed = SystemClock.now_ms() as u64;
+        session.with(|s| s.borrow_mut().reshuffle(seed));
+        version.update(|v| *v += 1);
+    };
     if let Some(key) = keystroke_of(Surface::Session, Command::Shuffle) {
-        on_key(&key, move |_| {
-            let seed = SystemClock.now_ms() as u64;
-            session.with(|s| s.borrow_mut().reshuffle(seed));
-            version.update(|v| *v += 1);
-        });
+        on_key(&key, move |_| shuffle());
     }
     if let Some(key) = keystroke_of(Surface::Session, Command::Leave) {
         let leave = on_leave.clone();
@@ -157,6 +199,96 @@ fn study_view(
         let open = on_settings.clone();
         on_key(&key, move |_| open());
     }
+    let on_action = review.on_action.clone();
+    let current =
+        move || session.with(|s| s.borrow().current().map(|e| (e.card, e.prompt.clone())));
+    let (edit_action, reset_action) = (on_action.clone(), on_action);
+    let (leave_menu, settings_menu) = (on_leave.clone(), on_settings.clone());
+    let menu = menu_of(
+        icon_button()
+            .icon(Lucide::Ellipsis)
+            .accessible("Session menu")
+            .variant(Variant::Ghost)
+            .test_id("review-menu")
+            .on_press(|| {}),
+        vec![
+            MenuEntry::new(
+                "Edit card",
+                Box::new(move || {
+                    if let Some((card, _)) = current() {
+                        edit_action(ReviewAction::Edit(card));
+                    }
+                }),
+            ),
+            MenuEntry::new(
+                "Reset history",
+                Box::new(move || {
+                    if let Some((card, key)) = current() {
+                        reset_action(ReviewAction::ResetHistory(card, key));
+                    }
+                }),
+            ),
+            MenuEntry::new("Shuffle queue", Box::new(shuffle)),
+            MenuEntry::new("Settings", Box::new(settings_menu)),
+            MenuEntry::new("Leave session", Box::new(leave_menu)),
+        ],
+    );
+    // The bar fills with what is answered; a forgotten card waiting to come back turns it red.
+    let progress_row = dynamic(move || {
+        version.get();
+        let (done, total, waiting) = session.with(|s| {
+            let s = s.borrow();
+            let done = s.grades().len();
+            (
+                done,
+                done + s.remaining(),
+                s.next_wake(SystemClock.now_ms()).is_some(),
+            )
+        });
+        let tone = if waiting {
+            ProgressTone::Danger
+        } else {
+            ProgressTone::Strong
+        };
+        let value = if total == 0 {
+            0.0
+        } else {
+            done as f32 / total as f32 * 100.0
+        };
+        view()
+            .flex_row()
+            .flex_1()
+            .items_center()
+            .gap_3()
+            .child(
+                view().flex_1().test_id("review-progress").child(
+                    progress()
+                        .value(value)
+                        .tone(tone)
+                        .accessibility_label("Review progress"),
+                ),
+            )
+            .child(
+                text(format!("{done} / {total}"))
+                    .text_xs()
+                    .text_color(tokens::muted_foreground)
+                    .test_id("review-counter"),
+            )
+            .into_element()
+    });
+    let header = view()
+        .flex_row()
+        .items_center()
+        .gap_4()
+        .px_4()
+        .py_2()
+        .child(
+            text(review.title.clone())
+                .text_sm()
+                .text_color(tokens::muted_foreground),
+        )
+        .child(progress_row)
+        .child(menu);
     let body = view()
         .gap_4()
         .child(dynamic(move || {
@@ -254,14 +386,16 @@ fn study_view(
                 .into_element()
         }));
     // A tall card scrolls the page, not the card; the card is top-anchored so a reveal never moves it.
-    scroll().flex_1().child(
-        view()
-            .test_id("review-canvas")
-            .flex_1()
-            .items_center()
-            .pt(tokens::review_top_buffer)
-            .px_4()
-            .bg(tokens::review_backdrop)
-            .child(view().w_full().max_w(tokens::reading_max_width).child(body)),
+    view().flex_1().child(header).child(
+        scroll().flex_1().child(
+            view()
+                .test_id("review-canvas")
+                .flex_1()
+                .items_center()
+                .pt(tokens::review_top_buffer)
+                .px_4()
+                .bg(tokens::review_backdrop)
+                .child(view().w_full().max_w(tokens::reading_max_width).child(body)),
+        ),
     )
 }

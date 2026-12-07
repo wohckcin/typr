@@ -9,8 +9,9 @@ use typr_core::session::{Entry, Queue, Session, cram_entries};
 use typr_core::store::{Command, Outcome};
 use typr_core::time::{Clock, SystemClock, overdue_days};
 
-use crate::components::sidebar::Sidebar;
-use crate::pages::study::{entries_for, study_async};
+use crate::components::sidebar::{Sidebar, deck_of_key};
+use crate::pages::library::title_of;
+use crate::pages::study::{Review, ReviewAction, entries_for, study_async};
 
 use super::screen::Screen;
 use super::store_bridge::StoreBridge;
@@ -30,6 +31,8 @@ pub(super) struct StudyController {
     version: Signal<u32>,
     refused: Signal<bool>,
     sidebar: Sidebar,
+    /// The header title of the session on screen, fixed when the session starts.
+    title: Rc<RefCell<SharedString>>,
 }
 
 impl StudyController {
@@ -57,9 +60,20 @@ impl StudyController {
             version,
             refused,
             sidebar,
+            title: Rc::new(RefCell::new("Review".into())),
         }
     }
 
+    /// The header title for a session started from the sidebar's `key`: a deck by name, any other
+    /// scope by its own title.
+    pub(super) fn title_of(&self, key: Option<&str>) -> SharedString {
+        let snapshot = self.snapshot_signal.get_untracked();
+        match (key, title_of(&snapshot, key)) {
+            (Some(k), name) if deck_of_key(k).is_some() => format!("Reviewing {name}").into(),
+            (Some(_), title) if !title.is_empty() => title.into(),
+            _ => "Review".into(),
+        }
+    }
     /// Requests the due or new queue of `deck` and its sub-decks (the whole library for `None`) from
     /// the store worker and opens the study screen when non-empty.
     pub(super) fn start(&self, queue: Queue, deck: Option<Id>) {
@@ -85,6 +99,8 @@ impl StudyController {
         let version = self.version;
         let refused = self.refused;
         let sidebar = self.sidebar;
+        let title = Rc::clone(&self.title);
+        let scope_title = self.title_of(self.sidebar.selected_key().as_deref());
         self.bridge.submit(
             command,
             false,
@@ -115,6 +131,7 @@ impl StudyController {
                 let step = snapshot.settings.learning_step_ms();
                 refused.set(false);
                 version.update(|v| *v += 1);
+                *title.borrow_mut() = scope_title;
                 screen.set(Screen::Study(Rc::new(RefCell::new(
                     Session::new(queue, entries).with_learning_step(step),
                 ))));
@@ -129,6 +146,7 @@ impl StudyController {
         let version = self.version;
         let refused = self.refused;
         let sidebar = self.sidebar;
+        let title = Rc::clone(&self.title);
         self.bridge.submit(
             Command::CardsForView { spec },
             false,
@@ -150,13 +168,23 @@ impl StudyController {
                 tracing::info!(cards = entries.len(), "cram session started");
                 refused.set(false);
                 version.update(|v| *v += 1);
+                *title.borrow_mut() = "Cram".into();
                 screen.set(Screen::Study(Rc::new(RefCell::new(Session::cram(entries)))));
             })),
         );
     }
 
     /// Renders an active study session wired to async grading through the store worker.
-    pub(super) fn render(&self, session: Rc<RefCell<Session>>) -> impl IntoElement {
+    pub(super) fn render(
+        &self,
+        session: Rc<RefCell<Session>>,
+        on_action: Rc<dyn Fn(ReviewAction)>,
+    ) -> impl IntoElement {
+        let review = Review {
+            title: self.title.borrow().clone(),
+            on_action,
+            ..Review::default()
+        };
         let bridge = self.bridge.clone();
         let bridge_leave = self.bridge.clone();
         let session_for_grade = Rc::clone(&session);
@@ -167,6 +195,7 @@ impl StudyController {
             session,
             version,
             refused,
+            review,
             move |card: Id, key: String, grade: Grade| {
                 tracing::debug!(card, key = %key, ?grade, "study card graded");
                 let command = Command::Grade {
