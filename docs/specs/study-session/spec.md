@@ -251,3 +251,5 @@ store it with the session's filter unchanged, and SHALL NOT save one on its own.
 
 - **WHEN** the user saves a cram session on the tag `exam` as "Exam drill"
 - **THEN** a view with that name selects the same cards, and no view is created unless asked
+
+Known limits (Phase 4): `Edit card` ends the session and opens the editor, and coming back to the same review waits for the editor rework; the cloze pill styling, the optional "Show context" strip and the summary's recently viewed decks are not drawn (`text_view` has no inline span hook, and no recent-decks state exists); keymap rebinding does not exist yet, so the on-screen hints read the constant keymap table; the diagram frame is a fixed 4:3 and stretches other shapes; result toasts now show on every screen except Diagnostics, which draws its own.

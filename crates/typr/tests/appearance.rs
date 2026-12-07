@@ -58,6 +58,7 @@ enum Token {
     Foreground,
     InvertedForeground,
     Tag,
+    MutedForeground,
 }
 
 #[component]
@@ -73,6 +74,12 @@ fn InvertedForegroundRef() -> impl IntoElement {
 }
 
 #[component]
+fn MutedForegroundRef() -> impl IntoElement {
+    typr::ui::tokens::install();
+    text("ref").text_color(typr::ui::tokens::muted_foreground)
+}
+
+#[component]
 fn TagRef() -> impl IntoElement {
     typr::ui::tokens::install();
     text("ref").text_color(typr::ui::tokens::tag_foreground)
@@ -84,6 +91,7 @@ fn expected(scheme: ColorScheme, token: Token) -> u32 {
         Token::Foreground => resolved::<ForegroundRef>(scheme, "text:ref").2,
         Token::InvertedForeground => resolved::<InvertedForegroundRef>(scheme, "text:ref").2,
         Token::Tag => resolved::<TagRef>(scheme, "text:ref").2,
+        Token::MutedForeground => resolved::<MutedForegroundRef>(scheme, "text:ref").2,
     }
 }
 
@@ -377,6 +385,60 @@ check!(
     "text:Question",
     Token::Foreground
 );
+check!(
+    appearance_study_hints,
+    "study hints",
+    StudyScreen,
+    "id:review-hints >> text:Show answer",
+    Token::MutedForeground
+);
+
+#[component]
+fn CanvasRef() -> impl IntoElement {
+    typr::ui::tokens::install();
+    view()
+        .test_id("ref")
+        .bg(typr::ui::tokens::review_backdrop)
+        .child(text("ref"))
+}
+
+#[component]
+fn CardRef() -> impl IntoElement {
+    typr::ui::tokens::install();
+    view()
+        .test_id("ref")
+        .bg(typr::ui::tokens::card)
+        .child(text("ref"))
+}
+
+/// The fill of the first view matching `selector` in `scheme`.
+fn fill<C: Component>(scheme: ColorScheme, selector: &str) -> Option<u32>
+where
+    C::Props: Default,
+{
+    let mut config = EngineConfig::new(Root::of::<C>());
+    config.environment.color_scheme = scheme;
+    let mut app = Headless::start(config).expect("the screen starts");
+    app.first_render().expect("the screen settles");
+    app.wait_for(selector).expect("the screen draws the view");
+    app.screen()
+        .view_style(selector)
+        .expect("the style resolves")
+        .and_then(|s| s.background_color)
+}
+
+#[test]
+fn appearance_study_canvas_and_card() {
+    for scheme in [ColorScheme::Light, ColorScheme::Dark] {
+        let canvas = fill::<StudyScreen>(scheme, "id:review-canvas");
+        let card = fill::<StudyScreen>(scheme, "id:review-card");
+        assert!(canvas.is_some(), "the review canvas has no fill");
+        assert_eq!(canvas, fill::<CanvasRef>(scheme, "id:ref"), "canvas colour");
+        assert!(card.is_some(), "the review card has no fill");
+        assert_eq!(card, fill::<CardRef>(scheme, "id:ref"), "card colour");
+    }
+}
+
 check!(
     appearance_history,
     "history",

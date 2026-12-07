@@ -200,3 +200,5 @@ single ellipsis character. A command that acts immediately SHALL NOT.
 
 - **WHEN** the editor draws its Save command
 - **THEN** its label carries no ellipsis
+
+Known limits (Phase 4): the review hints show the bound `F` and `J` for Forgot and Remembered, not the `←` and `→` the design sketch draws, because `←` and `→` are Back and Forward in the keymap.

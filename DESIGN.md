@@ -61,6 +61,8 @@ explains. The line is revisited if the sidebar measures its rows for another rea
 | Change | Motion | Reduced motion | Kind |
 |---|---|---|---|
 | Reveal the answer | none: the answer appears in place; the reveal is the result, not a transition | n/a | no motion |
+| Progress fill advances | width eases over `FAST` (in `ui::progress`) | instant | plays |
+| Show answer pressed | scale to `PRESS_SCALE`, `FAST`, through the app's button | no scale | plays |
 | Grade pressed | scale to `PRESS_SCALE`, `FAST`, through the app's button | no scale | plays |
 | Next card | none: the next prompt is set in place | n/a | no motion |
 | Session complete | none: the summary draws at once | n/a | no motion |
@@ -170,7 +172,7 @@ theme, not the desktop's, drew each). The host's default window is phone-sized; 
 | Radius, typography, spacing | passed on the four screens; no mid-word breaks at 1080p |
 | Theme control | fixed: side by side it left the window and broke labels mid-word at 390 pt, so it is stacked |
 | Reduced motion | fixed: the toggle thumb slid regardless; it now jumps. Button and tile press already branched |
-| Alignment, layout | **failed, not fixed (UI rework pending)**: the editor's preview is an unlabelled strip beside a 860 pt source column with ~800 pt empty, and Save and Attach stretch to that column; settings has no content max width, so the cap field and each theme row's selected wash span ~1740 pt; study sits in the top-left of an empty window |
+| Alignment, layout | **failed, not fixed (UI rework pending)**: the editor's preview is an unlabelled strip beside a 860 pt source column with ~800 pt empty, and Save and Attach stretch to that column; settings has no content max width, so the cap field and each theme row's selected wash span ~1740 pt; study was fixed in Phase 4: the card is a centred 708 pt column, top-anchored under the header (screenshots at 960 × 640 and 1920 × 1080, light and dark) |
 | Minimum window size | **failed, not fixed**: at 390 pt the editor's columns, the study buttons ("Remembered") and settings' paths and toggle label clip |
 | Hover, pressed, focus rings | not checked in pictures (a still shows none); `desktop.test.tsx` covers hover and press |
 | Sidebar footer (`sidebar-restyle`) | passed at 1920 × 1080 and 390 × 600, light and dark: the state row is the foot of the column under one hairline, the dot is visible on both backgrounds, nothing is pushed out of the short column; the dot is a second cue beside the text and the tone |
