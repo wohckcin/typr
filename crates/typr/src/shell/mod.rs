@@ -718,6 +718,11 @@ pub fn shell_over(
                 }
             },
         ))
+        // The one stack for every screen but Diagnostics, which draws its own.
+        .child(dynamic(move || {
+            (!matches!(screen.get(), Screen::Diagnostics))
+                .then(|| crate::ui::toast::toast_stack(&results).into_element())
+        }))
         .child(dialog::dialog(reset_open, {
             move || {
                 let bridge = reset_bridge.clone();

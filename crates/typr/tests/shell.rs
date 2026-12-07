@@ -1672,6 +1672,7 @@ fn saving_a_cram_as_a_view() -> Result<(), String> {
     app.press("role:button[Save as view…]")?;
     app.type_text("text:/^View name/", "Exam drill")?;
     app.press("role:button[Save]")?;
+    app.wait_for("Saved view Exam drill")?;
     app.wait_for("Save as view…")?;
     app.press("role:button[Back to library]")?;
     app.wait_for("Exam drill")?;
