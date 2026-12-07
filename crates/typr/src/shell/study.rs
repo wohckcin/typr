@@ -85,8 +85,9 @@ impl StudyController {
         enter_session(self.sidebar_open, self.sidebar_before);
     }
 
-    /// Puts the sidebar back as it was before the session. Every way out of a session calls this.
-    pub(super) fn leave(&self) {
+    /// Puts the sidebar back as it was before the session; a no-op outside one. The shell calls it
+    /// whenever the screen is no longer the study screen, whichever way the session ended.
+    pub(super) fn restore_sidebar(&self) {
         leave_session(self.sidebar_open, self.sidebar_before);
     }
 
@@ -236,7 +237,6 @@ impl StudyController {
         let version = self.version;
         let refused = self.refused;
         let screen = self.screen;
-        let (leave_on_exit, leave_for_settings) = (self.clone(), self.clone());
         study_async(
             session,
             version,
@@ -280,14 +280,10 @@ impl StudyController {
             },
             move || {
                 tracing::debug!("leaving study session");
-                leave_on_exit.leave();
                 screen.set(Screen::Library);
                 bridge_leave.reopen();
             },
-            move || {
-                leave_for_settings.leave();
-                screen.set(Screen::Settings);
-            },
+            move || screen.set(Screen::Settings),
         )
     }
 }

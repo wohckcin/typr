@@ -152,6 +152,17 @@ pub fn shell_over(
         sidebar_open,
     );
 
+    // Every way out of a session (Esc, Edit card, Settings, a jump) restores the sidebar; Study to
+    // Study (a cram from the summary) keeps the stored state.
+    effect({
+        let study = study_ctl.clone();
+        move || {
+            if !matches!(screen.get(), Screen::Study(_)) {
+                study.restore_sidebar();
+            }
+        }
+    });
+
     let cards = computed(move || {
         let snapshot = snapshot_signal.get();
         let now = SystemClock.now_ms();
@@ -545,7 +556,6 @@ pub fn shell_over(
                 let editor = editor_ctl.clone();
                 let on_action: Rc<dyn Fn(ReviewAction)> = Rc::new(move |action| match action {
                     ReviewAction::Edit(card) => {
-                        saved.leave();
                         editor.open(card);
                     }
                     ReviewAction::ResetHistory(card, key) => {

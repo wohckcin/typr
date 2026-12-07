@@ -442,12 +442,19 @@ fn study_view(
                     (remembered, grades.len() - remembered)
                 });
                 let answers = remembered + forgot;
-                let due = (review.due_now)();
-                let stats = if cram {
-                    let noun = if answers == 1 { "answer" } else { "answers" };
-                    format!("{answers} {noun} · nothing was scheduled")
-                } else {
-                    format!("Remembered {remembered} · Forgot {forgot} · {due} due now")
+                // The count is read inside the text, so a snapshot refresh redraws the line and not the
+                // buttons under it: a press landing in a rebuild is lost.
+                let due_now = std::rc::Rc::clone(&review.due_now);
+                let stats = move || {
+                    if cram {
+                        let noun = if answers == 1 { "answer" } else { "answers" };
+                        format!("{answers} {noun} · nothing was scheduled")
+                    } else {
+                        format!(
+                            "Remembered {remembered} · Forgot {forgot} · {} due now",
+                            due_now()
+                        )
+                    }
                 };
                 let (leave, again) = (on_leave.clone(), review.on_action.clone());
                 let mut buttons = view().flex_row().gap_2().child(action(

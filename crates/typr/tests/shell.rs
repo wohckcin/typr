@@ -1673,8 +1673,6 @@ fn saving_a_cram_as_a_view() -> Result<(), String> {
     app.type_text("text:/^View name/", "Exam drill")?;
     app.press("role:button[Save]")?;
     app.wait_for("Save as view…")?;
-    // The saved-view toast and the snapshot refresh rebuild the summary; a press during that is lost.
-    std::thread::sleep(std::time::Duration::from_millis(300));
     app.press("role:button[Back to library]")?;
     app.wait_for("Exam drill")?;
     app.press("Exam drill")?;
@@ -1741,6 +1739,22 @@ fn leaving_restores_the_sidebar() -> Result<(), String> {
     app.press_key("escape")?;
     app.wait_for("role:button[gato]")?;
     app.wait_for("id:faux-unhide-sidebar")?;
+    Ok(())
+}
+
+#[test]
+fn leaving_a_session_for_settings_restores_the_sidebar() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = due_library_on_disk("settings-restores-sidebar");
+    let mut app = open_library(&root);
+    app.wait_for("role:button[Review due 1]")?;
+    app.press("role:button[Review due 1]")?;
+    app.wait_for("id:faux-unhide-sidebar")?;
+    // No exit of the session's own restores the sidebar: the shell does, whatever the next screen.
+    app.press("id:review-menu")?;
+    app.press("text:Settings")?;
+    app.wait_for("New cards a day")?;
+    app.wait_for_gone("id:faux-unhide-sidebar", FIVE)?;
     Ok(())
 }
 
