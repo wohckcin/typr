@@ -241,8 +241,11 @@ fn row(
             value: Some(entry.id.clone()),
         };
         content = content.child(
+            // No height of its own: a control drawn only on the selected row must not grow it.
             view()
                 .flex_shrink_0()
+                .h(px(0.0))
+                .justify_center()
                 .child(render.render(format!("trailing:{}", entry.id), change)),
         );
     }
