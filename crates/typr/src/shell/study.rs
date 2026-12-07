@@ -34,6 +34,8 @@ pub(super) struct StudyController {
     sidebar: Sidebar,
     /// The spec of the cram on screen (or the last one run), which `Save as view…` stores.
     last_cram: Signal<Option<ViewSpec>>,
+    /// The name the cram on screen was saved under; cleared when a cram starts.
+    saved_view: Signal<Option<SharedString>>,
     /// The header title of the session on screen, fixed when the session starts.
     title: Rc<RefCell<SharedString>>,
     /// The directory a card's attached pictures live in: the one the editor draws them from.
@@ -72,6 +74,7 @@ impl StudyController {
             refused,
             sidebar,
             last_cram: signal(None),
+            saved_view: signal(None),
             title: Rc::new(RefCell::new("Review".into())),
             attachments,
             sidebar_open,
@@ -171,7 +174,9 @@ impl StudyController {
     /// Crams the cards `spec` selects: one entry per prompt, whatever the schedule says. Does nothing
     /// when no card qualifies.
     pub(super) fn cram(&self, spec: ViewSpec) {
-        self.last_cram.set(Some(spec.clone()));
+        let last_cram = self.last_cram;
+        let saved_view = self.saved_view;
+        let new_spec = spec.clone();
         let screen = self.screen;
         let version = self.version;
         let refused = self.refused;
@@ -197,6 +202,8 @@ impl StudyController {
                     return;
                 }
                 tracing::info!(cards = entries.len(), "cram session started");
+                last_cram.set(Some(new_spec.clone()));
+                saved_view.set(None);
                 refused.set(false);
                 version.update(|v| *v += 1);
                 *title.borrow_mut() = "Cram".into();
@@ -204,6 +211,11 @@ impl StudyController {
                 screen.set(Screen::Study(Rc::new(RefCell::new(Session::cram(entries)))));
             })),
         );
+    }
+
+    /// Records that the cram on screen was saved as a view called `name`.
+    pub(super) fn mark_saved(&self, name: &str) {
+        self.saved_view.set(Some(name.to_owned().into()));
     }
 
     /// The spec of the cram last started, if any.
@@ -216,13 +228,16 @@ impl StudyController {
         &self,
         session: Rc<RefCell<Session>>,
         on_action: Rc<dyn Fn(ReviewAction)>,
+        can_cram: bool,
     ) -> impl IntoElement {
         let review = Review {
             title: self.title.borrow().clone(),
             on_action,
+            can_cram,
+            saved_view: self.saved_view,
             due_now: {
                 let snapshot = self.snapshot_signal;
-                // Tracked read: the summary redraws when the snapshot catches up with the last grade.
+                // Tracked read: the last grade's ack republishes the snapshot, which redraws this line.
                 Rc::new(move || {
                     let now = SystemClock.now_ms();
                     snapshot.with(|s| inbox_cards(s, now, Inbox::Due).len())
@@ -232,6 +247,7 @@ impl StudyController {
         };
         let bridge = self.bridge.clone();
         let bridge_leave = self.bridge.clone();
+        let bridge_ack = self.bridge.clone();
         let session_for_grade = Rc::clone(&session);
         let version = self.version;
         let refused = self.refused;
@@ -250,6 +266,7 @@ impl StudyController {
                     duration_ms: None,
                 };
                 let session_done = Rc::clone(&session_for_grade);
+                let bridge_ack = bridge_ack.clone();
                 let id_cell = Rc::new(Cell::new(0_u64));
                 let id_for_done = Rc::clone(&id_cell);
                 let sent = bridge.submit(
@@ -270,6 +287,10 @@ impl StudyController {
                             }
                         }
                         version.update(|v| *v += 1);
+                        // Grades do not republish, so the summary's due count is stale until this.
+                        if session_done.borrow().finished() {
+                            bridge_ack.reopen();
+                        }
                     })),
                 );
                 if let Some(cmd_id) = sent {

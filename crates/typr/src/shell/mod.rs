@@ -214,7 +214,7 @@ pub fn shell_over(
         let study = study_ctl.clone();
         Rc::new(move || {
             let key = state.selected_key();
-            if key.as_deref().is_some_and(|k| k.starts_with("inbox")) {
+            if !can_cram(key.as_deref()) {
                 return;
             }
             let snapshot = snapshot_signal.get_untracked();
@@ -553,6 +553,7 @@ pub fn shell_over(
         match screen.get() {
             Screen::Study(session) => {
                 let (cram, saved, bridge) = (cram.clone(), study_ctl.clone(), bridge.clone());
+                let cramming = can_cram(state.selected_key().as_deref());
                 let editor = editor_ctl.clone();
                 let on_action: Rc<dyn Fn(ReviewAction)> = Rc::new(move |action| match action {
                     ReviewAction::Edit(card) => {
@@ -572,11 +573,15 @@ pub fn shell_over(
                             name: name.clone(),
                         };
                         // The sidebar may be hidden during a session, so a refusal is a toast.
+                        let marker = saved.clone();
                         bridge.submit(
                             command,
                             true,
                             Some(Box::new(move |result| match result {
-                                Ok(_) => results.push(format!("Saved view {name}").into()),
+                                Ok(_) => {
+                                    marker.mark_saved(&name);
+                                    results.push(format!("Saved view {name}").into());
+                                }
                                 Err(error) => results.push(
                                     format!(
                                         "The view was not saved: {}",
@@ -588,7 +593,9 @@ pub fn shell_over(
                         );
                     }
                 });
-                study_ctl.render(session, on_action).into_element()
+                study_ctl
+                    .render(session, on_action, cramming)
+                    .into_element()
             }
             Screen::Settings => {
                 let cap = snapshot_signal.get_untracked().settings.new_per_day;
@@ -1260,4 +1267,9 @@ fn library_shell() -> AnyElement {
             .into_element()
         }
     }
+}
+
+/// Whether the scope under sidebar `key` can be crammed: an inbox has no view spec to run.
+fn can_cram(key: Option<&str>) -> bool {
+    !key.is_some_and(|k| k.starts_with("inbox"))
 }

@@ -1673,12 +1673,46 @@ fn saving_a_cram_as_a_view() -> Result<(), String> {
     app.type_text("text:/^View name/", "Exam drill")?;
     app.press("role:button[Save]")?;
     app.wait_for("Saved view Exam drill")?;
-    app.wait_for("Save as view…")?;
+    app.wait_for("Saved as Exam drill")?;
+    assert_eq!(app.screen().count("role:button[Save as view…]")?, 0);
     app.press("role:button[Back to library]")?;
     app.wait_for("Exam drill")?;
     app.press("Exam drill")?;
     app.wait_for("role:button[gato]")?;
     app.wait_for("role:button[hola]")?;
+    Ok(())
+}
+
+#[test]
+fn the_summary_counts_what_is_due_after_the_last_grade() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = due_library_on_disk("summary-due-now");
+    unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
+    let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    app.wait_for("role:button[Review due 1]")?;
+    app.press("role:button[Review due 1]")?;
+    app.wait_for("role:button[Show answer]")?;
+    app.press_key("space")?;
+    app.press_key("j")?;
+    app.wait_for("text:You're done!")?;
+    app.wait_for("text:/0 due now/")?;
+    Ok(())
+}
+
+#[test]
+fn the_summary_of_an_inbox_session_offers_no_cram() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = due_library_on_disk("summary-no-cram");
+    unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
+    let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    app.wait_for("Due today")?;
+    app.press("Due today")?;
+    app.press_key("s")?;
+    app.wait_for("role:button[Show answer]")?;
+    app.press_key("space")?;
+    app.press_key("j")?;
+    app.wait_for("text:You're done!")?;
+    assert_eq!(app.screen().count("role:button[Cram]")?, 0);
     Ok(())
 }
 

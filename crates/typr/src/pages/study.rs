@@ -59,6 +59,10 @@ pub struct Review {
     pub on_action: std::rc::Rc<dyn Fn(ReviewAction)>,
     /// How many cards are due now in the library; read when the summary draws, so it is live.
     pub due_now: std::rc::Rc<dyn Fn() -> usize>,
+    /// Whether the summary offers Cram: a scope without a view spec (an inbox) has none to run.
+    pub can_cram: bool,
+    /// The name the session's cram was saved under, once the store accepted it.
+    pub saved_view: Signal<Option<SharedString>>,
 }
 
 impl Default for Review {
@@ -68,12 +72,17 @@ impl Default for Review {
             attachments: std::path::PathBuf::new(),
             on_action: std::rc::Rc::new(|_| {}),
             due_now: std::rc::Rc::new(|| 0),
+            can_cram: true,
+            saved_view: signal(None),
         }
     }
 }
 
 /// `Save as view…`, which opens a field for the name; `Save` stays off while the name is empty.
-fn save_as_view(on_action: std::rc::Rc<dyn Fn(ReviewAction)>) -> impl IntoElement {
+fn save_as_view(
+    on_action: std::rc::Rc<dyn Fn(ReviewAction)>,
+    saved: Signal<Option<SharedString>>,
+) -> impl IntoElement {
     let naming = signal(false);
     let draft = signal(SharedString::default());
     let save = move || {
@@ -84,6 +93,12 @@ fn save_as_view(on_action: std::rc::Rc<dyn Fn(ReviewAction)>) -> impl IntoElemen
         }
     };
     dynamic(move || {
+        if let Some(name) = saved.get() {
+            return text(format!("Saved as {name}"))
+                .text_sm()
+                .text_color(tokens::muted_foreground)
+                .into_element();
+        }
         if !naming.get() {
             return action(Variant::Ghost, "Save as view…", move || naming.set(true))
                 .into_element();
@@ -462,9 +477,11 @@ fn study_view(
                     "Back to library",
                     move || leave.clone()(),
                 ));
-                buttons = buttons.child(action(Variant::Default, "Cram", move || {
-                    again(ReviewAction::Cram)
-                }));
+                if review.can_cram {
+                    buttons = buttons.child(action(Variant::Default, "Cram", move || {
+                        again(ReviewAction::Cram)
+                    }));
+                }
                 let mut card = surface()
                     .p_8()
                     .gap_4()
@@ -482,7 +499,7 @@ fn study_view(
                     .child(text(stats).text_sm().text_color(tokens::muted_foreground))
                     .child(buttons);
                 if cram {
-                    card = card.child(save_as_view(review.on_action.clone()));
+                    card = card.child(save_as_view(review.on_action.clone(), review.saved_view));
                 }
                 return card.into_element();
             }
