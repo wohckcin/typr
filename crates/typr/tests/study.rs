@@ -694,14 +694,11 @@ fn save_stays_off_until_the_view_has_a_name() -> Result<(), String> {
     app.wait_for("role:button[Save as view…]")?;
     app.press("role:button[Save as view…]")?;
     app.wait_for("role:button[Save]")?;
+    assert!(!app.screen().enabled("role:button[Save]")?, "empty name");
     app.type_text("View name", "   ")?;
-    // A disabled button may refuse the press; either way nothing is saved.
-    let _ = app.press("role:button[Save]");
-    assert!(
-        app.screen().shows("saved=none"),
-        "an empty name saves nothing"
-    );
+    assert!(!app.screen().enabled("role:button[Save]")?, "blank name");
     app.type_text("text:/^\\s+$/", "Exam")?;
+    assert!(app.screen().enabled("role:button[Save]")?, "named");
     app.press("role:button[Save]")?;
     app.wait_for("saved=Exam")?;
     Ok(())
