@@ -549,11 +549,21 @@ pub fn shell_over(
                             spec,
                             name: name.clone(),
                         };
-                        submit_then(&bridge, state, command, move |outcome| {
-                            if matches!(outcome, Outcome::View(_)) {
-                                results.push(format!("Saved view {name}").into());
-                            }
-                        });
+                        // The sidebar may be hidden during a session, so a refusal is a toast.
+                        bridge.submit(
+                            command,
+                            true,
+                            Some(Box::new(move |result| match result {
+                                Ok(_) => results.push(format!("Saved view {name}").into()),
+                                Err(error) => results.push(
+                                    format!(
+                                        "The view was not saved: {}",
+                                        crate::logging::describe(&error)
+                                    )
+                                    .into(),
+                                ),
+                            })),
+                        );
                     }
                 });
                 study_ctl.render(session, on_action).into_element()

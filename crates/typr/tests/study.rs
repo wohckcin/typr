@@ -15,8 +15,13 @@ use typr_core::session::{Entry, Queue, Session};
 fn Probe() -> impl IntoElement {
     typr::ui::tokens::install();
     let entries = vec![Entry::sides(1, ["Question", "Answer"], 0)];
-    study(
+    let review = Review {
+        due_now: Rc::new(|| 3),
+        ..Review::default()
+    };
+    study_with(
         std::rc::Rc::new(std::cell::RefCell::new(Session::new(Queue::Due, entries))),
+        review,
         |_, _, _| Ok(()),
         || {},
         || {},
@@ -374,7 +379,7 @@ fn the_summary_reports_both_grades_and_the_way_back() -> Result<(), String> {
     app.press("role:button[Show answer]")?;
     app.press("role:button[Remembered]")?;
     app.wait_for("text:You're done!")?;
-    app.wait_for("text:/Remembered 1 · Forgot 0 · 1 due now/")?;
+    app.wait_for("text:/Remembered 1 · Forgot 0 · 3 due now/")?;
     app.wait_for("role:button[Back to library]")?;
     app.wait_for("role:button[Cram]")?;
     // Nothing is left to edit or reset on the summary, so the menu leaves those two out.
@@ -649,5 +654,55 @@ fn the_grade_buttons_sit_under_the_card() -> Result<(), String> {
         (centre(&row) - centre(&card)).abs() <= 1.0,
         "{row:?} vs {card:?}"
     );
+    Ok(())
+}
+
+#[component]
+fn Naming() -> impl IntoElement {
+    typr::ui::tokens::install();
+    let saved = signal(String::from("none"));
+    let review = Review {
+        on_action: Rc::new(move |action| {
+            if let typr::pages::study::ReviewAction::SaveView(name) = action {
+                saved.set(name);
+            }
+        }),
+        ..Review::default()
+    };
+    view()
+        .h_full()
+        .child(study_with(
+            Rc::new(RefCell::new(Session::cram(vec![Entry::sides(
+                1,
+                ["Front", "Back"],
+                0,
+            )]))),
+            review,
+            |_, _, _| Ok(()),
+            || {},
+            || {},
+        ))
+        .child(text(move || format!("saved={}", saved.get())))
+}
+
+#[test]
+fn save_stays_off_until_the_view_has_a_name() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<Naming>())).unwrap();
+    app.wait_for("role:button[Show answer]")?;
+    app.press("role:button[Show answer]")?;
+    app.press("role:button[Remembered]")?;
+    app.wait_for("role:button[Save as view…]")?;
+    app.press("role:button[Save as view…]")?;
+    app.wait_for("role:button[Save]")?;
+    app.type_text("View name", "   ")?;
+    // A disabled button may refuse the press; either way nothing is saved.
+    let _ = app.press("role:button[Save]");
+    assert!(
+        app.screen().shows("saved=none"),
+        "an empty name saves nothing"
+    );
+    app.type_text("text:/^\\s+$/", "Exam")?;
+    app.press("role:button[Save]")?;
+    app.wait_for("saved=Exam")?;
     Ok(())
 }

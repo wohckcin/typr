@@ -57,6 +57,8 @@ pub struct Review {
     pub attachments: std::path::PathBuf,
     /// Where the menu and the summary send what the person asked.
     pub on_action: std::rc::Rc<dyn Fn(ReviewAction)>,
+    /// How many cards are due now in the library; read when the summary draws, so it is live.
+    pub due_now: std::rc::Rc<dyn Fn() -> usize>,
 }
 
 impl Default for Review {
@@ -65,6 +67,7 @@ impl Default for Review {
             title: "Review".into(),
             attachments: std::path::PathBuf::new(),
             on_action: std::rc::Rc::new(|_| {}),
+            due_now: std::rc::Rc::new(|| 0),
         }
     }
 }
@@ -433,8 +436,7 @@ fn study_view(
                     (remembered, grades.len() - remembered)
                 });
                 let answers = remembered + forgot;
-                // shortcut: "due now" is what the session held, not a fresh count of the library.
-                let due = session.with(|s| s.borrow().grades().len() + s.borrow().remaining());
+                let due = (review.due_now)();
                 let stats = if cram {
                     let noun = if answers == 1 { "answer" } else { "answers" };
                     format!("{answers} {noun} · nothing was scheduled")

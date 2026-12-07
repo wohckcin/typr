@@ -4,6 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use nsh_core::prelude::*;
+use typr_core::library::{Inbox, inbox_cards};
 use typr_core::model::{Grade, Id, Snapshot, ViewSpec};
 use typr_core::session::{Entry, Queue, Session, cram_entries};
 use typr_core::store::{Command, Outcome};
@@ -196,6 +197,14 @@ impl StudyController {
         let review = Review {
             title: self.title.borrow().clone(),
             on_action,
+            due_now: {
+                let snapshot = self.snapshot_signal;
+                // Tracked read: the summary redraws when the snapshot catches up with the last grade.
+                Rc::new(move || {
+                    let now = SystemClock.now_ms();
+                    snapshot.with(|s| inbox_cards(s, now, Inbox::Due).len())
+                })
+            },
             attachments: self.attachments.clone(),
             ..Review::default()
         };
