@@ -10,7 +10,7 @@ use typr_core::session::{Mode, Session};
 pub use typr_core::session::{entries_for, entry_for};
 use typr_core::time::{Clock, SystemClock};
 
-use crate::pages::editor::cover_box;
+use crate::pages::editor::{cover_box, image_reference, resolve_images};
 use crate::pages::keymap::keystroke_of;
 use crate::ui::{
     button::{Variant, action, button, icon_button},
@@ -157,7 +157,8 @@ pub fn study_async(
 /// whatever the picture's own shape, so a picture of another shape is stretched under its covers;
 /// upgrade when the image's natural size is available.
 fn diagram_face(
-    path: &std::path::Path,
+    root: &std::path::Path,
+    name: &str,
     caption: Option<String>,
     masks: Vec<typr_core::model::MaskRect>,
     shown: bool,
@@ -172,8 +173,9 @@ fn diagram_face(
         .on_layout(move |bounds: &Bounds<Points>| {
             size.set((bounds.size.width.0, bounds.size.height.0));
         });
-    if path.is_file() {
-        let markdown = format!("![]({})", path.display());
+    if root.join(name).is_file() {
+        // The editor's own rewrite, so a folder with spaces or parentheses still draws.
+        let markdown = resolve_images(&image_reference("", name), root);
         frame = frame.child(text_view().source(move || SharedString::from(markdown.clone())));
     }
     let covers = dynamic(move || {
@@ -423,12 +425,7 @@ fn study_view(
                 .min_h(tokens::review_card_min_height)
                 .test_id("review-card");
             if let Some((image, caption, masks, shown)) = picture {
-                card = card.child(diagram_face(
-                    &attachments.join(image),
-                    caption,
-                    masks,
-                    shown,
-                ));
+                card = card.child(diagram_face(&attachments, &image, caption, masks, shown));
             }
             for (i, line) in lines.into_iter().enumerate() {
                 if i > 0 {

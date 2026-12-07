@@ -33,6 +33,8 @@ pub(super) struct StudyController {
     sidebar: Sidebar,
     /// The header title of the session on screen, fixed when the session starts.
     title: Rc<RefCell<SharedString>>,
+    /// The directory a card's attached pictures live in: the one the editor draws them from.
+    attachments: std::path::PathBuf,
 }
 
 impl StudyController {
@@ -41,6 +43,7 @@ impl StudyController {
         snapshot_signal: Signal<Snapshot>,
         screen: Signal<Screen>,
         sidebar: Sidebar,
+        attachments: std::path::PathBuf,
     ) -> Self {
         let version = signal(0_u32);
         let refused = signal(false);
@@ -61,6 +64,7 @@ impl StudyController {
             refused,
             sidebar,
             title: Rc::new(RefCell::new("Review".into())),
+            attachments,
         }
     }
 
@@ -183,10 +187,7 @@ impl StudyController {
         let review = Review {
             title: self.title.borrow().clone(),
             on_action,
-            // No data root leaves the path empty: a picture then shows its muted frame.
-            attachments: crate::paths::data_root()
-                .map(|root| crate::paths::attachments_root(&root))
-                .unwrap_or_default(),
+            attachments: self.attachments.clone(),
             ..Review::default()
         };
         let bridge = self.bridge.clone();

@@ -23,24 +23,35 @@ fn Probe() -> impl IntoElement {
     )
 }
 
+// The probe is a component with no arguments, and the headless app may build it on its own thread.
+static ATTACHMENTS: std::sync::Mutex<std::path::PathBuf> =
+    std::sync::Mutex::new(std::path::PathBuf::new());
+static GROUP: std::sync::Mutex<&str> = std::sync::Mutex::new("mask:1");
+// Tests that set the statics above run one at a time.
+static DIAGRAM: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// A diagram card with two covers in the asked group and one in another group.
 #[component]
 fn Diagram() -> impl IntoElement {
+    use typr_core::model::{CardKind, CardSummary, MaskRow};
     typr::ui::tokens::install();
-    let masks = |n: usize| vec![MaskRect::new(0.1, 0.1, 0.2, 0.2); n];
-    let entries = vec![Entry::mask_group(
-        1,
-        "mask:1",
-        "plate.png",
-        Some("The heart".to_owned()),
-        masks(2),
-        0,
-    )];
+    let mut card = CardSummary::default();
+    card.id = 1;
+    card.kind = CardKind::Diagram;
+    card.image = Some("plate.png".to_owned());
+    card.caption = Some("The heart".to_owned());
+    card.masks = vec![
+        MaskRow::new(1, MaskRect::new(0.1, 0.1, 0.2, 0.2)),
+        MaskRow::new(1, MaskRect::new(0.5, 0.5, 0.2, 0.2)),
+        MaskRow::new(2, MaskRect::new(0.7, 0.1, 0.2, 0.2)),
+    ];
+    let entry = entry_for(&card, *GROUP.lock().unwrap(), 0).expect("a diagram group");
     let review = Review {
-        attachments: std::env::temp_dir().join("typr-no-such-attachments"),
+        attachments: ATTACHMENTS.lock().unwrap().clone(),
         ..Review::default()
     };
     study_with(
-        Rc::new(RefCell::new(Session::new(Queue::Due, entries))),
+        Rc::new(RefCell::new(Session::new(Queue::Due, vec![entry]))),
         review,
         |_, _, _| Ok(()),
         || {},
@@ -48,9 +59,25 @@ fn Diagram() -> impl IntoElement {
     )
 }
 
+/// The probe reads the statics when it mounts, which may be after `start` returns, so the guard
+/// is handed back and each diagram test holds it for its whole run.
+fn start_diagram(
+    attachments: std::path::PathBuf,
+    group: &'static str,
+) -> (nsh_testing::Headless, std::sync::MutexGuard<'static, ()>) {
+    let one_at_a_time = DIAGRAM.lock().unwrap_or_else(|e| e.into_inner());
+    *ATTACHMENTS.lock().unwrap() = attachments;
+    *GROUP.lock().unwrap() = group;
+    let app = Headless::start(EngineConfig::new(Root::of::<Diagram>())).unwrap();
+    (app, one_at_a_time)
+}
+
 #[test]
 fn a_diagram_masks_its_group_until_revealed() -> Result<(), String> {
-    let mut app = Headless::start(EngineConfig::new(Root::of::<Diagram>())).unwrap();
+    let (mut app, _one) = start_diagram(
+        std::env::temp_dir().join("typr-no-such-attachments"),
+        "mask:1",
+    );
     app.wait_for("role:button[Show answer]")?;
     assert_eq!(app.screen().count("id:review-mask")?, 2);
     app.press("role:button[Show answer]")?;
@@ -61,8 +88,35 @@ fn a_diagram_masks_its_group_until_revealed() -> Result<(), String> {
 }
 
 #[test]
+fn a_cover_sits_where_its_rectangle_says() -> Result<(), String> {
+    // Group 2 holds the one cover, so it can be found by its id alone.
+    let (mut app, _one) = start_diagram(
+        std::env::temp_dir().join("typr-no-such-attachments"),
+        "mask:2",
+    );
+    app.wait_for("id:review-mask")?;
+    let frame = bounds_of(&app, "id:review-diagram")?;
+    let cover = bounds_of(&app, "id:review-mask")?;
+    let (w, h) = (frame.size.width.0, frame.size.height.0);
+    let close = |a: f32, b: f32| (a - b).abs() <= 1.0;
+    assert!(
+        close(cover.origin.x.0, frame.origin.x.0 + 0.7 * w),
+        "{cover:?} in {frame:?}"
+    );
+    assert!(
+        close(cover.origin.y.0, frame.origin.y.0 + 0.1 * h),
+        "{cover:?} in {frame:?}"
+    );
+    assert!(close(cover.size.width.0, 0.2 * w) && close(cover.size.height.0, 0.2 * h));
+    Ok(())
+}
+
+#[test]
 fn a_diagram_without_its_picture_still_reviews() -> Result<(), String> {
-    let mut app = Headless::start(EngineConfig::new(Root::of::<Diagram>())).unwrap();
+    let (mut app, _one) = start_diagram(
+        std::env::temp_dir().join("typr-no-such-attachments"),
+        "mask:1",
+    );
     app.wait_for("The heart")?;
     app.wait_for("id:review-diagram")?;
     let frame = bounds_of(&app, "id:review-diagram")?;
@@ -71,6 +125,29 @@ fn a_diagram_without_its_picture_still_reviews() -> Result<(), String> {
     app.wait_for("role:button[Remembered]")?;
     app.press("role:button[Remembered]")?;
     app.wait_for("text:/Session complete · 1 reviewed/")?;
+    Ok(())
+}
+
+#[test]
+fn a_picture_in_a_folder_with_spaces_is_drawn() -> Result<(), String> {
+    // A 1x1 PNG, in a folder whose name a bare markdown destination would break on.
+    const PNG: &[u8] = &[
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
+        0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f,
+        0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0xf8,
+        0xcf, 0xc0, 0xf0, 0x1f, 0x00, 0x05, 0x00, 0x01, 0xff, 0x89, 0x99, 0x3d, 0x1d, 0x00, 0x00,
+        0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+    ];
+    let dir = std::env::temp_dir().join("typr diagram (1) space");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    std::fs::write(dir.join("plate.png"), PNG).map_err(|e| e.to_string())?;
+    let (mut app, _one) = start_diagram(dir, "mask:1");
+    app.wait_for("The heart")?;
+    let shown = app.screen().texts().join(" ");
+    assert!(
+        !shown.contains("![") && !shown.contains("plate.png"),
+        "{shown}"
+    );
     Ok(())
 }
 

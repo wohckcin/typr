@@ -142,7 +142,13 @@ pub fn shell_over(
         screen,
         library.attachments.clone(),
     );
-    let study_ctl = StudyController::new(bridge.clone(), snapshot_signal, screen, state);
+    let study_ctl = StudyController::new(
+        bridge.clone(),
+        snapshot_signal,
+        screen,
+        state,
+        library.attachments.clone(),
+    );
 
     let cards = computed(move || {
         let snapshot = snapshot_signal.get();
