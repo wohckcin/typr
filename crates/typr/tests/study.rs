@@ -212,6 +212,7 @@ fn SettingsKey() -> impl IntoElement {
     let opened = signal(false);
     let card = signal(String::from("none"));
     view()
+        .h_full()
         .child(study(
             std::rc::Rc::new(std::cell::RefCell::new(Session::new(
                 Queue::Due,
@@ -247,5 +248,84 @@ fn the_summary_reports_both_grades_and_the_way_back() -> Result<(), String> {
     app.wait_for("text:/Session complete · 1 reviewed/")?;
     app.wait_for("text:/Remembered 1 · Forgot 0 · 1 due when you started/")?;
     app.wait_for("role:button[Back to the library]")?;
+    Ok(())
+}
+
+#[component]
+fn Three() -> impl IntoElement {
+    typr::ui::tokens::install();
+    let entries = vec![Entry::sides(1, ["One", "Two", "Three"], 0)];
+    study(
+        std::rc::Rc::new(std::cell::RefCell::new(Session::new(Queue::Due, entries))),
+        |_, _, _| Ok(()),
+        || {},
+        || {},
+    )
+}
+
+fn card_bounds(app: &nsh_testing::Headless) -> Result<nsh_core::prelude::Bounds<Points>, String> {
+    Ok(app
+        .screen()
+        .layout("id:review-card")?
+        .ok_or("review-card missing layout")?
+        .bounds)
+}
+
+#[test]
+fn the_card_stays_put_on_reveal() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<Probe>())).unwrap();
+    app.set_viewport(Size {
+        width: px(960.0),
+        height: px(640.0),
+    })?;
+    app.wait_for("role:button[Show answer]")?;
+    let before = card_bounds(&app)?;
+    app.press_key("space")?;
+    app.wait_for("role:button[Remembered]")?;
+    let after = card_bounds(&app)?;
+    assert_eq!(before.origin.y, after.origin.y);
+    assert_eq!(before.size.width, after.size.width);
+    assert!(after.size.height.0 >= 320.0, "{:?}", after.size);
+    assert!(after.size.width.0 <= 708.0, "{:?}", after.size);
+    Ok(())
+}
+
+#[test]
+fn a_third_side_grows_the_card_downward() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<Three>())).unwrap();
+    app.set_viewport(Size {
+        width: px(960.0),
+        height: px(640.0),
+    })?;
+    app.wait_for("One")?;
+    let top = card_bounds(&app)?.origin.y;
+    app.press_key("space")?;
+    app.wait_for("Two")?;
+    assert_eq!(card_bounds(&app)?.origin.y, top);
+    app.press_key("space")?;
+    app.wait_for("Three")?;
+    assert_eq!(card_bounds(&app)?.origin.y, top);
+    Ok(())
+}
+
+#[test]
+fn the_card_is_centred() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<Probe>())).unwrap();
+    app.set_viewport(Size {
+        width: px(960.0),
+        height: px(640.0),
+    })?;
+    app.wait_for("Question")?;
+    let card = card_bounds(&app)?;
+    let canvas = app
+        .screen()
+        .layout("id:review-canvas")?
+        .ok_or("review-canvas missing layout")?
+        .bounds;
+    let centre = |b: &nsh_core::prelude::Bounds<Points>| b.origin.x.0 + b.size.width.0 / 2.0;
+    assert!(
+        (centre(&card) - centre(&canvas)).abs() <= 1.0,
+        "{card:?} vs {canvas:?}"
+    );
     Ok(())
 }

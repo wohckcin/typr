@@ -12,7 +12,9 @@ use typr_core::time::{Clock, SystemClock};
 use crate::pages::keymap::keystroke_of;
 use crate::ui::{
     button::{Variant, action},
+    separator::separator,
     status::badge,
+    surface::surface,
     text_view::text_view,
     tokens,
 };
@@ -155,10 +157,8 @@ fn study_view(
         let open = on_settings.clone();
         on_key(&key, move |_| open());
     }
-    view()
-        .flex_1()
+    let body = view()
         .gap_4()
-        .p_4()
         .child(dynamic(move || {
             version.get();
             let finished = session.with(|s| s.borrow().finished());
@@ -196,11 +196,23 @@ fn study_view(
                     .map(|(t, _)| t.to_string())
                     .collect()
             });
-            let mut column = view().gap_3();
-            for line in lines {
-                column = column.child(text_view().source(move || SharedString::from(line.clone())));
+            // The prompt, then each revealed side under a hairline; a new side grows the card down.
+            let mut card = surface()
+                .p_8()
+                .gap_6()
+                .min_h(tokens::review_card_min_height)
+                .test_id("review-card");
+            for (i, line) in lines.into_iter().enumerate() {
+                if i > 0 {
+                    card = card.child(separator());
+                }
+                card = card.child(
+                    text_view()
+                        .text_color(tokens::foreground)
+                        .source(move || SharedString::from(line.clone())),
+                );
             }
-            column.into_element()
+            card.into_element()
         }))
         .child(dynamic(move || {
             version.get();
@@ -240,5 +252,16 @@ fn study_view(
                 .text_xs()
                 .text_color(tokens::muted_foreground)
                 .into_element()
-        }))
+        }));
+    // A tall card scrolls the page, not the card; the card is top-anchored so a reveal never moves it.
+    scroll().flex_1().child(
+        view()
+            .test_id("review-canvas")
+            .flex_1()
+            .items_center()
+            .pt(tokens::review_top_buffer)
+            .px_4()
+            .bg(tokens::review_backdrop)
+            .child(view().w_full().max_w(tokens::reading_max_width).child(body)),
+    )
 }

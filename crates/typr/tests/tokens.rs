@@ -141,3 +141,9 @@ fn a_component_setting_a_role_is_refused() {
     let result = check(&[&file]);
     assert!(!result.ok, "the check let a role through");
 }
+
+#[test]
+fn the_review_card_tokens_hold_their_values() {
+    assert_eq!(typr::ui::tokens::review_card_min_height().0, 320.0);
+    assert_eq!(typr::ui::tokens::review_top_buffer().0, 48.0);
+}

@@ -404,6 +404,16 @@ pub fn reading_max_width() -> Points {
     px(708.0)
 }
 
+/// Minimum height of the review card, so a short card does not collapse (`320pt`).
+pub fn review_card_min_height() -> Points {
+    px(320.0)
+}
+
+/// Space above the review card on the canvas (`48pt`).
+pub fn review_top_buffer() -> Points {
+    px(48.0)
+}
+
 /// Minimum resizable width of the sidebar (`180pt`).
 pub fn sidebar_min_width() -> Points {
     px(180.0)
