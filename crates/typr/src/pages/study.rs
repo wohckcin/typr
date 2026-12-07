@@ -12,11 +12,12 @@ use typr_core::time::{Clock, SystemClock};
 
 use crate::pages::keymap::keystroke_of;
 use crate::ui::{
-    button::{Variant, action, icon_button},
+    button::{Variant, action, button, icon_button},
     menu::{Entry as MenuEntry, menu_of},
     progress::{ProgressTone, progress},
     separator::separator,
-    status::badge,
+    size::Size,
+    status::{badge, keycap},
     surface::surface,
     text_view::text_view,
     tokens,
@@ -24,6 +25,12 @@ use crate::ui::{
 
 /// The line a refused grade leaves on screen, so a failed write is visible.
 pub const REFUSED: &str = "The grade was not saved. Grade again to retry.";
+
+/// The text of the keycap for a command: its chord from the keymap table, formatted as the tooltip
+/// keycaps are. `None` when the surface binds nothing, so no hint is drawn.
+pub fn hint_label(surface: Surface, command: Command) -> Option<String> {
+    crate::keymap::chord_of(surface, command).map(|chord| chord.to_string())
+}
 
 /// What the header's menu asks of the screen's owner.
 #[derive(Clone, Debug, PartialEq)]
@@ -346,45 +353,96 @@ fn study_view(
             }
             card.into_element()
         }))
-        .child(dynamic(move || {
-            version.get();
-            let reveal_ok = session.with(|s| can_reveal(&s.borrow()));
-            let grading_ok = session.with(|s| s.borrow().gradeable());
-            let mut row = view().flex_row().gap_2();
-            if reveal_ok {
-                row = row.child(action(Variant::Primary, "Show answer", reveal));
-            }
-            if grading_ok {
-                let forgot = grade_forgot.clone();
-                let remembered = grade_remembered.clone();
-                row = row
-                    .child(action(Variant::Destructive, "Forgot", move || {
-                        forgot(Grade::Forgot)
-                    }))
-                    .child(action(Variant::Default, "Remembered", move || {
-                        remembered(Grade::Remembered)
-                    }));
-            }
-            row.into_element()
-        }))
-        .child(dynamic(move || {
-            if refused.get() {
-                text(REFUSED)
-                    .text_sm()
-                    .text_color(tokens::destructive)
-                    .into_element()
-            } else {
-                view().into_element()
-            }
-        }))
-        .child(dynamic(move || {
-            version.get();
-            let left = session.with(|s| s.borrow().remaining());
-            text(format!("{left} left"))
-                .text_xs()
-                .text_color(tokens::muted_foreground)
-                .into_element()
-        }));
+        .child(
+            view()
+                .w_full()
+                .items_center()
+                .gap_3()
+                .child(dynamic(move || {
+                    version.get();
+                    let reveal_ok = session.with(|s| can_reveal(&s.borrow()));
+                    let grading_ok = session.with(|s| s.borrow().gradeable());
+                    let mut row = view().flex_row().gap_2().test_id("review-actions");
+                    if reveal_ok {
+                        row = row.child(
+                            button()
+                                .variant(Variant::Primary)
+                                .size(Size::Lg)
+                                .label("Show answer")
+                                .on_press(reveal),
+                        );
+                    }
+                    if grading_ok {
+                        let forgot = grade_forgot.clone();
+                        let remembered = grade_remembered.clone();
+                        row = row
+                            .child(
+                                button()
+                                    .variant(Variant::Destructive)
+                                    .size(Size::Lg)
+                                    .label("Forgot")
+                                    .on_press(move || forgot(Grade::Forgot)),
+                            )
+                            .child(
+                                button()
+                                    .variant(Variant::Default)
+                                    .size(Size::Lg)
+                                    .label("Remembered")
+                                    .on_press(move || remembered(Grade::Remembered)),
+                            );
+                    }
+                    row.into_element()
+                }))
+                .child(dynamic(move || {
+                    version.get();
+                    let reveal_ok = session.with(|s| can_reveal(&s.borrow()));
+                    let pairs = if reveal_ok {
+                        vec![(Command::Reveal, "Show answer")]
+                    } else {
+                        vec![
+                            (Command::GradeForgot, "Forgot"),
+                            (Command::GradeRemembered, "Remembered"),
+                            (Command::Shuffle, "Shuffle"),
+                            (Command::Leave, "Leave"),
+                        ]
+                    };
+                    let mut row = view()
+                        .flex_row()
+                        .items_center()
+                        .gap_3()
+                        .test_id("review-hints");
+                    let mut first = true;
+                    for (command, label) in pairs {
+                        let Some(chord) = hint_label(Surface::Session, command) else {
+                            continue;
+                        };
+                        if !first {
+                            row =
+                                row.child(text("·").text_xs().text_color(tokens::muted_foreground));
+                        }
+                        first = false;
+                        row = row.child(
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .gap_1()
+                                .child(keycap().chord(chord))
+                                .child(text(label).text_xs().text_color(tokens::muted_foreground)),
+                        );
+                    }
+                    row.into_element()
+                }))
+                .child(dynamic(move || {
+                    if refused.get() {
+                        text(REFUSED)
+                            .text_sm()
+                            .text_color(tokens::destructive)
+                            .into_element()
+                    } else {
+                        view().into_element()
+                    }
+                })),
+        );
     // A tall card scrolls the page, not the card; the card is top-anchored so a reveal never moves it.
     view().flex_1().child(header).child(
         scroll().flex_1().child(

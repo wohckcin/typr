@@ -120,7 +120,6 @@ fn a_refused_grade_leaves_the_card_answerable() -> Result<(), String> {
     app.press("role:button[Remembered]")?;
     app.wait_for("role:button[Remembered]")?;
     assert!(!app.screen().shows("Session complete"));
-    assert!(app.screen().shows("1 left"));
     app.wait_for("text:/was not saved/")?;
     Ok(())
 }
@@ -427,5 +426,64 @@ fn the_backdrop_fills_the_window() -> Result<(), String> {
         .bounds;
     let bottom = canvas.origin.y.0 + canvas.size.height.0;
     assert!((bottom - 640.0).abs() <= 1.0, "{canvas:?}");
+    Ok(())
+}
+
+fn bounds_of(
+    app: &nsh_testing::Headless,
+    id: &str,
+) -> Result<nsh_core::prelude::Bounds<Points>, String> {
+    Ok(app
+        .screen()
+        .layout(id)?
+        .ok_or(format!("{id} missing layout"))?
+        .bounds)
+}
+
+#[test]
+fn the_hints_sit_under_the_card() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<Probe>())).unwrap();
+    app.set_viewport(Size {
+        width: px(960.0),
+        height: px(640.0),
+    })?;
+    app.wait_for("role:button[Show answer]")?;
+    let card = bounds_of(&app, "id:review-card")?;
+    let hints = bounds_of(&app, "id:review-hints")?;
+    assert!(
+        hints.origin.y.0 >= card.origin.y.0 + card.size.height.0,
+        "{hints:?} vs {card:?}"
+    );
+    assert!(app.screen().shows("Space"));
+    assert!(!app.screen().shows("Esc"));
+    app.press_key("space")?;
+    app.wait_for("role:button[Remembered]")?;
+    for key in ["F", "J", "R", "Esc"] {
+        assert!(app.screen().shows(key), "{key}");
+    }
+    Ok(())
+}
+
+#[test]
+fn the_grade_buttons_sit_under_the_card() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<Probe>())).unwrap();
+    app.set_viewport(Size {
+        width: px(960.0),
+        height: px(640.0),
+    })?;
+    app.wait_for("role:button[Show answer]")?;
+    app.press_key("space")?;
+    app.wait_for("role:button[Remembered]")?;
+    let card = bounds_of(&app, "id:review-card")?;
+    let row = bounds_of(&app, "id:review-actions")?;
+    assert!(
+        row.origin.y.0 >= card.origin.y.0 + card.size.height.0,
+        "{row:?} vs {card:?}"
+    );
+    let centre = |b: &nsh_core::prelude::Bounds<Points>| b.origin.x.0 + b.size.width.0 / 2.0;
+    assert!(
+        (centre(&row) - centre(&card)).abs() <= 1.0,
+        "{row:?} vs {card:?}"
+    );
     Ok(())
 }

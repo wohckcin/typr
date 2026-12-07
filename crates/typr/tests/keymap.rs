@@ -235,3 +235,19 @@ fn jump_to_filters_across_groups() -> Result<(), String> {
     app.wait_for("Mitosis")?;
     Ok(())
 }
+
+// The table is a const, so a rebinding is a table edit; what a test can pin is that the hint is
+// the table's chord and not a literal written on the page.
+#[test]
+fn the_reveal_hint_is_the_tables_chord() -> Result<(), String> {
+    let chord = typr::keymap::chord_of(Surface::Session, Command::Reveal)
+        .ok_or("Reveal is unbound")?
+        .to_string();
+    let hint = typr::pages::study::hint_label(Surface::Session, Command::Reveal);
+    assert_eq!(hint.as_deref(), Some(chord.as_str()));
+    assert_eq!(
+        typr::pages::study::hint_label(Surface::Library, Command::Save),
+        None
+    );
+    Ok(())
+}
