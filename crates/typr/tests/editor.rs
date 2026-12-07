@@ -86,7 +86,11 @@ fn the_header_puts_close_last() -> Result<(), String> {
     Ok(())
 }
 
-fn header_probe(presentation: EditorPresentation, pinned: bool) -> impl IntoElement {
+fn header_probe(
+    presentation: EditorPresentation,
+    pinned: bool,
+    reversed: bool,
+) -> impl IntoElement {
     typr::ui::tokens::install();
     let log = signal(String::new());
     let note = move |what: String| log.update(|l| l.push_str(&format!("{what};")));
@@ -99,6 +103,7 @@ fn header_probe(presentation: EditorPresentation, pinned: bool) -> impl IntoElem
                 .saved("plain note")
                 .presentation(presentation)
                 .pinned(pinned)
+                .reversed(reversed)
                 .decks(vec![
                     DeckChoice {
                         id: 1,
@@ -121,17 +126,17 @@ fn header_probe(presentation: EditorPresentation, pinned: bool) -> impl IntoElem
 
 #[component]
 fn ModalHeader() -> impl IntoElement {
-    header_probe(EditorPresentation::Modal, false)
+    header_probe(EditorPresentation::Modal, false, false)
 }
 
 #[component]
 fn PinnedHeader() -> impl IntoElement {
-    header_probe(EditorPresentation::Modal, true)
+    header_probe(EditorPresentation::Modal, true, true)
 }
 
 #[component]
 fn InlineHeader() -> impl IntoElement {
-    header_probe(EditorPresentation::Inline, false)
+    header_probe(EditorPresentation::Inline, false, false)
 }
 
 #[test]
@@ -205,7 +210,7 @@ fn the_overflow_menu_pins_reverses_archives_and_deletes() -> Result<(), String> 
     // Choices (the pin, the reverse values) are checkable rows; the rest are plain ones.
     for (role, entry, logged) in [
         ("menuitemcheckbox", "Pin card", "pinned=true"),
-        ("menuitemcheckbox", "Reverse card: On", "reverse=Some(true)"),
+        ("menuitemcheckbox", "Reverse sides", "reverse=Some(true)"),
         ("menuitem", "Archive card", "archive"),
         ("menuitem", "Delete card", "delete"),
     ] {
@@ -225,6 +230,12 @@ fn pin_card_shows_checked_when_pinned() -> Result<(), String> {
     app.wait_for("role:button[More]")?;
     app.press("role:button[More]")?;
     app.wait_for("role:menuitemcheckbox[Pin card]")?;
+    assert!(
+        app.screen()
+            .accessibility_state("role:menuitemcheckbox[Reverse sides]")?
+            .checked
+            == Some(nsh_core::Checked::True)
+    );
     assert!(
         app.screen()
             .accessibility_state("role:menuitemcheckbox[Pin card]")?

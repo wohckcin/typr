@@ -575,19 +575,10 @@ fn header(
             )
             .checked(on),
             Entry::new(
-                "Reverse card: On",
-                Box::new(move || cx.emit(EditorEvent::SetReverse(Some(true)))),
+                "Reverse sides",
+                Box::new(move || cx.emit(EditorEvent::SetReverse(Some(!reversed.get_untracked())))),
             )
             .checked(reverse),
-            Entry::new(
-                "Reverse card: Off",
-                Box::new(move || cx.emit(EditorEvent::SetReverse(Some(false)))),
-            )
-            .checked(!reverse),
-            Entry::new(
-                "Reverse card: Follow deck",
-                Box::new(move || cx.emit(EditorEvent::SetReverse(None))),
-            ),
             Entry::new("Archive card", send(|| EditorEvent::Archive)),
             Entry::new("Delete card", send(|| EditorEvent::Delete)),
         ];
