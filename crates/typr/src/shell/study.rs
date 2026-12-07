@@ -229,7 +229,6 @@ impl StudyController {
                 })
             },
             attachments: self.attachments.clone(),
-            ..Review::default()
         };
         let bridge = self.bridge.clone();
         let bridge_leave = self.bridge.clone();

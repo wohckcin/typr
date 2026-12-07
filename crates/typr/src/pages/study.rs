@@ -108,7 +108,7 @@ fn save_as_view(on_action: std::rc::Rc<dyn Fn(ReviewAction)>) -> impl IntoElemen
                     .variant(Variant::Primary)
                     .label("Save")
                     .disabled(move || draft.get().trim().is_empty())
-                    .on_press(move || save()),
+                    .on_press(save),
             )
             .into_element()
     })
