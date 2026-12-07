@@ -454,13 +454,31 @@ fn the_hints_sit_under_the_card() -> Result<(), String> {
         hints.origin.y.0 >= card.origin.y.0 + card.size.height.0,
         "{hints:?} vs {card:?}"
     );
-    assert!(app.screen().shows("Space"));
-    assert!(!app.screen().shows("Esc"));
+    let in_hints = |app: &Headless, label: &str| {
+        app.screen()
+            .matches(&format!("id:review-hints >> text:/^{label}$/"))
+    };
+    for label in ["Space", "Show answer"] {
+        assert!(in_hints(&app, label)?, "{label}");
+    }
+    for label in ["Esc", "Forgot", "Remembered"] {
+        assert!(!in_hints(&app, label)?, "{label} before the reveal");
+    }
     app.press_key("space")?;
     app.wait_for("role:button[Remembered]")?;
-    for key in ["F", "J", "R", "Esc"] {
-        assert!(app.screen().shows(key), "{key}");
+    for label in [
+        "F",
+        "J",
+        "R",
+        "Esc",
+        "Forgot",
+        "Remembered",
+        "Shuffle",
+        "Leave",
+    ] {
+        assert!(in_hints(&app, label)?, "{label}");
     }
+    assert!(!in_hints(&app, "Space")?, "Space after the reveal");
     Ok(())
 }
 
