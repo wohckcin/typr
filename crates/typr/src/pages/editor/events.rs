@@ -2,7 +2,7 @@
 
 use nsh_core::element::JsObject;
 use nsh_core::prelude::*;
-use typr_core::model::{MaskRect, MaskRow};
+use typr_core::model::{Id, MaskRect, MaskRow};
 
 use super::fields::TemplateField;
 
@@ -134,6 +134,31 @@ pub struct DiagramStart {
     pub name: String,
 }
 
+/// How the editor is shown: a modal over the library, the whole window, or inside the study screen.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, PropEnum)]
+pub enum EditorPresentation {
+    #[default]
+    Modal,
+    FullScreen,
+    Inline,
+}
+
+/// Which of the source and the preview the editor shows.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, PropEnum)]
+pub enum EditorMode {
+    Edit,
+    #[default]
+    Split,
+    Preview,
+}
+
+/// A deck the card can move to.
+#[derive(Clone, PartialEq, Debug, JsObject)]
+pub struct DeckChoice {
+    pub id: Id,
+    pub name: SharedString,
+}
+
 /// What the editor reports: the card's text, and every edit to what it draws. The caller writes
 /// them down; the editor holds nothing of the store.
 #[derive(Event)]
@@ -160,4 +185,18 @@ pub enum EditorEvent {
     ClearDiagram,
     /// The card becomes a diagram of the picture copied under `name`.
     StartDiagram(DiagramStart),
+    /// Another of the source and preview was chosen.
+    Mode(EditorMode),
+    /// Move this card to the deck with this id.
+    Move(Id),
+    /// Show or hide the card's info.
+    ToggleInfo,
+    /// Switch between the modal and the full screen.
+    ToggleExpand,
+    /// Pin or unpin this card.
+    SetPinned(bool),
+    /// This card's reverse choice: on, off, or none to follow the deck.
+    SetReverse(Option<bool>),
+    /// Archive this card.
+    Archive,
 }

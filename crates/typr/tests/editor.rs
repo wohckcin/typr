@@ -9,9 +9,10 @@ use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::{DragOptions, Headless};
 use typr::pages::editor::{
-    Answer, CardText, Cover, Diagram, GroupMerge, Leaving, MaskAdded, MaskGroup, Template,
-    TemplateField, attach_image, cover_box, editor, field_table, image_reference, leave_decision,
-    leaving_choice, prompt_count, rect_from_corners, resolve_images, template_preview,
+    Answer, CardText, Cover, DeckChoice, Diagram, EditorMode, EditorPresentation, GroupMerge,
+    Leaving, MaskAdded, MaskGroup, Template, TemplateField, attach_image, cover_box, editor,
+    field_table, image_reference, leave_decision, leaving_choice, prompt_count, rect_from_corners,
+    resolve_images, template_preview,
 };
 
 #[component]
@@ -77,17 +78,178 @@ fn a_clean_card_cannot_be_saved_again() -> Result<(), String> {
 }
 
 #[test]
-fn the_header_puts_back_first() -> Result<(), String> {
+fn the_header_puts_close_last() -> Result<(), String> {
     let mut app = Headless::start(EngineConfig::new(Root::of::<Probe>())).unwrap();
-    app.wait_for("Back")?;
-    let texts: Vec<String> = app.screen().texts().iter().map(|t| t.to_string()).collect();
-    let at = |l: &str| texts.iter().position(|t| t == l).unwrap_or(usize::MAX);
-    assert!(at("Save") != usize::MAX, "{texts:?}");
-    assert!(
-        at("Back") < at("Saved") && at("Saved") < at("Save"),
-        "{texts:?}"
-    );
+    app.wait_for("role:button[Close]")?;
     assert!(app.screen().shows("Preview"));
+    assert_eq!(app.screen().count("role:button[Back]")?, 0);
+    Ok(())
+}
+
+fn header_probe(presentation: EditorPresentation, pinned: bool) -> impl IntoElement {
+    typr::ui::tokens::install();
+    let log = signal(String::new());
+    let note = move |what: String| log.update(|l| l.push_str(&format!("{what};")));
+    view()
+        .flex_1()
+        .gap_2()
+        .child(text(move || format!("log={}", log.get())))
+        .child(
+            editor()
+                .saved("plain note")
+                .presentation(presentation)
+                .pinned(pinned)
+                .decks(vec![
+                    DeckChoice {
+                        id: 1,
+                        name: "Spanish".into(),
+                    },
+                    DeckChoice {
+                        id: 2,
+                        name: "French".into(),
+                    },
+                ])
+                .deck(Some(1))
+                .on_mode(move |m: &EditorMode| note(format!("mode={m:?}")))
+                .on_move(move |id: &i64| note(format!("move={id}")))
+                .on_set_pinned(move |on: &bool| note(format!("pinned={on}")))
+                .on_set_reverse(move |r: &Option<bool>| note(format!("reverse={r:?}")))
+                .on_archive(move || note("archive".to_owned()))
+                .on_delete(move || note("delete".to_owned())),
+        )
+}
+
+#[component]
+fn ModalHeader() -> impl IntoElement {
+    header_probe(EditorPresentation::Modal, false)
+}
+
+#[component]
+fn PinnedHeader() -> impl IntoElement {
+    header_probe(EditorPresentation::Modal, true)
+}
+
+#[component]
+fn InlineHeader() -> impl IntoElement {
+    header_probe(EditorPresentation::Inline, false)
+}
+
+#[test]
+fn the_header_reads_deck_count_status_then_modes_and_actions() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<ModalHeader>())).unwrap();
+    // Wide enough for one row, so x alone gives the order.
+    app.set_viewport(Size {
+        width: px(1400.0),
+        height: px(800.0),
+    })?;
+    app.wait_for("role:button[Close]")?;
+    let order = [
+        "role:combobox[Deck]",
+        "text:note",
+        "text:Saved",
+        "role:button[Edit]",
+        "role:button[Split]",
+        "role:button[Preview]",
+        "role:button[Card info]",
+        "role:button[Expand]",
+        "role:button[More]",
+        "role:button[Save]",
+        "role:button[Close]",
+    ];
+    let xs: Vec<f32> = order
+        .iter()
+        .map(|s| {
+            Ok(app
+                .screen()
+                .layout(s)?
+                .ok_or_else(|| format!("{s} is not on screen"))?
+                .bounds
+                .origin
+                .x
+                .0)
+        })
+        .collect::<Result<_, String>>()?;
+    assert!(xs.windows(2).all(|w| w[0] < w[1]), "{order:?} at {xs:?}");
+    Ok(())
+}
+
+#[test]
+fn split_is_pressed_by_default_and_a_press_reports_the_mode() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<ModalHeader>())).unwrap();
+    app.wait_for("role:button[Split]")?;
+    assert!(
+        app.screen()
+            .accessibility_state("role:button[Split]")?
+            .pressed
+            == Some(nsh_core::Checked::True)
+    );
+    app.press("role:button[Preview]")?;
+    app.wait_for("text:/log=mode=Preview/")?;
+    Ok(())
+}
+
+#[test]
+fn choosing_a_deck_reports_a_move() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<ModalHeader>())).unwrap();
+    app.wait_for("role:combobox[Deck]")?;
+    app.press("role:combobox[Deck]")?;
+    app.press("role:option[French]")?;
+    app.wait_for("text:/log=move=2;/")?;
+    Ok(())
+}
+
+#[test]
+fn the_overflow_menu_pins_reverses_archives_and_deletes() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<ModalHeader>())).unwrap();
+    app.wait_for("role:button[More]")?;
+    // Choices (the pin, the reverse values) are checkable rows; the rest are plain ones.
+    for (role, entry, logged) in [
+        ("menuitemcheckbox", "Pin card", "pinned=true"),
+        ("menuitemcheckbox", "Reverse card: On", "reverse=Some(true)"),
+        ("menuitem", "Archive card", "archive"),
+        ("menuitem", "Delete card", "delete"),
+    ] {
+        app.press("role:button[More]")?;
+        app.press(&format!("role:{role}[{entry}]"))?;
+        app.wait_for(&format!(
+            "text:/log=.*{}/",
+            logged.replace('(', "\\(").replace(')', "\\)")
+        ))?;
+    }
+    Ok(())
+}
+
+#[test]
+fn pin_card_shows_checked_when_pinned() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<PinnedHeader>())).unwrap();
+    app.wait_for("role:button[More]")?;
+    app.press("role:button[More]")?;
+    app.wait_for("role:menuitemcheckbox[Pin card]")?;
+    assert!(
+        app.screen()
+            .accessibility_state("role:menuitemcheckbox[Pin card]")?
+            .checked
+            == Some(nsh_core::Checked::True)
+    );
+    Ok(())
+}
+
+#[test]
+fn close_on_a_dirty_card_asks() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<ModalHeader>())).unwrap();
+    app.wait_for("role:button[Close]")?;
+    app.type_text("label:Card source", "?")?;
+    app.press("role:button[Close]")?;
+    app.wait_for("role:button[Stay]")?;
+    Ok(())
+}
+
+#[test]
+fn inline_shows_no_close_or_expand() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<InlineHeader>())).unwrap();
+    app.wait_for("role:button[Save]")?;
+    assert_eq!(app.screen().count("role:button[Close]")?, 0);
+    assert_eq!(app.screen().count("role:button[Expand]")?, 0);
     Ok(())
 }
 
@@ -655,7 +817,7 @@ fn the_way_back_asks_while_the_source_holds_the_keyboard() -> Result<(), String>
     // The focused code editor keeps Escape for itself, so the header's way back is the path that
     // always works.
     app.type_text("label:Card source", "?")?;
-    app.press("role:button[Back]")?;
+    app.press("role:button[Close]")?;
     app.wait_for("Save this card before leaving?")?;
     Ok(())
 }
@@ -737,7 +899,8 @@ fn DirtyDeleteProbe() -> impl IntoElement {
 fn pressing_delete_in_a_dirty_editor_emits_delete_without_asking() -> Result<(), String> {
     let mut app = Headless::start(EngineConfig::new(Root::of::<DirtyDeleteProbe>())).unwrap();
     app.wait_for("Unsaved")?;
-    app.press("role:button[Delete]")?;
+    app.press("role:button[More]")?;
+    app.press("role:menuitem[Delete card]")?;
     app.wait_for("text:/deleted=yes/")?;
     assert!(!app.screen().shows("Save this card before leaving?"));
     Ok(())
@@ -764,12 +927,13 @@ fn DiagramHeaderProbe() -> impl IntoElement {
 }
 
 #[test]
-fn a_diagram_card_offers_back_and_delete() -> Result<(), String> {
+fn a_diagram_card_offers_close_and_delete() -> Result<(), String> {
     let mut app = Headless::start(EngineConfig::new(Root::of::<DiagramHeaderProbe>())).unwrap();
-    app.wait_for("role:button[Back]")?;
-    app.press("role:button[Back]")?;
+    app.wait_for("role:button[Close]")?;
+    app.press("role:button[Close]")?;
     app.wait_for("text:/left=yes/")?;
-    app.press("role:button[Delete]")?;
+    app.press("role:button[More]")?;
+    app.press("role:menuitem[Delete card]")?;
     app.wait_for("text:/deleted=yes/")?;
     Ok(())
 }

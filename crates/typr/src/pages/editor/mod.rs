@@ -13,14 +13,20 @@ use nsh_core::element::Prop;
 use typr_core::content::{hidden, sides};
 use typr_core::error::StoreError;
 use typr_core::library::has_content;
+use typr_core::model::Id;
 
 use crate::pages::keymap::keystroke_of;
 
 use crate::ui::{
-    button::{Variant, action, button},
+    button::{Variant, action, button, icon_button},
     editor::{self as source_editor, editor_handle, insert_at_caret},
+    icons::Lucide,
+    menu::{Entry, menu_of},
+    select::{SelectItem, select},
+    size::Size,
     status::badge,
     text_view::text_view,
+    toggle::{ToggleVariant, toggle, toggle_group},
     tokens,
 };
 
@@ -32,8 +38,8 @@ mod fields;
 pub use diagram::{cover_box, diagram_pane, rect_from_corners};
 pub use dialogs::{Answer, Leaving, clear_question, leave_decision, leaving_choice};
 pub use events::{
-    CardText, Cover, Diagram, DiagramStart, EditorEvent, FieldValues, GroupMerge, MaskAdded,
-    MaskGroup, Template,
+    CardText, Cover, DeckChoice, Diagram, DiagramStart, EditorEvent, EditorMode,
+    EditorPresentation, FieldValues, GroupMerge, MaskAdded, MaskGroup, Template,
 };
 pub use fields::{TemplateField, field_table, template_preview};
 
@@ -180,6 +186,27 @@ pub struct EditorProps {
     /// Why the last save was refused, shown under the Save button until the caller clears it.
     #[prop(default)]
     pub save_error: Prop<Option<SharedString>>,
+    /// Where the editor is shown; Inline has no Close or Expand.
+    #[prop(default)]
+    pub presentation: Prop<EditorPresentation>,
+    /// Which of the source and the preview it opens on.
+    #[prop(default)]
+    pub mode: Prop<EditorMode>,
+    /// The decks the card can move to.
+    #[prop(default)]
+    pub decks: Prop<Vec<DeckChoice>>,
+    /// The deck the card is in.
+    #[prop(default)]
+    pub deck: Prop<Option<Id>>,
+    /// Whether the card is pinned.
+    #[prop(default)]
+    pub pinned: Prop<bool>,
+    /// The card's own reverse choice; none follows the deck.
+    #[prop(default)]
+    pub reversed: Prop<bool>,
+    /// Whether the card's info is open.
+    #[prop(default)]
+    pub info_open: Prop<bool>,
 }
 
 /// The whole editor: the source or the diagram pane, the preview (from the template when one is in
@@ -194,6 +221,7 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
         std::rc::Rc::new(PathBuf::from(props.attachments.get_untracked().to_string()));
     let attach_root = root.clone();
     let preview_root = root.clone();
+    let mode = signal(props.mode.get_untracked());
     if let Some(diagram) = diagram {
         // A diagram clears back to a text card, which is the only way its picture is let go; the
         // question keeps one press from throwing the rectangles away.
@@ -202,20 +230,9 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
             .flex_1()
             .p_4()
             .gap_2()
-            .child(
-                view()
-                    .flex_row()
-                    .flex_wrap()
-                    .justify_between()
-                    .items_center()
-                    .gap_2()
-                    .child(action(Variant::Ghost, "Back", move || {
-                        cx.emit(EditorEvent::Leave)
-                    }))
-                    .child(action(Variant::Ghost, "Delete", move || {
-                        cx.emit(EditorEvent::Delete)
-                    })),
-            )
+            .child(header(&props, cx, mode, view(), view(), move || {
+                cx.emit(EditorEvent::Leave)
+            }))
             .child(diagram_pane(diagram, cx))
             .child(action(
                 Variant::Default,
@@ -295,25 +312,14 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
         .gap_3()
         .p_4()
         // The header sits above both columns, so nothing the columns draw can cover the way back.
-        .child(
+        .child(header(
+            &props,
+            cx,
+            mode,
             view()
                 .flex_row()
-                .flex_wrap()
                 .items_center()
                 .gap_2()
-                .child({
-                    // The way back, reachable without a key: it asks what the key asks.
-                    let asking_again = asking;
-                    action(Variant::Ghost, "Back", move || {
-                        if dirty() {
-                            asking_again.set(true);
-                            return;
-                        }
-                        cx.emit(EditorEvent::Leave);
-                    })
-                    .into_element()
-                })
-                .child(view().flex_1())
                 .child(dynamic(move || {
                     let count = prompt_count(&draft.get());
                     let label = match count {
@@ -323,18 +329,21 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
                     };
                     badge().label(label).into_element()
                 }))
-                .child(state_badge)
-                .child(action(Variant::Ghost, "Delete", move || {
-                    cx.emit(EditorEvent::Delete)
-                }))
-                .child(
-                    button()
-                        .variant(Variant::Primary)
-                        .label("Save")
-                        .disabled(move || !dirty() || draft.with(|d| !has_content(d)))
-                        .on_press(emit_save),
-                ),
-        )
+                .child(state_badge),
+            button()
+                .variant(Variant::Primary)
+                .label("Save")
+                .disabled(move || !dirty() || draft.with(|d| !has_content(d)))
+                .on_press(emit_save),
+            // The way back, reachable without a key: it asks what the key asks.
+            move || {
+                if dirty() {
+                    asking.set(true);
+                } else {
+                    cx.emit(EditorEvent::Leave);
+                }
+            },
+        ))
         // A refused save is told beside the button that made it.
         .child(dynamic(move || match save_error.get() {
             Some(reason) => text(reason)
@@ -505,6 +514,141 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
             }
         }))
         .into_element()
+}
+
+/// The header both kinds of card share: the deck, then (after `lead`) the mode switch and the
+/// card's actions, then `save` and Close. Close asks `close`, which decides whether to ask first.
+fn header(
+    props: &EditorProps,
+    cx: Scope<EditorEvent>,
+    mode: Signal<EditorMode>,
+    lead: impl IntoElement,
+    save: impl IntoElement,
+    close: impl Fn() + Clone + 'static,
+) -> impl IntoElement {
+    let (presentation, decks, deck) = (props.presentation, props.decks, props.deck);
+    let (pinned, reversed) = (props.pinned, props.reversed);
+    let deck_select = select()
+        .size(Size::Sm)
+        .items(move || {
+            decks.with(|decks| {
+                decks
+                    .iter()
+                    .map(|d| SelectItem::new(d.id.to_string(), d.name.clone()))
+                    .collect::<Vec<_>>()
+            })
+        })
+        .value(move || deck.get().map(|id| SharedString::from(id.to_string())))
+        .accessibility_label("Deck")
+        .on_change(move |value: &Option<SharedString>| {
+            if let Some(id) = value.as_deref().and_then(|v| v.parse::<Id>().ok()) {
+                cx.emit(EditorEvent::Move(id));
+            }
+        });
+    let mut modes = toggle_group();
+    for (choice, label) in [
+        (EditorMode::Edit, "Edit"),
+        (EditorMode::Split, "Split"),
+        (EditorMode::Preview, "Preview"),
+    ] {
+        modes = modes.child(
+            toggle()
+                .variant(ToggleVariant::Segment)
+                .size(Size::Sm)
+                .label(label)
+                .pressed(move || mode.get() == choice)
+                .on_change(move |_: &bool| {
+                    mode.set(choice);
+                    cx.emit(EditorEvent::Mode(choice));
+                }),
+        );
+    }
+    let overflow = dynamic(move || {
+        let on = pinned.get();
+        let reverse = reversed.get();
+        let send =
+            |event: fn() -> EditorEvent| -> Box<dyn Fn()> { Box::new(move || cx.emit(event())) };
+        let entries = vec![
+            Entry::new(
+                "Pin card",
+                Box::new(move || cx.emit(EditorEvent::SetPinned(!pinned.get_untracked()))),
+            )
+            .checked(on),
+            Entry::new(
+                "Reverse card: On",
+                Box::new(move || cx.emit(EditorEvent::SetReverse(Some(true)))),
+            )
+            .checked(reverse),
+            Entry::new(
+                "Reverse card: Off",
+                Box::new(move || cx.emit(EditorEvent::SetReverse(Some(false)))),
+            )
+            .checked(!reverse),
+            Entry::new(
+                "Reverse card: Follow deck",
+                Box::new(move || cx.emit(EditorEvent::SetReverse(None))),
+            ),
+            Entry::new("Archive card", send(|| EditorEvent::Archive)),
+            Entry::new("Delete card", send(|| EditorEvent::Delete)),
+        ];
+        menu_of(
+            icon_button()
+                .icon(Lucide::Ellipsis)
+                .accessible("More")
+                .variant(Variant::Ghost)
+                .on_press(|| {}),
+            entries,
+        )
+        .into_element()
+    });
+    let docked = move || presentation.get() != EditorPresentation::Inline;
+    view()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap_2()
+        .child(deck_select)
+        .child(lead)
+        .child(view().flex_1())
+        .child(modes)
+        .child(
+            icon_button()
+                .icon(Lucide::Info)
+                .accessible("Card info")
+                .variant(Variant::Ghost)
+                .on_press(move || cx.emit(EditorEvent::ToggleInfo)),
+        )
+        .child(dynamic(move || {
+            // An inline editor has no larger size to expand to.
+            if !docked() {
+                return view().into_element();
+            }
+            let full = presentation.get() == EditorPresentation::FullScreen;
+            icon_button()
+                .icon(if full {
+                    Lucide::Minimize2
+                } else {
+                    Lucide::Maximize2
+                })
+                .accessible(if full { "Shrink" } else { "Expand" })
+                .variant(Variant::Ghost)
+                .on_press(move || cx.emit(EditorEvent::ToggleExpand))
+                .into_element()
+        }))
+        .child(overflow)
+        .child(save)
+        .child(dynamic(move || {
+            if !docked() {
+                return view().into_element();
+            }
+            let close = close.clone();
+            icon_button()
+                .icon(Lucide::X)
+                .accessible("Close")
+                .variant(Variant::Ghost)
+                .on_press(close)
+                .into_element()
+        }))
 }
 
 /// The first picture a dialog returned. A cancelled dialog is no error; a failed one says why.

@@ -299,7 +299,7 @@ fn a_draft_survives_a_restart_until_it_is_discarded() -> Result<(), String> {
     app.wait_for("Card source")?;
     app.type_text("label:Card source", "!")?;
     // The focused source keeps Escape for itself; the header's way back asks instead.
-    app.press("role:button[Back]")?;
+    app.press("role:button[Close]")?;
     app.wait_for("Save this card before leaving?")?;
     app.press("role:button[Stay]")?;
     app.wait_for_gone(
@@ -315,7 +315,7 @@ fn a_draft_survives_a_restart_until_it_is_discarded() -> Result<(), String> {
     again.wait_for("Unsaved")?;
 
     // Discarding throws it away: the next launch opens the saved card again.
-    again.press("role:button[Back]")?;
+    again.press("role:button[Close]")?;
     again.wait_for("Save this card before leaving?")?;
     again.press("role:button[Discard]")?;
     again.wait_for_gone("Attach image…", std::time::Duration::from_secs(5))?;
@@ -1158,7 +1158,8 @@ fn deleting_a_card_from_the_editor_trashes_it_and_clears_its_draft() -> Result<(
     app.wait_for("Card source")?;
     app.type_text("label:Card source", "!")?;
     app.wait_for("Unsaved")?;
-    app.press("role:button[Delete]")?;
+    app.press("role:button[More]")?;
+    app.press("role:menuitem[Delete card]")?;
     app.wait_for_gone("Card source", std::time::Duration::from_secs(5))?;
     assert!(!app.screen().shows("Save this card before leaving?"));
     assert!(!app.screen().shows("gato"));
@@ -1186,7 +1187,8 @@ fn deleting_a_diagram_card_from_the_editor_trashes_it() -> Result<(), String> {
     app.wait_for("the cell")?;
     app.press("role:button[the cell]")?;
     app.wait_for("Clear the diagram…")?;
-    app.press("role:button[Delete]")?;
+    app.press("role:button[More]")?;
+    app.press("role:menuitem[Delete card]")?;
     app.wait_for_gone("Clear the diagram…", std::time::Duration::from_secs(5))?;
     app.wait_for("This deck is empty")?;
     let reader = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();

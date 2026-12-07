@@ -121,7 +121,7 @@ fn the_library_names_every_control_and_survives_the_keyboard() -> Result<(), Str
 #[test]
 fn the_editor_names_its_controls_and_survives_the_keyboard() -> Result<(), String> {
     let mut app = Headless::start(EngineConfig::new(Root::of::<Editor>())).unwrap();
-    for control in ["Back", "Delete", "Save", "Attach image…"] {
+    for control in ["Close", "More", "Save", "Attach image…"] {
         app.wait_for(&format!("role:button[{control}]"))?;
     }
     keyboard_pass(&mut app, "Unsaved")
@@ -171,8 +171,8 @@ fn the_diagnostics_screen_names_its_controls_and_survives_the_keyboard() -> Resu
 #[test]
 fn escape_dismisses_the_leave_question_without_leaving() -> Result<(), String> {
     let mut app = Headless::start(EngineConfig::new(Root::of::<Editor>())).unwrap();
-    app.wait_for("role:button[Back]")?;
-    app.press("role:button[Back]")?;
+    app.wait_for("role:button[Close]")?;
+    app.press("role:button[Close]")?;
     app.wait_for("Save this card before leaving?")?;
     // Escape's back press reaches the overlay's cancel (`Headless::back` is what the platforms
     // send), so the question closes without the card being left.
@@ -181,7 +181,7 @@ fn escape_dismisses_the_leave_question_without_leaving() -> Result<(), String> {
         "Save this card before leaving?",
         std::time::Duration::from_secs(5),
     )?;
-    app.wait_for("role:button[Back]")?;
+    app.wait_for("role:button[Close]")?;
     Ok(())
 }
 
