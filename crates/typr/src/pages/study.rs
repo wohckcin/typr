@@ -5,7 +5,7 @@
 use crate::keymap::{Command, Surface};
 use nsh_core::prelude::*;
 use typr_core::model::{Grade, Id};
-use typr_core::session::Session;
+use typr_core::session::{Mode, Session};
 pub use typr_core::session::{entries_for, entry_for};
 use typr_core::time::{Clock, SystemClock};
 
@@ -109,7 +109,14 @@ fn study_view(
     let grade = move |g: Grade| {
         let sent = session.with(|s| s.borrow_mut().grade(g));
         if let Some((id, key, grade)) = sent {
-            session.with(|s| dispatch_grade(s, id, key, grade));
+            // A cram answer is kept in the session; it never reaches the store.
+            session.with(|s| {
+                if s.borrow().mode() == Mode::Cram {
+                    s.borrow_mut().answer_here();
+                } else {
+                    dispatch_grade(s, id, key, grade);
+                }
+            });
             version.update(|v| *v += 1);
         }
     };

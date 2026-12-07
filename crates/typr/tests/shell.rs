@@ -1653,6 +1653,31 @@ fn x_crams_the_filtered_cards() -> Result<(), String> {
 }
 
 #[test]
+fn a_cram_answer_writes_no_review() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = two_cards_on_disk("cram-writes-nothing");
+    let before = cards_on_disk(&root);
+    let mut app = open_library(&root);
+    app.wait_for("gato")?;
+    app.press_key("x")?;
+    app.wait_for("role:button[Show answer]")?;
+    app.press_key("space")?;
+    app.press_key("j")?;
+    app.wait_for("role:button[Show answer]")?;
+    app.press_key("space")?;
+    app.press_key("f")?;
+    app.press_key("escape")?;
+    app.wait_for("role:button[gato]")?;
+    let reader = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();
+    for card in cards_on_disk(&root) {
+        assert_eq!(reader.review_count(card.id).unwrap(), 0, "no review row");
+        let was = before.iter().find(|c| c.id == card.id).unwrap();
+        assert_eq!(card.due_at, was.due_at, "the schedule did not move");
+    }
+    Ok(())
+}
+
+#[test]
 fn the_view_switch_persists_on_a_deck() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
     let root = library_on_disk("view-persists");
