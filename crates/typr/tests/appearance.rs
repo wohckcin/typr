@@ -183,7 +183,7 @@ fn ColumnScreen() -> impl IntoElement {
             vec![card]
         }),
         signal(Some(1)),
-        |_| {},
+        |_| view().into_element(),
         |_, _| {},
     )
 }
@@ -211,7 +211,7 @@ fn NotebookScreen() -> impl IntoElement {
             vec![card]
         }),
         signal(None),
-        |_| {},
+        |_| view().into_element(),
         |_, _| {},
         |_, _| {},
     )

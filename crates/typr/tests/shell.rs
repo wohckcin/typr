@@ -2534,12 +2534,50 @@ fn column_find_says_no_match() -> Result<(), String> {
 }
 
 #[test]
-fn column_edit_opens_the_editor() -> Result<(), String> {
+fn the_column_pane_edits_the_chosen_card_in_place() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
-    let mut app = show_column("column-edit")?;
-    app.wait_for("text:Canción y canción")?;
-    app.press("role:button[Edit]")?;
-    app.wait_for("Attach image…")?;
+    let mut app = show_column("column-inline")?;
+    app.wait_for("label:Card source")?;
+    app.type_text("label:Card source", "!")?;
+    app.wait_for("Unsaved")?;
+    assert_eq!(app.screen().count("role:button[Close]")?, 0);
+    app.press("role:button[Save]")?;
+    app.wait_for_gone("Unsaved", FIVE)?;
+    let root = std::path::PathBuf::from(std::env::var("TYPR_DATA_DIR").unwrap());
+    assert!(
+        cards_on_disk(&root)
+            .iter()
+            .any(|c| c.markdown.contains('!')),
+        "the typed text was saved"
+    );
+    Ok(())
+}
+
+#[test]
+fn choosing_another_card_keeps_the_inline_draft() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let mut app = show_column("column-inline-draft")?;
+    app.wait_for("label:Card source")?;
+    app.type_text("label:Card source", "!")?;
+    app.wait_for("Unsaved")?;
+    app.press("role:button[beta]")?;
+    app.wait_for_gone("Unsaved", FIVE)?;
+    app.press("role:button[alfa]")?;
+    app.wait_for("Unsaved")?;
+    Ok(())
+}
+
+#[test]
+fn a_notebook_card_edits_in_place() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let mut app = open_library(&column_on_disk("notebook-inline"));
+    app.wait_for("role:button[Notebook]")?;
+    app.press("role:button[Notebook]")?;
+    app.wait_for("text:dos")?;
+    app.press("role:button[Edit] >> nth=0")?;
+    app.wait_for("label:Card source")?;
+    // The other note still renders its text.
+    app.wait_for("text:dos")?;
     Ok(())
 }
 

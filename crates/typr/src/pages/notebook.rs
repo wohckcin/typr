@@ -18,16 +18,17 @@ use crate::ui::{
     tokens,
 };
 
-/// The notebook over `cards`. `chosen` is the card the keys act on; `on_open` edits a card,
+/// The notebook over `cards`. `chosen` is the card the keys act on; `inline` draws the editor that
+/// replaces the text of the note being edited (one at a time),
 /// `on_insert(anchor, below)` adds a card beside it and `on_move(card, up)` steps it along its deck.
 pub fn notebook(
     cards: Memo<Vec<CardSummary>>,
     chosen: Signal<Option<Id>>,
-    on_open: impl Fn(Id) + 'static,
+    inline: impl Fn(Id) -> AnyElement + Clone + 'static,
     on_insert: impl Fn(Id, bool) + 'static,
     on_move: impl Fn(Id, bool) + 'static,
 ) -> impl IntoElement {
-    let open: Rc<dyn Fn(Id)> = Rc::new(on_open);
+    let editing = signal(None::<Id>);
     let insert: Rc<dyn Fn(Id, bool)> = Rc::new(on_insert);
     let step: Rc<dyn Fn(Id, bool)> = Rc::new(on_move);
     scroll().flex_1().child(dynamic(move || {
@@ -36,7 +37,8 @@ pub fn notebook(
             stack = stack.child(note(
                 card,
                 chosen,
-                open.clone(),
+                editing,
+                inline.clone(),
                 insert.clone(),
                 step.clone(),
             ));
@@ -50,7 +52,8 @@ pub fn notebook(
 fn note(
     card: CardSummary,
     chosen: Signal<Option<Id>>,
-    open: Rc<dyn Fn(Id)>,
+    editing: Signal<Option<Id>>,
+    inline: impl Fn(Id) -> AnyElement + 'static,
     insert: Rc<dyn Fn(Id, bool)>,
     step: Rc<dyn Fn(Id, bool)>,
 ) -> impl IntoElement {
@@ -64,13 +67,20 @@ fn note(
             0.0_f32
         }
     };
-    let mut body = view().gap_3();
-    for (at, side) in sides::split(&card.markdown).into_iter().enumerate() {
-        if at > 0 {
-            body = body.child(separator());
+    let markdown = card.markdown;
+    let body = dynamic(move || {
+        if editing.get() == Some(id) {
+            return view().flex_1().child(inline(id)).into_element();
         }
-        body = body.child(text_view().source(side.to_owned()));
-    }
+        let mut text_body = view().gap_3();
+        for (at, side) in sides::split(&markdown).into_iter().enumerate() {
+            if at > 0 {
+                text_body = text_body.child(separator());
+            }
+            text_body = text_body.child(text_view().source(side.to_owned()));
+        }
+        text_body.into_element()
+    });
     let (up, down) = (step.clone(), step);
     // Over the note's top-right corner rather than a row of their own, so a hidden row leaves no
     // blank band above the text.
@@ -99,13 +109,14 @@ fn note(
                 .accessible("Move down")
                 .on_press(move || down(id, false)),
         )
-        .child(
+        .child(dynamic(move || {
+            let on = editing.get() == Some(id);
             button()
                 .variant(Variant::Ghost)
                 .size(Size::Sm)
-                .label("Edit")
-                .on_press(move || open(id)),
-        );
+                .label(if on { "Done" } else { "Edit" })
+                .on_press(move || editing.set((!on).then_some(id)))
+        }));
     let divider = view()
         .flex_row()
         .justify_center()

@@ -56,6 +56,10 @@ pub(super) struct EditorController {
     fields: Rc<RefCell<Option<FieldRows>>>,
     /// Counts the modal's attempts to close, which the editor answers through its leave guard.
     leave_request: Signal<u32>,
+    /// The card whose draft the inline editor has asked the store for; the draft Rc is that card's.
+    inline_asked: Rc<Cell<Option<Id>>>,
+    /// The card whose stored draft has arrived for the inline editor.
+    inline_ready: Signal<Option<Id>>,
 }
 
 impl EditorController {
@@ -89,6 +93,8 @@ impl EditorController {
             history: signal(Vec::new()),
             fields: Rc::new(RefCell::new(None)),
             leave_request: signal(0),
+            inline_asked: Rc::new(Cell::new(None)),
+            inline_ready: signal(None),
         };
         // A card can vanish under the open editor (trashed elsewhere, or gone from a refreshed
         // snapshot). The route follows the snapshot rather than the render that noticed.
@@ -220,6 +226,8 @@ impl EditorController {
     fn reset_view(&self) {
         self.presentation.set(EditorPresentation::Modal);
         *self.fields.borrow_mut() = None;
+        // The draft is now another card's, so the inline editor loads its own again.
+        self.inline_asked.set(None);
     }
 
     /// Asks the store for the card's review history; the drawer shows it when it arrives.
@@ -251,6 +259,50 @@ impl EditorController {
 
     /// Renders the editor for `id`, or runs `fallback` if the card disappeared from the snapshot.
     pub(super) fn render(&self, id: Id, fallback: impl FnOnce() -> AnyElement) -> AnyElement {
+        self.build(id, false, fallback)
+    }
+
+    /// The editor inside a page, for the chosen card. It never changes the screen: the stored draft
+    /// is loaded once per card, and nothing shows until it has arrived.
+    pub(super) fn render_inline(&self, id: Id) -> AnyElement {
+        if self.inline_asked.get() != Some(id) {
+            self.inline_asked.set(Some(id));
+            self.inline_ready.set(None);
+            *self.fields.borrow_mut() = None;
+            let (draft, ready, asked) = (
+                Rc::clone(&self.draft),
+                self.inline_ready,
+                Rc::clone(&self.inline_asked),
+            );
+            let load = move |text: Option<String>| {
+                // A newer choice or a modal open has taken the draft since: drop this answer.
+                if asked.get() == Some(id) {
+                    *draft.borrow_mut() = text;
+                    ready.set(Some(id));
+                }
+            };
+            let done = load.clone();
+            let sent = self.bridge.submit(
+                Command::Draft { card: id },
+                false,
+                Some(Box::new(move |result| {
+                    done(match result {
+                        Ok(Outcome::Draft(text)) => text,
+                        _ => None,
+                    })
+                })),
+            );
+            if sent.is_none() {
+                load(None);
+            }
+        }
+        if self.inline_ready.get() != Some(id) {
+            return view().into_element();
+        }
+        self.build(id, true, || view().into_element())
+    }
+
+    fn build(&self, id: Id, inline: bool, fallback: impl FnOnce() -> AnyElement) -> AnyElement {
         let found = self.snapshot_signal.with(|snapshot| {
             let card = snapshot
                 .cards
@@ -321,7 +373,11 @@ impl EditorController {
         let resetter = self.clone();
         let leave_request = self.leave_request;
         editor::editor()
-            .presentation(presentation.get_untracked())
+            .presentation(if inline {
+                EditorPresentation::Inline
+            } else {
+                presentation.get_untracked()
+            })
             .mode(mode.get_untracked())
             .decks(decks)
             .deck(Some(card.deck))
@@ -465,6 +521,9 @@ impl EditorController {
                 let leave_after_save = Rc::clone(&self.leave_after_save);
                 let screen = self.screen;
                 move || {
+                    if inline {
+                        return;
+                    }
                     if save_in_flight.get() {
                         leave_after_save.set(true);
                     } else if save_error.get_untracked().is_none() {

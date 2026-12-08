@@ -53,7 +53,7 @@ fn ChosenRows() -> impl IntoElement {
             tiles,
             computed(move || vec![card.clone()]),
             chosen,
-            |_| {},
+            |_| view().into_element(),
             |_, _| {},
         )))
 }

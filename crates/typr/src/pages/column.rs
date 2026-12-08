@@ -12,14 +12,13 @@ use typr_core::model::{CardSummary, Id, folded};
 
 use crate::pages::grid::{Schedule, Tile, chosen_index, follow_chosen, schedule_text};
 use crate::ui::{
-    button::{Variant, button, icon_button, tile},
+    button::{Variant, icon_button, tile},
     icons::Lucide,
     input::{InputValueChange, input},
     resizable::column_split,
     separator::separator,
     size::Size,
     status::badge,
-    text_view::text_view,
     toggle::toggle,
     tokens,
 };
@@ -45,13 +44,13 @@ pub fn find_matches(text: &str, needle: &str) -> Vec<Range<usize>> {
 }
 
 /// The column over `cards`, with `tiles` drawing its rows. `chosen` is the card on the right; with
-/// none chosen the first is. `on_edit` opens a card in the editor and `on_reverse` is the grid
-/// tile's ask-both-ways choice.
+/// none chosen the first is. `inline` draws the editor for the chosen card and `on_reverse` is the
+/// grid tile's ask-both-ways choice.
 pub fn column(
     tiles: Memo<Vec<Tile>>,
     cards: Memo<Vec<CardSummary>>,
     chosen: Signal<Option<Id>>,
-    on_edit: impl Fn(Id) + Clone + 'static,
+    inline: impl Fn(Id) -> AnyElement + Clone + 'static,
     on_reverse: impl Fn(Id, Option<bool>) + 'static,
 ) -> impl IntoElement {
     effect(move || {
@@ -74,7 +73,7 @@ pub fn column(
     column_split(
         signal(tokens::column_list_width()),
         list,
-        reading(tiles, cards, chosen, on_edit, Rc::new(on_reverse)),
+        reading(tiles, cards, chosen, inline, Rc::new(on_reverse)),
     )
 }
 
@@ -128,7 +127,7 @@ fn reading(
     tiles: Memo<Vec<Tile>>,
     cards: Memo<Vec<CardSummary>>,
     chosen: Signal<Option<Id>>,
-    on_edit: impl Fn(Id) + Clone + 'static,
+    inline: impl Fn(Id) -> AnyElement + Clone + 'static,
     on_reverse: Rc<dyn Fn(Id, Option<bool>)>,
 ) -> impl IntoElement {
     let card = computed(move || {
@@ -208,11 +207,6 @@ fn reading(
             "No match".into()
         }
     };
-    let edit = move || {
-        if let Some(id) = chosen.get_untracked() {
-            on_edit(id);
-        }
-    };
     let find_row = view()
         .flex_row()
         .items_center()
@@ -246,35 +240,15 @@ fn reading(
                 .accessible("Next match")
                 .on_press(move || forward(1)),
         )
-        .child(text(count).text_xs().text_color(tokens::muted_foreground))
-        .child(
-            button()
-                .variant(Variant::Ghost)
-                .size(Size::Sm)
-                .label("Edit")
-                .on_press(edit),
-        );
-    let body = dynamic(move || {
-        let mut stack = view().gap_3().p_4();
-        let mut made = Vec::new();
-        for (at, side) in sides_of.get().into_iter().enumerate() {
-            if at > 0 {
-                stack = stack.child(separator());
-            }
-            let handle = element_ref();
-            made.push(handle);
-            stack = stack.child(view().element_ref(&handle).child(text_view().source(side)));
-        }
-        *refs.borrow_mut() = made;
-        stack
-    });
+        .child(text(count).text_xs().text_color(tokens::muted_foreground));
+    let body = dynamic(move || chosen.get().map(&inline));
     view().flex_1().items_center().child(
         view()
             .flex_1()
             .w_full()
             .max_w(tokens::reading_width())
             .child(view().p_2().child(find_row))
-            .child(scroll().flex_1().child(body))
+            .child(view().flex_1().child(body))
             .child(separator())
             .child(dynamic(move || {
                 info(card, tile_of, on_reverse.clone()).into_element()

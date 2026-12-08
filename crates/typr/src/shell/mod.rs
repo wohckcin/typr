@@ -477,7 +477,7 @@ pub fn shell_over(
                         tiles,
                         cards,
                         selection,
-                        move |id: Id| edit.open(id),
+                        move |id: Id| edit.render_inline(id),
                         move |card: Id, reverse: Option<bool>| {
                             let command = Command::SetCardReverse { card, reverse };
                             submit_then(&column_bridge, state, command, |_| {});
@@ -494,7 +494,7 @@ pub fn shell_over(
                     notebook(
                         cards,
                         selection,
-                        move |id: Id| open.open(id),
+                        move |id: Id| open.render_inline(id),
                         move |anchor: Id, below: bool| insert(anchor, below),
                         move |id: Id, up: bool| nav.shift(id, up),
                     )
