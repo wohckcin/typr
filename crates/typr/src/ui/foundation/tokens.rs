@@ -521,6 +521,16 @@ pub fn column_list_min_width() -> Points {
     px(220.0)
 }
 
+/// The narrowest the card editor's source or preview may be dragged to (`160pt`).
+pub fn editor_split_min_width() -> Points {
+    px(160.0)
+}
+
+/// The widest the card editor's source may be dragged to (`4000pt`, effectively the body).
+pub fn editor_split_max_width() -> Points {
+    px(4000.0)
+}
+
 /// The widest the Column view's list pane may be (`420pt`).
 pub fn column_list_max_width() -> Points {
     px(420.0)

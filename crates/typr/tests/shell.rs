@@ -185,6 +185,91 @@ fn a_tile_opens_the_card_and_escape_returns_to_the_grid() -> Result<(), String> 
     Ok(())
 }
 
+/// The bounds of the view with test id `id`.
+fn bounds_of(app: &Headless, id: &str) -> Result<nsh_core::geometry::Bounds<Points>, String> {
+    app.screen()
+        .layout_nodes()
+        .into_iter()
+        .find(|node| node.test_id.as_deref() == Some(id))
+        .map(|node| node.bounds)
+        .ok_or_else(|| format!("no view with test id {id}"))
+}
+
+#[test]
+fn the_modal_splits_the_source_and_preview_evenly_and_keeps_the_toolbar_on_one_row()
+-> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = library_on_disk("split");
+    unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
+    let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    app.set_viewport(Size {
+        width: px(1920.0),
+        height: px(1080.0),
+    })?;
+    app.wait_for("gato")?;
+    app.press("role:button[gato]")?;
+    app.wait_for("Attach image…")?;
+    let (source, preview) = (
+        bounds_of(&app, "source-pane")?.size.width.0,
+        bounds_of(&app, "preview-pane")?.size.width.0,
+    );
+    assert!(
+        (source - preview).abs() <= preview * 0.1,
+        "source {source} pt, preview {preview} pt"
+    );
+    let ys: Vec<f32> = ["+ Add side", "Hide text", "Attach image…"]
+        .iter()
+        .map(|name| {
+            Ok(app
+                .screen()
+                .layout(&format!("role:button[{name}]"))?
+                .ok_or_else(|| format!("no {name} button"))?
+                .bounds
+                .origin
+                .y
+                .0)
+        })
+        .collect::<Result<_, String>>()?;
+    assert!(ys.windows(2).all(|w| (w[0] - w[1]).abs() < 1.0), "{ys:?}");
+    Ok(())
+}
+
+#[test]
+fn the_drawer_sits_inside_the_modal() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = library_on_disk("drawer");
+    unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
+    let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    app.set_viewport(Size {
+        width: px(1920.0),
+        height: px(1080.0),
+    })?;
+    app.wait_for("gato")?;
+    app.press("role:button[gato]")?;
+    app.wait_for("role:button[Card info]")?;
+    app.press("role:button[Card info]")?;
+    app.wait_for("text:/^Review history$/")?;
+    let drawer = bounds_of(&app, "inspector")?;
+    let close = app
+        .screen()
+        .layout("role:button[Close]")?
+        .ok_or("no Close button")?
+        .bounds;
+    // Close is the header's last control, so it marks the modal's right edge.
+    let right = close.origin.x.0 + close.size.width.0;
+    assert!(
+        drawer.origin.x.0 + drawer.size.width.0 <= right + 1.0,
+        "drawer ends at {}, modal content at {right}",
+        drawer.origin.x.0 + drawer.size.width.0
+    );
+    assert!(
+        (drawer.size.width.0 - 280.0).abs() <= 1.0,
+        "{}",
+        drawer.size.width.0
+    );
+    Ok(())
+}
+
 /// A library with one diagram card, whose picture is named and captioned.
 fn diagram_on_disk(name: &str) -> std::path::PathBuf {
     let root = std::env::temp_dir().join(format!("typr-shell-{name}-{}", std::process::id()));

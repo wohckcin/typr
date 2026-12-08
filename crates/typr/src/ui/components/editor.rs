@@ -33,6 +33,7 @@ pub fn editor(
     let source = base_editor()
         .value(move || Some(value.get().into()))
         .language("markdown")
+        .soft_wrap(true)
         .accessibility_label("Card source")
         .on_change(move |text: &SharedString| {
             value.set(text.to_string());

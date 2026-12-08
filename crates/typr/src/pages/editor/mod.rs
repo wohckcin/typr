@@ -22,7 +22,7 @@ use crate::ui::{
     editor::{self as source_editor, editor_handle, insert_at_caret},
     icons::Lucide,
     menu::{Entry, menu_of},
-    resizable::column_split,
+    resizable::editor_split,
     select::{SelectItem, select},
     size::Size,
     status::badge,
@@ -393,9 +393,11 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
             .into_element()
     });
     let preview_size = props.preview_font_size;
-    // The source starts at half the body, which the split keeps within its range.
-    let split_width = signal(tokens::column_list_min_width());
-    let sized = signal(false);
+    // The source is half the panes' width, re-derived on every layout until the user drags the
+    // edge; `placed` is the last width set here, so a different value is the user's.
+    let split_width = signal(tokens::editor_split_min_width());
+    let placed = signal(tokens::editor_split_min_width());
+    let dragged = signal(false);
     // Typed at the caret; an editor that is not mounted gets the text on a new line instead.
     let insert = move |text: &str| {
         if !insert_at_caret(&source_handle, text) {
@@ -497,7 +499,7 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
         }
     };
     let source_pane = move |padded: bool| {
-        let pane = view().flex_1().gap_2();
+        let pane = view().test_id("source-pane").flex_1().gap_2();
         let pane = if padded { pane.px_8() } else { pane };
         let table_template = table_template.clone();
         // A templated card is edited through its fields, so they sit above the source in both modes.
@@ -555,6 +557,7 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
             let root = root.clone();
             let preview_template = preview_template.clone();
             view()
+                .test_id("preview-pane")
                 .flex_1()
                 .gap_3()
                 .child(
@@ -637,22 +640,26 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
                 .flex_1()
                 .flex_row()
                 .gap_3()
-                .on_layout(move |bounds: &Bounds<Points>| {
-                    if !sized.get_untracked() {
-                        sized.set(true);
-                        split_width.set(tokens::points(bounds.size.width.0 / 2.0));
-                    }
-                })
                 // min_w_0: the panes may shrink, so the drawer keeps its width in the 780pt modal.
                 .child(
                     view()
                         .flex_1()
                         .flex_row()
                         .min_w_0()
+                        .on_layout(move |bounds: &Bounds<Points>| {
+                            if split_width.get_untracked() != placed.get_untracked() {
+                                dragged.set(true);
+                            }
+                            if !dragged.get_untracked() {
+                                let half = tokens::points(bounds.size.width.0 / 2.0);
+                                placed.set(half);
+                                split_width.set(half);
+                            }
+                        })
                         .child(dynamic(move || match mode.get() {
                             EditorMode::Edit => source_pane(true).into_element(),
                             EditorMode::Split => {
-                                column_split(split_width, source_pane(false), preview_pane())
+                                editor_split(split_width, source_pane(false), preview_pane())
                                     .into_element()
                             }
                             EditorMode::Preview => view()

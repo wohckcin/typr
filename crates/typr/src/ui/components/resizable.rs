@@ -55,6 +55,23 @@ pub fn column_split(
     )
 }
 
+/// The card editor's source beside its preview, split by a draggable edge anywhere that leaves
+/// both a usable width.
+pub fn editor_split(
+    width: Signal<Points>,
+    side: impl IntoElement + 'static,
+    main: impl IntoElement + 'static,
+) -> impl IntoElement {
+    split(
+        "Resize source",
+        signal(true),
+        width,
+        tokens::editor_split_min_width()..tokens::editor_split_max_width(),
+        side,
+        main,
+    )
+}
+
 fn split(
     label: &'static str,
     open: Signal<bool>,
