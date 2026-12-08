@@ -2504,33 +2504,8 @@ fn show_column(name: &str) -> Result<Headless, String> {
     let mut app = open_library(&column_on_disk(name));
     app.wait_for("role:button[Column]")?;
     app.press("role:button[Column]")?;
-    app.wait_for("Find in card")?;
+    app.wait_for("label:Card source")?;
     Ok(app)
-}
-
-#[test]
-fn column_find_reports_the_current_match() -> Result<(), String> {
-    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
-    let mut app = show_column("column-find")?;
-    app.wait_for("text:Canción y canción")?;
-    app.type_text("label:Find in card", "cancion")?;
-    app.wait_for("text:1 of 2")?;
-    app.press("role:button[Next match]")?;
-    app.wait_for("text:2 of 2")?;
-    app.press("role:button[Next match]")?;
-    app.wait_for("text:1 of 2")?;
-    app.press("role:button[Previous match]")?;
-    app.wait_for("text:2 of 2")?;
-    Ok(())
-}
-
-#[test]
-fn column_find_says_no_match() -> Result<(), String> {
-    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
-    let mut app = show_column("column-nomatch")?;
-    app.type_text("label:Find in card", "zzz")?;
-    app.wait_for("text:No match")?;
-    Ok(())
 }
 
 #[test]
@@ -2574,10 +2549,25 @@ fn a_notebook_card_edits_in_place() -> Result<(), String> {
     app.wait_for("role:button[Notebook]")?;
     app.press("role:button[Notebook]")?;
     app.wait_for("text:dos")?;
+    assert_eq!(app.screen().count("label:Card source")?, 0);
     app.press("role:button[Edit] >> nth=0")?;
     app.wait_for("label:Card source")?;
     // The other note still renders its text.
     app.wait_for("text:dos")?;
+    Ok(())
+}
+
+#[test]
+fn expanding_the_column_editor_opens_the_card_full_screen() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let mut app = show_column("column-expand")?;
+    app.press("role:button[Expand]")?;
+    app.wait_for("role:button[Shrink]")?;
+    assert_eq!(
+        app.screen().count("role:button[beta]")?,
+        0,
+        "the column list is gone"
+    );
     Ok(())
 }
 

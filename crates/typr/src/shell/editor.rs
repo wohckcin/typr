@@ -115,6 +115,10 @@ impl EditorController {
 
     /// Opens a card in the editor after loading any stored draft from the store worker.
     pub(super) fn open(&self, id: Id) {
+        self.open_as(id, EditorPresentation::Modal);
+    }
+
+    fn open_as(&self, id: Id, shown: EditorPresentation) {
         tracing::debug!(card = id, "opening card in editor");
         self.reset_view();
         self.load_history(id);
@@ -123,6 +127,7 @@ impl EditorController {
         self.leave_after_save.set(false);
         let draft_done = Rc::clone(&self.draft);
         let screen = self.screen;
+        let presentation = self.presentation;
         let save_error = self.save_error;
         let sent = self.bridge.submit(
             Command::Draft { card: id },
@@ -140,11 +145,13 @@ impl EditorController {
                     }
                 };
                 *draft_done.borrow_mut() = loaded;
+                presentation.set(shown);
                 screen.set(Screen::Editor(id));
             })),
         );
         if sent.is_none() {
             *self.draft.borrow_mut() = None;
+            self.presentation.set(shown);
             self.screen.set(Screen::Editor(id));
         }
     }
@@ -370,6 +377,7 @@ impl EditorController {
             history: Vec::new(),
         };
         let opener = self.clone();
+        let expander = self.clone();
         let resetter = self.clone();
         let leave_request = self.leave_request;
         editor::editor()
@@ -394,6 +402,10 @@ impl EditorController {
             .leave_request(move || leave_request.get())
             .on_mode(move |chosen: &EditorMode| mode.set(*chosen))
             .on_toggle_expand(move || {
+                if inline {
+                    // A page's editor has no larger size of its own: the card opens full screen.
+                    return expander.open_as(id, EditorPresentation::FullScreen);
+                }
                 presentation.update(|shown| {
                     *shown = if *shown == EditorPresentation::Modal {
                         EditorPresentation::FullScreen

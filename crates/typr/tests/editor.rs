@@ -257,11 +257,11 @@ fn close_on_a_dirty_card_asks() -> Result<(), String> {
 }
 
 #[test]
-fn inline_shows_no_close_or_expand() -> Result<(), String> {
+fn inline_shows_expand_but_no_close() -> Result<(), String> {
     let mut app = Headless::start(EngineConfig::new(Root::of::<InlineHeader>())).unwrap();
     app.wait_for("role:button[Save]")?;
     assert_eq!(app.screen().count("role:button[Close]")?, 0);
-    assert_eq!(app.screen().count("role:button[Expand]")?, 0);
+    assert_eq!(app.screen().count("role:button[Expand]")?, 1);
     Ok(())
 }
 

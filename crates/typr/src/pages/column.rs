@@ -1,47 +1,17 @@
 //! The column view: the cards as a compact list on the left and the chosen card on the right,
-//! read-only, with a find row over its text and an info bar under it.
+//! edited in place, with an info bar under it.
 
-use std::cell::RefCell;
-use std::ops::Range;
 use std::rc::Rc;
 
 use nsh_core::prelude::*;
 
-use typr_core::content::sides;
-use typr_core::model::{CardSummary, Id, folded};
+use typr_core::model::{CardSummary, Id};
 
 use crate::pages::grid::{Schedule, Tile, chosen_index, follow_chosen, schedule_text};
 use crate::ui::{
-    button::{Variant, icon_button, tile},
-    icons::Lucide,
-    input::{InputValueChange, input},
-    resizable::column_split,
-    separator::separator,
-    size::Size,
-    status::badge,
-    toggle::toggle,
-    tokens,
+    button::tile, icons::Lucide, resizable::column_split, separator::separator, size::Size,
+    status::badge, toggle::toggle, tokens,
 };
-
-/// Where `needle` occurs in `text`, as byte ranges into `text`. Case and accents are ignored, so
-/// `cancion` finds `Canción`. Matches do not overlap; an empty needle finds nothing.
-pub fn find_matches(text: &str, needle: &str) -> Vec<Range<usize>> {
-    let needle = folded(needle);
-    if needle.is_empty() {
-        return Vec::new();
-    }
-    // Fold one character at a time, so every byte of the folded text knows the character it came from.
-    let mut flat = String::new();
-    let mut source: Vec<Range<usize>> = Vec::new();
-    for (start, character) in text.char_indices() {
-        let part = folded(character.encode_utf8(&mut [0; 4]));
-        source.extend(part.bytes().map(|_| start..start + character.len_utf8()));
-        flat.push_str(&part);
-    }
-    flat.match_indices(&needle)
-        .map(|(at, found)| source[at].start..source[at + found.len() - 1].end)
-        .collect()
-}
 
 /// The column over `cards`, with `tiles` drawing its rows. `chosen` is the card on the right; with
 /// none chosen the first is. `inline` draws the editor for the chosen card and `on_reverse` is the
@@ -122,7 +92,7 @@ fn row(tiles: Memo<Vec<Tile>>, at: Position, chosen: Signal<Option<Id>>) -> impl
         }))
 }
 
-/// The chosen card: the find row, its sides, and the info bar.
+/// The chosen card: its editor, and the info bar.
 fn reading(
     tiles: Memo<Vec<Tile>>,
     cards: Memo<Vec<CardSummary>>,
@@ -138,116 +108,12 @@ fn reading(
         let held = chosen.get();
         tiles.with(|t| t.iter().find(|t| Some(t.id) == held).cloned())
     });
-    let sides_of = computed(move || {
-        card.with(|c| {
-            c.as_ref()
-                .map(|c| {
-                    sides::split(&c.markdown)
-                        .into_iter()
-                        .map(str::to_owned)
-                        .collect()
-                })
-                .unwrap_or_else(Vec::new)
-        })
-    });
-    let find = signal(String::new());
-    // The side each match is in, in reading order.
-    let matches = computed(move || {
-        let needle = find.get();
-        sides_of.with(|sides: &Vec<String>| {
-            sides
-                .iter()
-                .enumerate()
-                .flat_map(|(side, text)| find_matches(text, &needle).into_iter().map(move |_| side))
-                .collect::<Vec<usize>>()
-        })
-    });
-    let current = signal(0_usize);
-    // A new needle or a new card starts again at its first match.
-    effect(move || {
-        find.get();
-        chosen.get();
-        current.set(0);
-    });
-    let refs: Rc<RefCell<Vec<ElementRef>>> = Rc::default();
-    let reveal = {
-        let refs = refs.clone();
-        move |at: usize| {
-            let Some(side) = matches.with_untracked(|m| m.get(at).copied()) else {
-                return;
-            };
-            if let Some(side) = refs.borrow().get(side) {
-                let mut options = RevealOptions::default();
-                options.animated = !reduce_motion();
-                side.reveal(options);
-            }
-        }
-    };
-    let step = {
-        let reveal = reveal.clone();
-        move |delta: isize| {
-            let n = matches.with_untracked(Vec::len) as isize;
-            if n == 0 {
-                return;
-            }
-            let next = (current.get_untracked() as isize + delta).rem_euclid(n) as usize;
-            current.set(next);
-            reveal(next);
-        }
-    };
-    let (back, forward) = (step.clone(), step);
-    let count = move || -> SharedString {
-        let n = matches.with(Vec::len);
-        if n > 0 {
-            // `current` may lag a shorter list for a turn: never read past its end.
-            format!("{} of {n}", current.get().min(n - 1) + 1).into()
-        } else if find.with(|f| f.is_empty()) {
-            SharedString::default()
-        } else {
-            "No match".into()
-        }
-    };
-    let find_row = view()
-        .flex_row()
-        .items_center()
-        .gap_2()
-        .child(
-            input()
-                .size(Size::Sm)
-                .accessibility_label("Find in card")
-                .placeholder("Find in card")
-                .on_value_change({
-                    let reveal = reveal.clone();
-                    move |ev: &InputValueChange| {
-                        find.set(ev.value.to_string());
-                        reveal(0);
-                    }
-                }),
-        )
-        .child(
-            icon_button()
-                .variant(Variant::Ghost)
-                .size(Size::Sm)
-                .icon(Lucide::ChevronUp)
-                .accessible("Previous match")
-                .on_press(move || back(-1)),
-        )
-        .child(
-            icon_button()
-                .variant(Variant::Ghost)
-                .size(Size::Sm)
-                .icon(Lucide::ChevronDown)
-                .accessible("Next match")
-                .on_press(move || forward(1)),
-        )
-        .child(text(count).text_xs().text_color(tokens::muted_foreground));
     let body = dynamic(move || chosen.get().map(&inline));
     view().flex_1().items_center().child(
         view()
             .flex_1()
             .w_full()
             .max_w(tokens::reading_width())
-            .child(view().p_2().child(find_row))
             .child(view().flex_1().child(body))
             .child(separator())
             .child(dynamic(move || {

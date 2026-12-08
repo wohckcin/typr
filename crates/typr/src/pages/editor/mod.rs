@@ -194,7 +194,7 @@ pub struct EditorProps {
     /// Why the last save was refused, shown under the Save button until the caller clears it.
     #[prop(default)]
     pub save_error: Prop<Option<SharedString>>,
-    /// Where the editor is shown; Inline has no Close or Expand.
+    /// Where the editor is shown; Inline has no Close (its Expand opens the card full screen).
     #[prop(default)]
     pub presentation: Prop<EditorPresentation>,
     /// Which of the source and the preview it opens on.
@@ -799,10 +799,6 @@ fn header(
                 .on_press(move || cx.emit(EditorEvent::ToggleInfo)),
         )
         .child(dynamic(move || {
-            // An inline editor has no larger size to expand to.
-            if !docked() {
-                return view().into_element();
-            }
             let full = presentation.get() == EditorPresentation::FullScreen;
             icon_button()
                 .icon(if full {
