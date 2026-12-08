@@ -244,6 +244,28 @@ fn EditorScreen() -> impl IntoElement {
 }
 
 #[component]
+fn EditorDrawerScreen() -> impl IntoElement {
+    typr::ui::tokens::install();
+    editor()
+        .saved("Question")
+        .info_open(true)
+        .inspector(Some(typr::pages::editor::Inspector {
+            tags: vec!["biology".to_owned()],
+            history: vec![Record::new("review", "good", "09:00", "tomorrow").keyed("Front", true)],
+            ..Default::default()
+        }))
+}
+
+#[component]
+fn GradesScreen() -> impl IntoElement {
+    typr::ui::tokens::install();
+    typr::pages::history::compact_history(vec![
+        Record::new("review", "good", "09:00", "tomorrow").keyed("Front", true),
+        Record::new("review", "again", "08:00", "today").keyed("Back", false),
+    ])
+}
+
+#[component]
 fn StudyScreen() -> impl IntoElement {
     typr::ui::tokens::install();
     study(
@@ -378,6 +400,36 @@ check!(
     "text:Question >> nth=1",
     Token::Foreground
 );
+check!(
+    appearance_editor_header_and_drawer,
+    "editor drawer",
+    EditorDrawerScreen,
+    "text:Review history",
+    Token::Foreground
+);
+
+/// The Remembered and Forgot badges keep their size and weight in both appearances and read as
+/// two different tones.
+#[test]
+fn appearance_history_grade_badges() {
+    let light = |s| resolved::<GradesScreen>(ColorScheme::Light, s);
+    let dark = |s| resolved::<GradesScreen>(ColorScheme::Dark, s);
+    for badge in ["text:Remembered", "text:Forgot"] {
+        let (l, d) = (light(badge), dark(badge));
+        assert_eq!((l.0, l.1), (d.0, d.1), "{badge} moved between appearances");
+    }
+    assert_ne!(
+        light("text:Remembered").2,
+        light("text:Forgot").2,
+        "the two grades share a tone in light"
+    );
+    assert_ne!(
+        dark("text:Remembered").2,
+        dark("text:Forgot").2,
+        "the two grades share a tone in dark"
+    );
+}
+
 check!(
     appearance_study,
     "study",
