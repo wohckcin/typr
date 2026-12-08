@@ -41,7 +41,8 @@ pub(super) struct EditorController {
     snapshot_signal: Signal<Snapshot>,
     screen: Signal<Screen>,
     attachments: PathBuf,
-    draft: Rc<RefCell<Option<String>>>,
+    /// The stored draft and the card it is for: an editor shows only its own card's draft.
+    draft: Rc<RefCell<Option<(Id, String)>>>,
     save_error: Signal<Option<SharedString>>,
     save_in_flight: Rc<Cell<bool>>,
     leave_after_save: Rc<Cell<bool>>,
@@ -52,8 +53,8 @@ pub(super) struct EditorController {
     info_open: Signal<bool>,
     /// The open card's review history, loaded when it opens and after a reset.
     history: Signal<Vec<ReviewRow>>,
-    /// Template field values typed and not saved, so a remount keeps them.
-    fields: Rc<RefCell<Option<FieldRows>>>,
+    /// Template field values typed and not saved, and their card, so a remount keeps them.
+    fields: Rc<RefCell<Option<(Id, FieldRows)>>>,
     /// Counts the modal's attempts to close, which the editor answers through its leave guard.
     leave_request: Signal<u32>,
     /// The card whose draft the inline editor has asked the store for; the draft Rc is that card's.
@@ -144,7 +145,7 @@ impl EditorController {
                         None
                     }
                 };
-                *draft_done.borrow_mut() = loaded;
+                *draft_done.borrow_mut() = loaded.map(|text| (id, text));
                 presentation.set(shown);
                 screen.set(Screen::Editor(id));
             })),
@@ -272,10 +273,18 @@ impl EditorController {
     /// The editor inside a page, for the chosen card. It never changes the screen: the stored draft
     /// is loaded once per card, and nothing shows until it has arrived.
     pub(super) fn render_inline(&self, id: Id) -> AnyElement {
+        // Under the modal the page shows the card read-only, so the open editor alone has the keys.
+        if matches!(self.screen.get_untracked(), Screen::Editor(_)) {
+            let markdown = self.snapshot_signal.with(|snapshot| {
+                let card = snapshot.cards.iter().find(|card| card.id == id);
+                card.map(|card| card.markdown.clone()).unwrap_or_default()
+            });
+            return crate::pages::notebook::sides_view(&markdown).into_element();
+        }
         if self.inline_asked.get() != Some(id) {
             self.inline_asked.set(Some(id));
             self.inline_ready.set(None);
-            *self.fields.borrow_mut() = None;
+            self.load_history(id);
             let (draft, ready, asked) = (
                 Rc::clone(&self.draft),
                 self.inline_ready,
@@ -284,7 +293,7 @@ impl EditorController {
             let load = move |text: Option<String>| {
                 // A newer choice or a modal open has taken the draft since: drop this answer.
                 if asked.get() == Some(id) {
-                    *draft.borrow_mut() = text;
+                    *draft.borrow_mut() = text.map(|text| (id, text));
                     ready.set(Some(id));
                 }
             };
@@ -354,14 +363,19 @@ impl EditorController {
             caption: card.caption.clone().unwrap_or_default(),
             rows: card.masks.iter().map(Cover::of).collect(),
         });
-        let draft = self.draft.borrow().clone();
-        let send_save = self.save_dispatcher();
+        let draft = self.draft.borrow().clone().filter(|(card, _)| *card == id);
+        let send_save = self.save_dispatcher(id);
         let save_error = self.save_error;
-        let fields_draft = self.fields.borrow().clone().map(|rows| {
-            rows.into_iter()
-                .map(|(name, value)| TemplateField::new(name, value))
-                .collect::<Vec<_>>()
-        });
+        let fields_draft = self
+            .fields
+            .borrow()
+            .clone()
+            .filter(|(card, _)| *card == id)
+            .map(|(_, rows)| {
+                rows.into_iter()
+                    .map(|(name, value)| TemplateField::new(name, value))
+                    .collect::<Vec<_>>()
+            });
         let (presentation, mode, info_open) = (self.presentation, self.mode, self.info_open);
         let history = self.history;
         let link = |card: &typr_core::model::CardRef| CardRef {
@@ -394,7 +408,13 @@ impl EditorController {
             .info_open(move || info_open.get())
             .inspector(move || {
                 let mut shown = details.clone();
-                shown.history = history.with(|rows| rows.iter().map(record_of).collect());
+                // Only this card's rows: the last card's may still be in the signal.
+                shown.history = history.with(|rows| {
+                    rows.iter()
+                        .filter(|row| row.card == id)
+                        .map(record_of)
+                        .collect()
+                });
                 Some(shown)
             })
             .preview_font_size(preview_font_size)
@@ -403,8 +423,12 @@ impl EditorController {
             .on_mode(move |chosen: &EditorMode| mode.set(*chosen))
             .on_toggle_expand(move || {
                 if inline {
-                    // A page's editor has no larger size of its own: the card opens full screen.
-                    return expander.open_as(id, EditorPresentation::FullScreen);
+                    // A page's editor has no larger size of its own: the card opens full screen,
+                    // keeping its unsaved field values, which only live here.
+                    let kept = expander.fields.borrow_mut().take();
+                    expander.open_as(id, EditorPresentation::FullScreen);
+                    *expander.fields.borrow_mut() = kept;
+                    return;
                 }
                 presentation.update(|shown| {
                     *shown = if *shown == EditorPresentation::Modal {
@@ -418,13 +442,14 @@ impl EditorController {
             .on_fields({
                 let fields = Rc::clone(&self.fields);
                 move |values: &editor::FieldValues| {
-                    *fields.borrow_mut() = Some(
+                    *fields.borrow_mut() = Some((
+                        id,
                         values
                             .fields
                             .iter()
                             .map(|field| (field.name.clone(), field.value.clone()))
                             .collect(),
-                    );
+                    ));
                 }
             })
             .on_move({
@@ -492,7 +517,7 @@ impl EditorController {
                 }
             })
             .saved(card.markdown.clone())
-            .draft(draft.map(SharedString::from))
+            .draft(draft.map(|(_, text)| SharedString::from(text)))
             .template(template)
             .diagram(diagram)
             .attachments(self.attachments.to_string_lossy().to_string())
@@ -521,7 +546,7 @@ impl EditorController {
                 let draft_ref = Rc::clone(&self.draft);
                 move |draft: &editor::CardText| {
                     save_error.set(None);
-                    *draft_ref.borrow_mut() = Some(draft.text.clone());
+                    *draft_ref.borrow_mut() = Some((id, draft.text.clone()));
                     bridge.quiet_apply(Command::SetDraft {
                         card: id,
                         text: Some(draft.text.clone()),
@@ -662,7 +687,7 @@ impl EditorController {
         }
     }
 
-    fn save_dispatcher(&self) -> Rc<dyn Fn(Command)> {
+    fn save_dispatcher(&self, id: Id) -> Rc<dyn Fn(Command)> {
         let bridge = self.bridge.clone();
         let save_in_flight = Rc::clone(&self.save_in_flight);
         let leave_after_save = Rc::clone(&self.leave_after_save);
@@ -685,8 +710,21 @@ impl EditorController {
                     match result {
                         Ok(_) => {
                             tracing::info!("card saved");
-                            *draft_done.borrow_mut() = None;
-                            *fields_done.borrow_mut() = None;
+                            // Another card's unsaved work, opened since, stays.
+                            if draft_done
+                                .borrow()
+                                .as_ref()
+                                .is_some_and(|(card, _)| *card == id)
+                            {
+                                *draft_done.borrow_mut() = None;
+                            }
+                            if fields_done
+                                .borrow()
+                                .as_ref()
+                                .is_some_and(|(card, _)| *card == id)
+                            {
+                                *fields_done.borrow_mut() = None;
+                            }
                             if leave_after_save_done.replace(false) {
                                 screen.set(Screen::Library);
                             }

@@ -2693,6 +2693,174 @@ fn expanding_the_column_editor_opens_the_card_full_screen() -> Result<(), String
     Ok(())
 }
 
+// Final review C1: the modal over Column must not take the Column card's stored draft.
+#[test]
+fn a_new_card_over_the_column_does_not_take_the_inline_draft() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let mut app = show_column("column-no-leak")?;
+    let root = std::path::PathBuf::from(std::env::var("TYPR_DATA_DIR").unwrap());
+    app.type_text("label:Card source", "LEAKED")?;
+    app.wait_for("Unsaved")?;
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    app.press("role:button[New card] >> nth=0")?;
+    app.wait_for("role:button[Close]")?;
+    std::thread::sleep(std::time::Duration::from_millis(600));
+    // A snapshot change rebuilds the modal's editor, as Expand does.
+    // The modal's own button: before the fix an inline editor was drawn under it with its own.
+    let last = |app: &Headless, name: &str| -> Result<String, String> {
+        Ok(format!("{name} >> nth={}", app.screen().count(name)? - 1))
+    };
+    app.press(&last(&app, "role:button[More]")?)?;
+    app.press("role:menuitemcheckbox[Pin card]")?;
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    app.press(&last(&app, "role:button[Expand]")?)?;
+    app.wait_for("role:button[Shrink]")?;
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    let texts = app.screen().texts();
+    assert!(
+        !texts.iter().any(|t| t.contains("LEAKED")),
+        "the new card shows the column card's draft: {texts:?}"
+    );
+    app.type_text("label:Card source", "x")?;
+    app.press("role:button[Save]")?;
+    assert!(
+        on_disk(&root, |s| s.cards.iter().any(|c| c.markdown == "x")),
+        "the new card was saved"
+    );
+    assert!(
+        !on_disk(&root, |s| s
+            .cards
+            .iter()
+            .any(|c| c.markdown.contains("LEAKED"))),
+        "a card other than alfa took alfa's draft"
+    );
+    Ok(())
+}
+
+#[test]
+fn escape_closes_a_modal_opened_over_the_column() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let mut app = show_column("column-modal-escape")?;
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    app.press_key("enter")?;
+    app.wait_for("role:button[Close]")?;
+    std::thread::sleep(std::time::Duration::from_millis(600));
+    app.press_key("escape")?;
+    app.wait_for_gone("role:button[Close]", FIVE)?;
+    Ok(())
+}
+
+// R7: an inline editor has no leave guard, so Escape never asks.
+#[test]
+fn escape_in_the_column_editor_does_not_ask() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let mut app = show_column("column-escape-no-ask")?;
+    app.type_text("label:Card source", "ZZ")?;
+    app.wait_for("Unsaved")?;
+    app.press("role:button[Preview]")?;
+    app.press_key("escape")?;
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert!(
+        !app.screen().shows("Save this card before leaving?"),
+        "the inline editor asked on Escape"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_column_drawer_shows_the_chosen_cards_history() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = due_library_on_disk("column-history");
+    let mut app = open_library(&root);
+    app.wait_for("role:button[Column]")?;
+    app.press("role:button[Column]")?;
+    app.wait_for("label:Card source")?;
+    app.press("role:button[Card info]")?;
+    app.wait_for("text:/^Remembered$/")?;
+    Ok(())
+}
+
+#[test]
+fn expanding_the_column_editor_keeps_an_unsaved_field_value() -> Result<(), String> {
+    use typr_core::store::{Command, Db};
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = library_on_disk("column-expand-fields");
+    let db = Db::open(&root.join("typr.sqlite3")).unwrap();
+    let snapshot = db.snapshot().unwrap();
+    let (deck, card) = (snapshot.decks[0].id, snapshot.cards[0].id);
+    let template = Some("<<Word>>\n---\n<<Meaning>>".to_owned());
+    db.apply(&Command::SetDeckTemplate { deck, template }, 0)
+        .unwrap();
+    let fields = vec![
+        ("Word".to_owned(), "gato".to_owned()),
+        ("Meaning".to_owned(), "cat".to_owned()),
+    ];
+    db.apply(&Command::SetFields { card, fields }, 0).unwrap();
+    drop(db);
+    let mut app = open_library(&root);
+    app.wait_for("role:button[Column]")?;
+    app.press("role:button[Column]")?;
+    app.wait_for("Fields")?;
+    app.clear("text:cat >> nth=0")?;
+    app.type_text("text:Value", "feline")?;
+    app.wait_for("Unsaved")?;
+    app.press("role:button[Expand]")?;
+    app.wait_for("role:button[Shrink]")?;
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    assert!(app.screen().shows("Unsaved"), "{:?}", app.screen().texts());
+    assert!(
+        app.screen().texts().iter().any(|t| t.contains("feline")),
+        "the typed field value was dropped: {:?}",
+        app.screen().texts()
+    );
+    Ok(())
+}
+
+#[test]
+fn a_modal_over_the_notebook_closes_on_escape_and_takes_no_draft() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let mut app = open_library(&column_on_disk("notebook-modal"));
+    app.wait_for("role:button[Notebook]")?;
+    app.press("role:button[Notebook]")?;
+    app.wait_for("text:dos")?;
+    app.press("role:button[Edit] >> nth=0")?;
+    app.wait_for("label:Card source")?;
+    app.type_text("label:Card source", "LEAKED")?;
+    app.wait_for("Unsaved")?;
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    app.press("role:button[New card] >> nth=0")?;
+    app.wait_for("role:button[Close]")?;
+    std::thread::sleep(std::time::Duration::from_millis(600));
+    app.press("role:button[Expand] >> nth=0")?;
+    app.wait_for("role:button[Shrink]")?;
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    let texts = app.screen().texts();
+    assert!(
+        !texts.iter().any(|t| t.contains("LEAKED")),
+        "the new card shows the note's draft: {texts:?}"
+    );
+    app.press("role:button[Shrink]")?;
+    app.wait_for("role:button[Expand]")?;
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    app.press_key("escape")?;
+    app.wait_for_gone("role:button[Close]", FIVE)?;
+    Ok(())
+}
+
+#[test]
+fn the_notebook_drawer_shows_the_edited_cards_history() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = due_library_on_disk("notebook-history");
+    let mut app = open_library(&root);
+    app.wait_for("role:button[Notebook]")?;
+    app.press("role:button[Notebook]")?;
+    app.press("role:button[Edit] >> nth=0")?;
+    app.wait_for("label:Card source")?;
+    app.press("role:button[Card info]")?;
+    app.wait_for("text:/^Remembered$/")?;
+    Ok(())
+}
+
 #[test]
 fn arrow_keys_follow_column_order() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());

@@ -47,6 +47,18 @@ pub fn notebook(
     }))
 }
 
+/// A card's sides as read-only text, a line between each.
+pub fn sides_view(markdown: &str) -> View {
+    let mut text_body = view().gap_3();
+    for (at, side) in sides::split(markdown).into_iter().enumerate() {
+        if at > 0 {
+            text_body = text_body.child(separator());
+        }
+        text_body = text_body.child(text_view().source(side.to_owned()));
+    }
+    text_body
+}
+
 /// One note. Its actions and the divider under it show while the pointer or the keyboard is on it,
 /// but stay in the tree so Tab and a screen reader reach them.
 fn note(
@@ -72,14 +84,7 @@ fn note(
         if editing.get() == Some(id) {
             return view().flex_1().child(inline(id)).into_element();
         }
-        let mut text_body = view().gap_3();
-        for (at, side) in sides::split(&markdown).into_iter().enumerate() {
-            if at > 0 {
-                text_body = text_body.child(separator());
-            }
-            text_body = text_body.child(text_view().source(side.to_owned()));
-        }
-        text_body.into_element()
+        sides_view(&markdown).into_element()
     });
     let (up, down) = (step.clone(), step);
     // Over the note's top-right corner rather than a row of their own, so a hidden row leaves no

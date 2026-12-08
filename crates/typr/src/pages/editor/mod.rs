@@ -365,7 +365,10 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
     });
     // When the ask last closed by its own Escape: the same key press must not also leave.
     let cancelled_at = std::rc::Rc::new(std::cell::Cell::new(None::<std::time::Instant>));
-    if let Some(key) = keystroke_of(Surface::Editor, Command::Leave) {
+    // Inline has no leave guard (R7), so its Escape does nothing.
+    if props.presentation.get_untracked() != EditorPresentation::Inline
+        && let Some(key) = keystroke_of(Surface::Editor, Command::Leave)
+    {
         // Escape on an open ask answers it with Stay, as the ask's own Escape does.
         let cancelled_at = cancelled_at.clone();
         on_key(&key, move |_| {
