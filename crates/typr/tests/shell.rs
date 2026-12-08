@@ -3485,6 +3485,37 @@ fn a_long_card_keeps_the_modal_within_85_percent_of_the_window() -> Result<(), S
 }
 
 #[test]
+fn escape_with_focus_inside_the_ask_closes_it_once() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = library_on_disk("modal-escape-focus");
+    unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
+    let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    in_the_real_window(&mut app)?;
+    app.wait_for("role:button[gato]")?;
+    app.press("role:button[gato]")?;
+    app.wait_for("label:Card source")?;
+    app.type_text("label:Card source", "xyz")?;
+    app.wait_for("Unsaved")?;
+    app.press("role:button[Close]")?;
+    app.wait_for("role:button[Stay]")?;
+    // Tab moves focus into the ask, whose own Escape then answers it.
+    for _ in 0..3 {
+        app.press_key("tab")?;
+        app.press_key("escape")?;
+        app.wait_for_gone("role:button[Stay]", FIVE)?;
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(
+            !app.screen().shows("role:button[Stay]"),
+            "the ask came back"
+        );
+        assert!(app.screen().shows("Unsaved"), "the editor is still open");
+        app.press("role:button[Close]")?;
+        app.wait_for("role:button[Stay]")?;
+    }
+    Ok(())
+}
+
+#[test]
 fn a_clean_modal_closes_on_escape() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
     let root = library_on_disk("modal-clean");
