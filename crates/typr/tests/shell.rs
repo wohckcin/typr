@@ -234,6 +234,43 @@ fn the_modal_splits_the_source_and_preview_evenly_and_keeps_the_toolbar_on_one_r
     Ok(())
 }
 
+/// The source pane's width is within 10% of the preview pane's.
+fn assert_even_split(app: &Headless) -> Result<(), String> {
+    let (source, preview) = (
+        bounds_of(app, "source-pane")?.size.width.0,
+        bounds_of(app, "preview-pane")?.size.width.0,
+    );
+    assert!(
+        (source - preview).abs() <= preview * 0.1,
+        "source {source} pt, preview {preview} pt"
+    );
+    Ok(())
+}
+
+#[test]
+fn full_screen_and_the_inline_column_editor_split_evenly() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = library_on_disk("split-more");
+    unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
+    let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    app.set_viewport(Size {
+        width: px(1920.0),
+        height: px(1080.0),
+    })?;
+    app.wait_for("gato")?;
+    app.press("role:button[gato]")?;
+    app.wait_for("role:button[Expand]")?;
+    app.press("role:button[Expand]")?;
+    app.wait_for("role:button[Shrink]")?;
+    assert_even_split(&app)?;
+    app.press("role:button[Shrink]")?;
+    app.press_key("escape")?;
+    app.wait_for_gone("Attach image…", std::time::Duration::from_secs(5))?;
+    app.press("role:button[Column]")?;
+    app.wait_for("Attach image…")?;
+    assert_even_split(&app)
+}
+
 #[test]
 fn the_drawer_sits_inside_the_modal() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
