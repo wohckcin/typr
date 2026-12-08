@@ -281,6 +281,7 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
                         props.inspector,
                         resetting,
                         move || resetting.set(false),
+                        move |id| cx.emit(EditorEvent::OpenCard(id)),
                         cx,
                     )),
             )
@@ -346,7 +347,10 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
         }
     };
     // The way out: asks when dirty, leaves when clean. Close, Escape and the caller's request all take it.
+    // A linked card the user asked for while this one has unsaved work: opened once they answer.
+    let opening = signal(None::<Id>);
     let request_leave = move || {
+        opening.set(None);
         if dirty() {
             asking.set(true);
         } else {
@@ -662,6 +666,15 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
                             resetting.set(false);
                         }
                     },
+                    // Opening another card is leaving this one: it asks first when dirty.
+                    move |id| {
+                        if dirty() {
+                            opening.set(Some(id));
+                            asking.set(true);
+                        } else {
+                            cx.emit(EditorEvent::OpenCard(id));
+                        }
+                    },
                     cx,
                 )),
         )
@@ -672,10 +685,16 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
                     if has_content(&draft.get_untracked()) {
                         emit_save();
                     }
-                    cx.emit(EditorEvent::Leave);
+                    match opening.get_untracked() {
+                        Some(id) => cx.emit(EditorEvent::OpenCard(id)),
+                        None => cx.emit(EditorEvent::Leave),
+                    }
                 }
                 Answer::Discard => {
                     cx.emit(EditorEvent::Discard);
+                    if let Some(id) = opening.get_untracked() {
+                        cx.emit(EditorEvent::OpenCard(id));
+                    }
                 }
             },
             move || {

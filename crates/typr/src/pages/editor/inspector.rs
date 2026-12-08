@@ -47,10 +47,13 @@ pub(super) fn drawer(
     inspector: Prop<Option<Inspector>>,
     resetting: Signal<bool>,
     on_cancel: impl Fn() + Clone + 'static,
+    on_open: impl Fn(Id) + Clone + 'static,
     cx: Scope<EditorEvent>,
 ) -> impl IntoElement {
     dynamic(move || match (open.get(), inspector.get()) {
-        (true, Some(card)) => panel(card, resetting, on_cancel.clone(), cx).into_element(),
+        (true, Some(card)) => {
+            panel(card, resetting, on_cancel.clone(), on_open.clone(), cx).into_element()
+        }
         _ => view().into_element(),
     })
 }
@@ -67,6 +70,7 @@ fn panel(
     card: Inspector,
     resetting: Signal<bool>,
     on_cancel: impl Fn() + Clone + 'static,
+    on_open: impl Fn(Id) + Clone + 'static,
     cx: Scope<EditorEvent>,
 ) -> impl IntoElement {
     let Inspector {
@@ -102,8 +106,8 @@ fn panel(
             .child(reverse_select(reverse, cx))
             .child(separator())
             .child(heading("Links"))
-            .child(links("References", references, cx))
-            .child(links("Backlinks", backlinks, cx))
+            .child(links("References", references, on_open.clone()))
+            .child(links("Backlinks", backlinks, on_open))
             .child(separator())
             .child(heading("Review history"))
             .child(compact_history(history))
@@ -188,17 +192,22 @@ fn reverse_select(reverse: Option<bool>, cx: Scope<EditorEvent>) -> impl IntoEle
 }
 
 /// One group of linked cards, each a button that opens it.
-fn links(label: &'static str, cards: Vec<CardRef>, cx: Scope<EditorEvent>) -> impl IntoElement {
+fn links(
+    label: &'static str,
+    cards: Vec<CardRef>,
+    on_open: impl Fn(Id) + Clone + 'static,
+) -> impl IntoElement {
     let mut column = view().gap_1().child(caption(label));
     if cards.is_empty() {
         column = column.child(caption("None"));
     }
     for card in cards {
         let id = card.id;
+        let on_open = on_open.clone();
         column = column.child(view().flex_row().child(action(
             Variant::Ghost,
             card.name,
-            move || cx.emit(EditorEvent::OpenCard(id)),
+            move || on_open(id),
         )));
     }
     column
