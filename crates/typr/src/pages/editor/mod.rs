@@ -643,18 +643,26 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
                         split_width.set(tokens::points(bounds.size.width.0 / 2.0));
                     }
                 })
-                .child(dynamic(move || match mode.get() {
-                    EditorMode::Edit => source_pane(true).into_element(),
-                    EditorMode::Split => {
-                        column_split(split_width, source_pane(false), preview_pane()).into_element()
-                    }
-                    EditorMode::Preview => view()
+                // min_w_0: the panes may shrink, so the drawer keeps its width in the 780pt modal.
+                .child(
+                    view()
                         .flex_1()
-                        .gap_3()
-                        .child(refused())
-                        .child(preview_pane())
-                        .into_element(),
-                }))
+                        .flex_row()
+                        .min_w_0()
+                        .child(dynamic(move || match mode.get() {
+                            EditorMode::Edit => source_pane(true).into_element(),
+                            EditorMode::Split => {
+                                column_split(split_width, source_pane(false), preview_pane())
+                                    .into_element()
+                            }
+                            EditorMode::Preview => view()
+                                .flex_1()
+                                .gap_3()
+                                .child(refused())
+                                .child(preview_pane())
+                                .into_element(),
+                        })),
+                )
                 .child(drawer(
                     props.info_open,
                     props.inspector,
