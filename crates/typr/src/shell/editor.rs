@@ -10,11 +10,17 @@ use typr_core::model::{CardKind, Id, MaskRect, Snapshot};
 use typr_core::store::{Command, Outcome};
 
 use crate::components::sidebar::Sidebar;
-use crate::pages::editor::{self, Cover, Diagram, Template, TemplateField};
+use crate::pages::editor::{
+    self, Cover, DeckChoice, Diagram, EditorMode, EditorPresentation, Template, TemplateField,
+};
+use crate::pages::grid::both_ways;
 use crate::pages::library::deck_rank;
 
 use super::screen::Screen;
 use super::store_bridge::StoreBridge;
+
+/// Template field values as name and value pairs.
+type FieldRows = Vec<(String, String)>;
 
 /// Coordinates opening, creating, drafting, and saving cards in the editor over the store worker.
 #[derive(Clone)]
@@ -27,9 +33,27 @@ pub(super) struct EditorController {
     save_error: Signal<Option<SharedString>>,
     save_in_flight: Rc<Cell<bool>>,
     leave_after_save: Rc<Cell<bool>>,
+    /// How the open card is shown; resets to a modal on every open.
+    presentation: Signal<EditorPresentation>,
+    /// The source, the split or the preview; kept for the session.
+    mode: Signal<EditorMode>,
+    info_open: Signal<bool>,
+    /// Template field values typed and not saved, so a remount keeps them.
+    fields: Rc<RefCell<Option<FieldRows>>>,
+    /// Counts the modal's attempts to close, which the editor answers through its leave guard.
+    leave_request: Signal<u32>,
 }
 
 impl EditorController {
+    pub(super) fn presentation(&self) -> Signal<EditorPresentation> {
+        self.presentation
+    }
+
+    /// The modal's Escape or backdrop press: the editor decides whether to ask or leave.
+    pub(super) fn dismiss(&self) {
+        self.leave_request.update(|asked| *asked += 1);
+    }
+
     pub(super) fn new(
         bridge: StoreBridge,
         snapshot_signal: Signal<Snapshot>,
@@ -45,6 +69,11 @@ impl EditorController {
             save_error: signal(None::<SharedString>),
             save_in_flight: Rc::new(Cell::new(false)),
             leave_after_save: Rc::new(Cell::new(false)),
+            presentation: signal(EditorPresentation::Modal),
+            mode: signal(EditorMode::Split),
+            info_open: signal(false),
+            fields: Rc::new(RefCell::new(None)),
+            leave_request: signal(0),
         };
         // A card can vanish under the open editor (trashed elsewhere, or gone from a refreshed
         // snapshot). The route follows the snapshot rather than the render that noticed.
@@ -66,6 +95,7 @@ impl EditorController {
     /// Opens a card in the editor after loading any stored draft from the store worker.
     pub(super) fn open(&self, id: Id) {
         tracing::debug!(card = id, "opening card in editor");
+        self.reset_view();
         self.save_error.set(None);
         self.save_in_flight.set(false);
         self.leave_after_save.set(false);
@@ -170,8 +200,15 @@ impl EditorController {
         );
     }
 
+    /// A card opens as a modal with no unsaved field values carried over.
+    fn reset_view(&self) {
+        self.presentation.set(EditorPresentation::Modal);
+        *self.fields.borrow_mut() = None;
+    }
+
     /// Opens a card just created: no draft to load, nothing pending.
     fn show_new(&self, id: Id) {
+        self.reset_view();
         *self.draft.borrow_mut() = None;
         self.save_error.set(None);
         self.save_in_flight.set(false);
@@ -182,13 +219,27 @@ impl EditorController {
     /// Renders the editor for `id`, or runs `fallback` if the card disappeared from the snapshot.
     pub(super) fn render(&self, id: Id, fallback: impl FnOnce() -> AnyElement) -> AnyElement {
         let found = self.snapshot_signal.with(|snapshot| {
-            snapshot
+            let card = snapshot
                 .cards
                 .iter()
-                .find(|card| card.id == id && card.trashed_at.is_none())
-                .cloned()
+                .find(|card| card.id == id && card.trashed_at.is_none())?;
+            let decks: Vec<DeckChoice> = snapshot
+                .decks
+                .iter()
+                .filter(|deck| !deck.archived || deck.id == card.deck)
+                .map(|deck| DeckChoice {
+                    id: deck.id,
+                    name: deck.name.clone().into(),
+                })
+                .collect();
+            Some((
+                card.clone(),
+                decks,
+                both_ways(snapshot, card),
+                snapshot.settings.preview_font_size,
+            ))
         });
-        let Some(card) = found else {
+        let Some((card, decks, reversed, preview_font_size)) = found else {
             // The card went away under the editor. The effect above moves the screen back; until
             // that runs, show the library rather than nothing.
             return fallback();
@@ -214,7 +265,100 @@ impl EditorController {
         let draft = self.draft.borrow().clone();
         let send_save = self.save_dispatcher();
         let save_error = self.save_error;
+        let fields_draft = self.fields.borrow().clone().map(|rows| {
+            rows.into_iter()
+                .map(|(name, value)| TemplateField::new(name, value))
+                .collect::<Vec<_>>()
+        });
+        let (presentation, mode, info_open) = (self.presentation, self.mode, self.info_open);
+        let leave_request = self.leave_request;
         editor::editor()
+            .presentation(presentation.get_untracked())
+            .mode(mode.get_untracked())
+            .decks(decks)
+            .deck(Some(card.deck))
+            .pinned(card.pinned)
+            .reversed(reversed)
+            .info_open(info_open.get_untracked())
+            .preview_font_size(preview_font_size)
+            .fields_draft(fields_draft)
+            .leave_request(move || leave_request.get())
+            .on_mode(move |chosen: &EditorMode| mode.set(*chosen))
+            .on_toggle_expand(move || {
+                presentation.update(|shown| {
+                    *shown = if *shown == EditorPresentation::Modal {
+                        EditorPresentation::FullScreen
+                    } else {
+                        EditorPresentation::Modal
+                    }
+                });
+            })
+            .on_toggle_info(move || info_open.update(|open| *open = !*open))
+            .on_fields({
+                let fields = Rc::clone(&self.fields);
+                move |values: &editor::FieldValues| {
+                    *fields.borrow_mut() = Some(
+                        values
+                            .fields
+                            .iter()
+                            .map(|field| (field.name.clone(), field.value.clone()))
+                            .collect(),
+                    );
+                }
+            })
+            .on_move({
+                let bridge = self.bridge.clone();
+                move |deck: &Id| {
+                    bridge.submit(
+                        Command::MoveCard { id, deck: *deck },
+                        true,
+                        Some(Box::new(move |result| {
+                            if let Err(error) = result {
+                                save_error.set(Some(
+                                    format!("Not moved: {}", crate::logging::describe(&error))
+                                        .into(),
+                                ));
+                            }
+                        })),
+                    );
+                }
+            })
+            .on_set_pinned({
+                let bridge = self.bridge.clone();
+                move |pinned: &bool| {
+                    bridge.apply(Command::SetPinned {
+                        card: id,
+                        pinned: *pinned,
+                    });
+                }
+            })
+            .on_set_reverse({
+                let bridge = self.bridge.clone();
+                move |reverse: &Option<bool>| {
+                    bridge.apply(Command::SetCardReverse {
+                        card: id,
+                        reverse: *reverse,
+                    });
+                }
+            })
+            .on_archive({
+                let bridge = self.bridge.clone();
+                let screen = self.screen;
+                move || {
+                    tracing::info!(card = id, "archiving card from editor");
+                    bridge.submit(
+                        Command::ArchiveCard { id, archived: true },
+                        true,
+                        Some(Box::new(move |result| match result {
+                            Ok(_) => screen.set(Screen::Library),
+                            Err(error) => save_error.set(Some(
+                                format!("Not archived: {}", crate::logging::describe(&error))
+                                    .into(),
+                            )),
+                        })),
+                    );
+                }
+            })
             .saved(card.markdown.clone())
             .draft(draft.map(SharedString::from))
             .template(template)
@@ -267,11 +411,13 @@ impl EditorController {
             .on_discard({
                 let bridge = self.bridge.clone();
                 let draft_ref = Rc::clone(&self.draft);
+                let fields = Rc::clone(&self.fields);
                 let screen = self.screen;
                 move || {
                     tracing::debug!(card = id, "discarding card draft");
                     // Discarding drops the stored draft, so the next open is the card.
                     *draft_ref.borrow_mut() = None;
+                    *fields.borrow_mut() = None;
                     bridge.quiet_apply(Command::SetDraft {
                         card: id,
                         text: None,
@@ -361,6 +507,7 @@ impl EditorController {
         let save_in_flight = Rc::clone(&self.save_in_flight);
         let leave_after_save = Rc::clone(&self.leave_after_save);
         let draft_ref = Rc::clone(&self.draft);
+        let fields = Rc::clone(&self.fields);
         let save_error = self.save_error;
         let screen = self.screen;
         Rc::new(move |command: Command| {
@@ -369,6 +516,7 @@ impl EditorController {
             let save_in_flight_done = Rc::clone(&save_in_flight);
             let leave_after_save_done = Rc::clone(&leave_after_save);
             let draft_done = Rc::clone(&draft_ref);
+            let fields_done = Rc::clone(&fields);
             bridge.submit(
                 command,
                 true,
@@ -378,6 +526,7 @@ impl EditorController {
                         Ok(_) => {
                             tracing::info!("card saved");
                             *draft_done.borrow_mut() = None;
+                            *fields_done.borrow_mut() = None;
                             if leave_after_save_done.replace(false) {
                                 screen.set(Screen::Library);
                             }

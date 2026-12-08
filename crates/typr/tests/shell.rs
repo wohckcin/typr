@@ -3307,3 +3307,162 @@ fn an_archived_scope_says_when_the_filter_hides_every_card() -> Result<(), Strin
     assert_eq!(app.screen().count("role:button[Restore]")?, 1);
     Ok(())
 }
+
+/// Polls the library file until `done` holds for its snapshot; the editor writes through the store
+/// worker, so the file lags the screen.
+fn on_disk(root: &std::path::Path, done: impl Fn(&typr_core::model::Snapshot) -> bool) -> bool {
+    let reader = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();
+    for _ in 0..40 {
+        if done(&reader.snapshot().unwrap()) {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    false
+}
+
+#[test]
+fn a_tile_opens_the_card_in_a_modal_over_the_grid() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = library_on_disk("modal");
+    unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
+    let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    in_the_real_window(&mut app)?;
+    app.wait_for("role:button[gato]")?;
+    app.press("role:button[gato]")?;
+    app.wait_for("role:button[Close]")?;
+    assert!(
+        app.screen().shows("1 hidden side"),
+        "the grid is still under the modal"
+    );
+    let close = app
+        .screen()
+        .layout("role:button[Close]")?
+        .ok_or("no Close")?;
+    let deck = app
+        .screen()
+        .layout("role:combobox[Deck]")?
+        .ok_or("no Deck")?;
+    let header = close.bounds.origin.x.0 + close.bounds.size.width.0 - deck.bounds.origin.x.0;
+    assert!(
+        header <= 780.0,
+        "the header is {header} wide, so the modal is wider than 780"
+    );
+    Ok(())
+}
+
+#[test]
+fn expanding_keeps_the_draft_and_replaces_the_grid() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = library_on_disk("expand");
+    unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
+    let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    in_the_real_window(&mut app)?;
+    app.wait_for("role:button[gato]")?;
+    app.press("role:button[gato]")?;
+    app.wait_for("label:Card source")?;
+    app.type_text("label:Card source", "xyz")?;
+    app.wait_for("Unsaved")?;
+    app.press("role:button[Expand]")?;
+    app.wait_for("role:button[Shrink]")?;
+    app.wait_for_gone("1 hidden side", FIVE)?;
+    app.wait_for("text:/xyz/")?;
+    app.wait_for("Unsaved")?;
+    Ok(())
+}
+
+#[test]
+fn a_backdrop_press_on_a_dirty_modal_asks() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = library_on_disk("modal-dirty");
+    unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
+    let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    in_the_real_window(&mut app)?;
+    app.wait_for("role:button[gato]")?;
+    app.press("role:button[gato]")?;
+    app.wait_for("label:Card source")?;
+    app.type_text("label:Card source", "xyz")?;
+    app.wait_for("Unsaved")?;
+    app.press_at("id:dialog-backdrop", point(px(4.0), px(4.0)))?;
+    app.wait_for("role:button[Stay]")?;
+    assert_eq!(
+        app.screen().count("role:button[Stay]")?,
+        1,
+        "one ask, not two"
+    );
+    app.press("role:button[Stay]")?;
+    app.wait_for_gone("role:button[Stay]", FIVE)?;
+    app.wait_for("text:/xyz/")?;
+    // The modal is still there to be asked again.
+    app.press_at("id:dialog-backdrop", point(px(4.0), px(4.0)))?;
+    app.wait_for("role:button[Stay]")?;
+    Ok(())
+}
+
+#[test]
+fn a_clean_modal_closes_on_escape() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = library_on_disk("modal-clean");
+    unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
+    let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    in_the_real_window(&mut app)?;
+    app.wait_for("role:button[gato]")?;
+    app.press("role:button[gato]")?;
+    app.wait_for("role:button[Close]")?;
+    app.press_key("escape")?;
+    app.wait_for_gone("role:button[Close]", FIVE)?;
+    app.wait_for("role:button[gato]")?;
+    Ok(())
+}
+
+#[test]
+fn moving_the_card_to_another_deck_keeps_the_editor_open() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = two_decks_on_disk("modal-move");
+    unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
+    let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    in_the_real_window(&mut app)?;
+    // A deck's own view holds only its cards, so a move takes the card out of the filter.
+    app.wait_for("role:treeitem[Spanish]")?;
+    app.press("role:treeitem[Spanish]")?;
+    app.wait_for("role:button[gato]")?;
+    app.press("role:button[gato]")?;
+    app.wait_for("role:combobox[Deck]")?;
+    app.press("role:combobox[Deck]")?;
+    app.press("role:option[Biology]")?;
+    assert!(
+        on_disk(&root, |s| {
+            let biology = s.decks.iter().find(|d| d.name == "Biology").map(|d| d.id);
+            s.cards
+                .iter()
+                .any(|c| c.markdown.starts_with("gato") && Some(c.deck) == biology)
+        }),
+        "the card is in Biology on disk"
+    );
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert!(
+        app.screen().shows("Attach image…"),
+        "the editor stayed open: {:?}",
+        app.screen().texts()
+    );
+    Ok(())
+}
+
+#[test]
+fn pinning_from_the_menu_writes_the_library() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = library_on_disk("modal-pin");
+    unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
+    let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    in_the_real_window(&mut app)?;
+    app.wait_for("role:button[gato]")?;
+    app.press("role:button[gato]")?;
+    app.wait_for("role:button[More]")?;
+    app.press("role:button[More]")?;
+    app.press("role:menuitemcheckbox[Pin card]")?;
+    assert!(
+        on_disk(&root, |s| s.cards.iter().all(|c| c.pinned)),
+        "the card is pinned on disk"
+    );
+    Ok(())
+}

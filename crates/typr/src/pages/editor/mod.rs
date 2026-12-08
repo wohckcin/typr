@@ -212,6 +212,12 @@ pub struct EditorProps {
     /// The preview's text size in points; 0 is the settings default.
     #[prop(default)]
     pub preview_font_size: Prop<u32>,
+    /// Template field values typed and not yet saved, kept by the caller across a remount.
+    #[prop(default)]
+    pub fields_draft: Prop<Option<Vec<TemplateField>>>,
+    /// Bumped by the caller to ask the editor to leave: it asks first when dirty, as Close does.
+    #[prop(default)]
+    pub leave_request: Prop<u32>,
 }
 
 /// The whole editor: the source or the diagram pane, the preview (from the template when one is in
@@ -225,7 +231,15 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
     let root: std::rc::Rc<PathBuf> =
         std::rc::Rc::new(PathBuf::from(props.attachments.get_untracked().to_string()));
     let mode = signal(props.mode.get_untracked());
+    let leave_request = props.leave_request;
+    let seen_request = std::cell::Cell::new(leave_request.get_untracked());
     if let Some(diagram) = diagram {
+        effect(move || {
+            let asked = leave_request.get();
+            if asked != seen_request.replace(asked) {
+                cx.emit(EditorEvent::Leave);
+            }
+        });
         // A diagram clears back to a text card, which is the only way its picture is let go; the
         // question keeps one press from throwing the rectangles away.
         let asking_clear = signal(false);
@@ -260,23 +274,29 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
     let saved = signal(saved_text);
     let preview_template = template.clone();
     let table_template = template;
+    let stored_fields = table_template
+        .as_ref()
+        .map(|template| {
+            template
+                .fields
+                .iter()
+                .filter(|field| !field.computed)
+                .map(|field| (field.name.clone(), field.value.clone()))
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    // Values typed before a remount come back from the caller and count as unsaved.
+    let opened_fields = signal(stored_fields.clone());
     let fields = signal(
-        table_template
-            .as_ref()
-            .map(|template| {
-                template
-                    .fields
-                    .iter()
-                    .filter(|field| !field.computed)
-                    .map(|field| (field.name.clone(), field.value.clone()))
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default(),
+        props
+            .fields_draft
+            .get_untracked()
+            .map(|rows| rows.into_iter().map(|row| (row.name, row.value)).collect())
+            .unwrap_or(stored_fields),
     );
     let attach_error = signal(None::<SharedString>);
     let save_error = props.save_error;
     let templated = table_template.is_some();
-    let opened_fields = signal(fields.get_untracked());
     // Leaving asks first only when the draft or a field differs from what was saved.
     let dirty = move || {
         draft.with(|d| saved.with(|s| d != s))
@@ -296,14 +316,22 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
             cx.emit(EditorEvent::Save(CardText { text }));
         }
     };
+    // The way out: asks when dirty, leaves when clean. Close, Escape and the caller's request all take it.
+    let request_leave = move || {
+        if dirty() {
+            asking.set(true);
+        } else {
+            cx.emit(EditorEvent::Leave);
+        }
+    };
+    effect(move || {
+        let asked = leave_request.get();
+        if asked != seen_request.replace(asked) {
+            request_leave();
+        }
+    });
     if let Some(key) = keystroke_of(Surface::Editor, Command::Leave) {
-        on_key(&key, move |_| {
-            if dirty() {
-                asking.set(true);
-            } else {
-                cx.emit(EditorEvent::Leave);
-            }
-        });
+        on_key(&key, move |_| request_leave());
     }
     let state_badge = dynamic(move || {
         badge()
@@ -420,16 +448,39 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
         let table_template = table_template.clone();
         // A templated card is edited through its fields, so they sit above the source in both modes.
         pane.child(dynamic(move || match &table_template {
-            // The field table is the card's own only when a template is in force.
-            Some(template) => field_table(template.fields.clone(), move |name, value| {
-                fields.update(
-                    |rows| match rows.iter_mut().find(|(field, _)| field == name) {
-                        Some(row) => row.1 = value.to_owned(),
-                        None => rows.push((name.to_owned(), value.to_owned())),
-                    },
-                );
-            })
-            .into_element(),
+            // The field table is the card's own only when a template is in force. It opens on the
+            // values held now, so a mode switch or a remount keeps what was typed.
+            Some(template) => {
+                let held = fields.get_untracked();
+                let rows = template
+                    .fields
+                    .iter()
+                    .cloned()
+                    .map(|mut row| {
+                        if let Some((_, value)) = held.iter().find(|(name, _)| *name == row.name)
+                            && !row.computed
+                        {
+                            row.value.clone_from(value);
+                        }
+                        row
+                    })
+                    .collect();
+                field_table(rows, move |name, value| {
+                    fields.update(
+                        |rows| match rows.iter_mut().find(|(field, _)| field == name) {
+                            Some(row) => row.1 = value.to_owned(),
+                            None => rows.push((name.to_owned(), value.to_owned())),
+                        },
+                    );
+                    let fields = fields
+                        .get_untracked()
+                        .into_iter()
+                        .map(|(name, value)| TemplateField::new(name, value))
+                        .collect();
+                    cx.emit(EditorEvent::Fields(FieldValues { fields }));
+                })
+                .into_element()
+            }
             None => view().into_element(),
         }))
         .child(source_editor::editor(
@@ -525,13 +576,7 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
                 .disabled(move || !dirty() || draft.with(|d| !has_content(d)))
                 .on_press(emit_save),
             // The way back, reachable without a key: it asks what the key asks.
-            move || {
-                if dirty() {
-                    asking.set(true);
-                } else {
-                    cx.emit(EditorEvent::Leave);
-                }
-            },
+            request_leave,
         ))
         .child(
             view()

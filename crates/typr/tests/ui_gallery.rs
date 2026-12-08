@@ -10,7 +10,7 @@ use nsh_testing::Headless;
 use typr::ui::{
     button::{ButtonState, Variant, button, icon_button},
     checkbox::checkbox,
-    dialog::{dialog, dialog_flush, dialog_sized},
+    dialog::{dialog, dialog_flush, dialog_guarded, dialog_sized},
     icons::Lucide,
     input::{InputValueChange, input},
     menu::menu,
@@ -661,6 +661,29 @@ fn a_flush_dialog_closes_on_escape() -> Result<(), String> {
     app.wait_for("Flush body")?;
     app.press_key("escape")?;
     app.wait_for_gone("Flush body", std::time::Duration::from_secs(2))?;
+    Ok(())
+}
+
+#[test]
+fn a_guarded_dialog_reports_a_backdrop_press_and_stays_mounted() -> Result<(), String> {
+    #[component]
+    fn GuardedProbe() -> impl IntoElement {
+        typr::ui::tokens::install();
+        let dismissed = signal(0u32);
+        view()
+            .child(text(move || format!("dismissed={}", dismissed.get())))
+            .child(dialog_guarded(
+                signal(true),
+                tokens::reading_max_width(),
+                move || dismissed.update(|n| *n += 1),
+                move || text("Guarded body"),
+            ))
+    }
+    let mut app = Headless::start(EngineConfig::new(Root::of::<GuardedProbe>())).unwrap();
+    app.wait_for("Guarded body")?;
+    app.press_at("id:dialog-backdrop", point(px(4.0), px(4.0)))?;
+    app.wait_for("dismissed=1")?;
+    assert!(app.screen().shows("Guarded body"), "the dialog stayed open");
     Ok(())
 }
 

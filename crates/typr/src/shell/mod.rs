@@ -32,6 +32,7 @@ use crate::components::sidebar::{
 };
 use crate::pages::column::column as column_page;
 use crate::pages::diagnostics::{SlowCommand, diagnostics};
+use crate::pages::editor::EditorPresentation;
 use crate::pages::grid::{Tile, both_ways, grid, tile_of};
 use crate::pages::library::{
     Filter, child_decks, empty_message, offers_new_card, spec_for_new_view, view_of,
@@ -631,10 +632,44 @@ pub fn shell_over(
                 diagnostics(stopped, slow.get(), results, import.clone(), export.clone())
                     .into_element()
             }
-            Screen::Editor(id) => {
-                let library_view = library_view.clone();
-                editor_ctl.render(id, move || untracked(&library_view))
-            }
+            Screen::Editor(id) => match editor_ctl.presentation().get() {
+                // The library stays drawn under the dialog. The editor inside it is its own
+                // dynamic, so a snapshot change rebuilds the editor and not the dialog's frame.
+                EditorPresentation::Modal => {
+                    let editor = editor_ctl.clone();
+                    let dismiss = editor_ctl.clone();
+                    view()
+                        .flex_1()
+                        .child(untracked(&library_view))
+                        .child(dialog::dialog_guarded(
+                            signal(true),
+                            tokens::editor_modal_width(),
+                            move || dismiss.dismiss(),
+                            move || {
+                                let editor = editor.clone();
+                                scroll().max_h(relative(0.85)).child(dynamic(move || {
+                                    editor.render(id, || view().into_element())
+                                }))
+                            },
+                        ))
+                        .into_element()
+                }
+                // The editor takes the work area, top-anchored at reading width.
+                _ => {
+                    let library_view = library_view.clone();
+                    view()
+                        .flex_1()
+                        .items_center()
+                        .child(
+                            view()
+                                .flex_1()
+                                .w_full()
+                                .max_w(tokens::reading_max_width)
+                                .child(editor_ctl.render(id, move || untracked(&library_view))),
+                        )
+                        .into_element()
+                }
+            },
             // Untracked: a read while building the library must not rebuild it, which would
             // drop its buttons before they first render and panic on a disposed prop.
             Screen::Library => untracked(&library_view),

@@ -199,4 +199,6 @@ pub enum EditorEvent {
     SetReverse(Option<bool>),
     /// Archive this card.
     Archive,
+    /// The unsaved template field values, as the user has them after each edit.
+    Fields(FieldValues),
 }

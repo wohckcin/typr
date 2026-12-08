@@ -22,7 +22,7 @@ pub fn dialog_sized<V: IntoElement + 'static>(
     max_width: Points,
     content: impl Fn() -> V + 'static,
 ) -> impl IntoElement {
-    dialog_card(open, max_width, true, content)
+    dialog_card(open, max_width, true, move || open.set(false), content)
 }
 
 /// [`dialog_sized`] with a card that has no padding and clips its content, for content that draws
@@ -32,20 +32,33 @@ pub fn dialog_flush<V: IntoElement + 'static>(
     max_width: Points,
     content: impl Fn() -> V + 'static,
 ) -> impl IntoElement {
-    dialog_card(open, max_width, false, content)
+    dialog_card(open, max_width, false, move || open.set(false), content)
+}
+
+/// [`dialog_flush`] whose Escape and backdrop press call `on_dismiss` instead of closing: the
+/// dialog stays open and its content stays mounted until the caller sets `open` false.
+pub fn dialog_guarded<V: IntoElement + 'static>(
+    open: Signal<bool>,
+    max_width: Points,
+    on_dismiss: impl Fn() + Clone + 'static,
+    content: impl Fn() -> V + 'static,
+) -> impl IntoElement {
+    dialog_card(open, max_width, false, on_dismiss, content)
 }
 
 fn dialog_card<V: IntoElement + 'static>(
     open: Signal<bool>,
     max_width: Points,
     padded: bool,
+    dismiss: impl Fn() + Clone + 'static,
     content: impl Fn() -> V + 'static,
 ) -> impl IntoElement {
     when(
         move || open.get(),
         move || {
+            let (cancel, press) = (dismiss.clone(), dismiss.clone());
             base_dialog()
-                .on_cancel(move || open.set(false))
+                .on_cancel(cancel)
                 .animation(move || {
                     if reduce_motion() {
                         ModalAnimation::None
@@ -65,7 +78,7 @@ fn dialog_card<V: IntoElement + 'static>(
                         .inset_0()
                         .bg(tokens::modal_backdrop)
                         .focusable(false)
-                        .on_press(move || open.set(false)),
+                        .on_press(press),
                 )
                 .child(
                     elevation::popup(

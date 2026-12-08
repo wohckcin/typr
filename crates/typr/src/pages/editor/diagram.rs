@@ -99,6 +99,7 @@ pub fn diagram_pane(diagram: Diagram, cx: Scope<EditorEvent>) -> impl IntoElemen
         .child(
             view()
                 .flex_1()
+                .min_h(tokens::diagram_min_height())
                 .overflow_hidden()
                 .accessible(true)
                 .role(AccessibilityRole::Image)

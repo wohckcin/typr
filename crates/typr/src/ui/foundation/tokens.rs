@@ -510,6 +510,12 @@ pub fn search_min_width() -> Points {
     px(72.0)
 }
 
+/// The least height a diagram's picture keeps when its container has no height of its own, as in
+/// the modal (`300pt`).
+pub fn diagram_min_height() -> Points {
+    px(300.0)
+}
+
 /// The narrowest the Column view's list pane may be (`220pt`).
 pub fn column_list_min_width() -> Points {
     px(220.0)

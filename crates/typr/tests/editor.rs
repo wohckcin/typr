@@ -9,10 +9,10 @@ use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::{DragOptions, Headless};
 use typr::pages::editor::{
-    Answer, CardText, Cover, DeckChoice, Diagram, EditorMode, EditorPresentation, GroupMerge,
-    Leaving, MaskAdded, MaskGroup, Template, TemplateField, attach_image, cover_box, editor,
-    field_table, image_reference, leave_decision, leaving_choice, prompt_count, rect_from_corners,
-    resolve_images, template_preview,
+    Answer, CardText, Cover, DeckChoice, Diagram, EditorMode, EditorPresentation, FieldValues,
+    GroupMerge, Leaving, MaskAdded, MaskGroup, Template, TemplateField, attach_image, cover_box,
+    editor, field_table, image_reference, leave_decision, leaving_choice, prompt_count,
+    rect_from_corners, resolve_images, template_preview,
 };
 
 #[component]
@@ -1134,5 +1134,43 @@ fn the_toolbar_wraps_in_a_narrow_window() -> Result<(), String> {
         let right = found.bounds.origin.x.0 + found.bounds.size.width.0;
         assert!(right <= 390.0, "{label} ends at {right}");
     }
+    Ok(())
+}
+
+#[component]
+fn FieldsDraftProbe() -> impl IntoElement {
+    typr::ui::tokens::install();
+    let seen = signal(String::from("none"));
+    view()
+        .child(text(move || format!("fields={}", seen.get())))
+        .child(
+            editor()
+                .saved("stored")
+                .mode(EditorMode::Edit)
+                .fields_draft(Some(vec![TemplateField::new("Word", "gato")]))
+                .template({
+                    let mut template = Template::new("<<Word>>");
+                    template.fields = vec![TemplateField::new("Word", "casa")];
+                    template
+                })
+                .on_fields(move |values: &FieldValues| {
+                    let rows: Vec<String> = values
+                        .fields
+                        .iter()
+                        .map(|f| format!("{}:{}", f.name, f.value))
+                        .collect();
+                    seen.set(rows.join(","));
+                }),
+        )
+}
+
+#[test]
+fn expanding_keeps_an_unsaved_field_value() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<FieldsDraftProbe>())).unwrap();
+    // The caller's stored fields win over the card's, and count as unsaved work.
+    app.wait_for("text:/gato/")?;
+    app.wait_for("Unsaved")?;
+    app.type_text("text:gato", "!")?;
+    app.wait_for("text:/fields=Word:gato!/")?;
     Ok(())
 }
