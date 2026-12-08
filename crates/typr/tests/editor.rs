@@ -9,11 +9,12 @@ use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::{DragOptions, Headless};
 use typr::pages::editor::{
-    Answer, CardText, Cover, DeckChoice, Diagram, EditorMode, EditorPresentation, FieldValues,
-    GroupMerge, Leaving, MaskAdded, MaskGroup, Template, TemplateField, attach_image, cover_box,
-    editor, field_table, image_reference, leave_decision, leaving_choice, prompt_count,
-    rect_from_corners, resolve_images, template_preview,
+    Answer, CardRef, CardText, Cover, DeckChoice, Diagram, EditorMode, EditorPresentation,
+    FieldValues, GroupMerge, Inspector, Leaving, MaskAdded, MaskGroup, Template, TemplateField,
+    attach_image, cover_box, editor, field_table, image_reference, leave_decision, leaving_choice,
+    prompt_count, rect_from_corners, resolve_images, template_preview,
 };
+use typr::pages::history::Record;
 
 #[component]
 fn Probe() -> impl IntoElement {
@@ -1172,5 +1173,163 @@ fn expanding_keeps_an_unsaved_field_value() -> Result<(), String> {
     app.wait_for("Unsaved")?;
     app.type_text("text:gato", "!")?;
     app.wait_for("text:/fields=Word:gato!/")?;
+    Ok(())
+}
+
+fn inspector_card(reverse: Option<bool>) -> Inspector {
+    Inspector {
+        tags: vec!["es".to_owned()],
+        pinned: false,
+        reverse,
+        references: vec![],
+        backlinks: vec![CardRef {
+            id: 7,
+            name: "Other card".to_owned(),
+        }],
+        history: vec![
+            Record::new("review", "remembered", "2026-12-06 10:00", "2026-12-08").keyed("a", true),
+            Record::new("review", "forgot", "2026-12-07 10:00", "2026-12-08").keyed("a", false),
+            Record::new("review", "remembered", "2026-12-07 11:00", "2026-12-09").keyed("b", true),
+        ],
+    }
+}
+
+fn inspector_view(reverse: Option<bool>) -> impl IntoElement {
+    typr::ui::tokens::install();
+    let log = signal(String::new());
+    let note = move |what: String| log.update(|l| l.push_str(&format!("{what};")));
+    view()
+        .flex_1()
+        .gap_2()
+        .child(text(move || format!("log={}", log.get())))
+        .child(
+            editor()
+                .saved("plain note")
+                .info_open(true)
+                .inspector(Some(inspector_card(reverse)))
+                .on_set_tags(move |tags: &Vec<String>| note(format!("tags={}", tags.join(","))))
+                .on_open_card(move |id: &i64| note(format!("open={id}")))
+                .on_reset_history(move |keys: &Vec<String>| {
+                    note(format!("reset={}", keys.join(",")))
+                })
+                .on_set_pinned(move |on: &bool| note(format!("pinned={on}")))
+                .on_set_reverse(move |r: &Option<bool>| note(format!("reverse={r:?}"))),
+        )
+}
+
+#[component]
+fn InspectorProbe() -> impl IntoElement {
+    inspector_view(None)
+}
+
+#[component]
+fn InspectorReverseOn() -> impl IntoElement {
+    inspector_view(Some(true))
+}
+
+#[component]
+fn InfoToggle() -> impl IntoElement {
+    typr::ui::tokens::install();
+    let open = signal(false);
+    editor()
+        .saved("plain note")
+        .info_open(move || open.get())
+        .inspector(Some(inspector_card(None)))
+        .on_toggle_info(move || open.update(|o| *o = !*o))
+}
+
+#[test]
+fn the_info_button_opens_the_drawer_with_its_sections() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<InfoToggle>())).unwrap();
+    app.wait_for("role:button[Card info]")?;
+    assert!(!app.screen().shows("Review history"));
+    app.press("role:button[Card info]")?;
+    for heading in ["Tags", "Card options", "Links", "Review history"] {
+        app.wait_for(&format!("text:/^{heading}$/"))?;
+    }
+    let drawer = app
+        .screen()
+        .layout_nodes()
+        .into_iter()
+        .find(|node| node.test_id.as_deref() == Some("inspector"))
+        .ok_or("no inspector drawer")?;
+    assert!(
+        (drawer.bounds.size.width.0 - 280.0).abs() <= 1.0,
+        "{}",
+        drawer.bounds.size.width.0
+    );
+    Ok(())
+}
+
+#[test]
+fn a_tag_is_added_with_enter_and_removed_with_its_chip() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<InspectorProbe>())).unwrap();
+    app.wait_for("role:button[Remove es]")?;
+    app.type_text("label:Add tag", "verbs")?;
+    app.press_key("enter")?;
+    app.wait_for("text:/log=tags=es,verbs;/")?;
+    app.press("role:button[Remove es]")?;
+    app.wait_for("text:/tags=;/")?;
+    Ok(())
+}
+
+#[test]
+fn pin_switch_and_reverse_select_report() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<InspectorReverseOn>())).unwrap();
+    app.wait_for("text:/^Pin to top$/")?;
+    app.press("role:switch[Pin to top]")?;
+    app.wait_for("text:/pinned=true;/")?;
+    app.press("role:combobox[Reverse]")?;
+    app.press("role:option[Off]")?;
+    app.wait_for("text:/reverse=Some\\(false\\);/")?;
+    app.press("role:combobox[Reverse]")?;
+    app.press("role:option[Inherit deck]")?;
+    app.wait_for("text:/reverse=None;/")?;
+    Ok(())
+}
+
+#[test]
+fn a_backlink_opens_its_card() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<InspectorProbe>())).unwrap();
+    app.wait_for("role:button[Other card]")?;
+    app.press("role:button[Other card]")?;
+    app.wait_for("text:/open=7;/")?;
+    Ok(())
+}
+
+#[test]
+fn reset_history_asks_then_reports_each_key() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<InspectorProbe>())).unwrap();
+    app.wait_for("role:button[Reset history…]")?;
+    app.press("role:button[Reset history…]")?;
+    app.wait_for("Reset this card's history?")?;
+    app.press("role:button[Cancel]")?;
+    app.wait_for_gone(
+        "Reset this card's history?",
+        std::time::Duration::from_secs(5),
+    )?;
+    assert!(!app.screen().shows("reset="), "Cancel reported a reset");
+    app.press("role:button[Reset history…]")?;
+    app.wait_for("Reset this card's history?")?;
+    app.press("role:button[Reset]")?;
+    app.wait_for("text:/log=reset=a,b;/")?;
+    Ok(())
+}
+
+#[test]
+fn typing_h_in_the_source_does_not_open_the_inspector() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<InfoToggle>())).unwrap();
+    app.wait_for("role:button[Card info]")?;
+    app.type_text("label:Card source", "h")?;
+    app.wait_for("Unsaved")?;
+    app.settle();
+    assert!(
+        !app.screen().shows("Review history"),
+        "h typed in the source opened the drawer"
+    );
+    // With the keyboard outside the text, the same key opens it.
+    app.press("role:button[Preview]")?;
+    app.press_key("h")?;
+    app.wait_for("text:/^Review history$/")?;
     Ok(())
 }

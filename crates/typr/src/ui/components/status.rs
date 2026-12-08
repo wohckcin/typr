@@ -11,20 +11,44 @@ use crate::ui::tokens;
 pub struct BadgeProps {
     /// The short state or count.
     pub label: Prop<SharedString>,
+    /// What the pill's colour says; neutral unless it states an outcome.
+    #[prop(default)]
+    pub tone: Prop<BadgeTone>,
+}
+
+/// The colour a [`Badge`] is drawn in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PropEnum)]
+pub enum BadgeTone {
+    /// A plain count or state.
+    #[default]
+    Neutral,
+    /// Something that went well.
+    Success,
+    /// Something that went wrong.
+    Destructive,
 }
 
 /// A short state or count, drawn as a borderless pill.
 #[component]
 pub fn Badge(props: BadgeProps) -> impl IntoElement {
+    let tone = props.tone;
     view()
         .px_2()
         .py(px(1.0))
         .rounded_full()
-        .bg(tokens::tag_surface)
+        .bg(move || match tone.get() {
+            BadgeTone::Neutral => tokens::tag_surface(),
+            BadgeTone::Success => tokens::success_surface(),
+            BadgeTone::Destructive => tokens::destructive_surface(),
+        })
         .child(
             text(props.label)
                 .text_xs()
-                .text_color(tokens::tag_foreground),
+                .text_color(move || match tone.get() {
+                    BadgeTone::Neutral => tokens::tag_foreground(),
+                    BadgeTone::Success => tokens::foreground(),
+                    BadgeTone::Destructive => tokens::destructive(),
+                }),
         )
 }
 

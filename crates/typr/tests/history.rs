@@ -4,7 +4,7 @@
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
-use typr::pages::history::{Record, history, review_count};
+use typr::pages::history::{Record, compact_history, history, review_count};
 
 fn record(phase: &'static str, grade: &'static str, at: &'static str) -> Record {
     Record::new(phase, grade, at, "tomorrow")
@@ -78,5 +78,24 @@ fn no_reviews_yet_is_the_whole_screen() -> Result<(), String> {
     app.wait_for("text:/^No reviews yet$/")?;
     let texts: Vec<String> = app.screen().texts().iter().map(|t| t.to_string()).collect();
     assert_eq!(texts, vec!["0 reviews", "No reviews yet"], "{texts:?}");
+    Ok(())
+}
+
+#[component]
+fn Compact() -> impl IntoElement {
+    typr::ui::tokens::install();
+    compact_history(vec![
+        Record::new("review", "remembered", "2026-12-06 10:00", "2026-12-08").keyed("fwd", true),
+        Record::new("review", "forgot", "2026-12-07 10:00", "2026-12-08").keyed("rev", false),
+    ])
+}
+
+#[test]
+fn a_grade_reads_as_remembered_or_forgot() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<Compact>())).unwrap();
+    app.wait_for("text:/^Remembered$/")?;
+    app.wait_for("text:/^Forgot$/")?;
+    app.wait_for("text:/^fwd$/")?;
+    app.wait_for("text:/^2026-12-06 10:00$/")?;
     Ok(())
 }

@@ -3578,3 +3578,18 @@ fn pinning_from_the_menu_writes_the_library() -> Result<(), String> {
     );
     Ok(())
 }
+
+#[test]
+fn the_drawer_shows_the_cards_review_history() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    // The card was graded Remembered before the app opens, so its history holds one review.
+    let root = due_library_on_disk("drawer-history");
+    let mut app = open_library(&root);
+    app.wait_for("role:button[gato]")?;
+    app.press_key("down")?;
+    app.press_key("enter")?;
+    app.wait_for("Attach image…")?;
+    app.press("role:button[Card info]")?;
+    app.wait_for("text:/^Remembered$/")?;
+    Ok(())
+}

@@ -8,14 +8,14 @@ use std::path::{Path, PathBuf};
 use nsh_core::file_dialog::OpenDialog;
 use nsh_core::prelude::*;
 
-use crate::keymap::{Command, Surface};
+use crate::keymap::{Command, Surface, bindings_of};
 use nsh_core::element::Prop;
 use typr_core::content::{hidden, sides};
 use typr_core::error::StoreError;
 use typr_core::library::has_content;
 use typr_core::model::{Id, Settings};
 
-use crate::pages::keymap::keystroke_of;
+use crate::pages::keymap::{keystroke_of, keystroke_of_chord};
 
 use crate::ui::{
     button::{Variant, action, button, icon_button},
@@ -36,6 +36,7 @@ mod diagram;
 mod dialogs;
 mod events;
 mod fields;
+mod inspector;
 
 pub use diagram::{cover_box, diagram_pane, rect_from_corners};
 pub use dialogs::{
@@ -47,6 +48,8 @@ pub use events::{
     EditorPresentation, FieldValues, GroupMerge, MaskAdded, MaskGroup, Template,
 };
 pub use fields::{TemplateField, field_table, template_preview};
+use inspector::drawer;
+pub use inspector::{CardRef, Inspector};
 
 /// The file name a chosen picture is copied to, which is also the reference the card holds. A name
 /// already in use gets `-2`, `-3`, so a second picture never replaces the first.
@@ -212,6 +215,9 @@ pub struct EditorProps {
     /// Whether the card's info is open.
     #[prop(default)]
     pub info_open: Prop<bool>,
+    /// What the info drawer shows; it is drawn when this is set and `info_open` is.
+    #[prop(default)]
+    pub inspector: Prop<Option<Inspector>>,
     /// The preview's text size in points; 0 is the settings default.
     #[prop(default)]
     pub preview_font_size: Prop<u32>,
@@ -246,6 +252,7 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
         // A diagram clears back to a text card, which is the only way its picture is let go; the
         // question keeps one press from throwing the rectangles away.
         let asking_clear = signal(false);
+        let resetting = signal(false);
         return view()
             .flex_1()
             .p_4()
@@ -253,12 +260,30 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
             .child(header(&props, cx, mode, view(), view(), move || {
                 cx.emit(EditorEvent::Leave)
             }))
-            .child(diagram_pane(diagram, cx))
-            .child(action(
-                Variant::Default,
-                "Clear the diagram…",
-                move || asking_clear.set(true),
-            ))
+            .child(
+                view()
+                    .flex_1()
+                    .flex_row()
+                    .gap_3()
+                    .child(
+                        view()
+                            .flex_1()
+                            .gap_2()
+                            .child(diagram_pane(diagram, cx))
+                            .child(action(
+                                Variant::Default,
+                                "Clear the diagram…",
+                                move || asking_clear.set(true),
+                            )),
+                    )
+                    .child(drawer(
+                        props.info_open,
+                        props.inspector,
+                        resetting,
+                        move || resetting.set(false),
+                        cx,
+                    )),
+            )
             .child(clear_question(asking_clear, move || {
                 cx.emit(EditorEvent::ClearDiagram);
             }))
@@ -266,6 +291,7 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
     }
     let source_handle = editor_handle();
     let asking = signal(false);
+    let resetting = signal(false);
     // Discarding is the one answer that lets the stored draft go.
     let draft = signal(
         props
@@ -340,11 +366,21 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
         let cancelled_at = cancelled_at.clone();
         on_key(&key, move |_| {
             let since = cancelled_at.get().map(|at| at.elapsed());
-            match escape_outcome(asking.get_untracked(), since) {
-                Escape::CloseAsk => asking.set(false),
+            match escape_outcome(asking.get_untracked() || resetting.get_untracked(), since) {
+                Escape::CloseAsk => {
+                    asking.set(false);
+                    resetting.set(false);
+                }
                 Escape::Ignore => {}
                 Escape::Leave => request_leave(),
             }
+        });
+    }
+    // h and the command-I chord show or hide the card's info. A plain letter is not heard while the
+    // source holds the keyboard, so typing an h there never opens it.
+    for binding in bindings_of(Surface::Editor).filter(|b| b.command == Command::ToggleHistory) {
+        on_key(&keystroke_of_chord(binding.chord), move |_| {
+            cx.emit(EditorEvent::ToggleInfo)
         });
     }
     let state_badge = dynamic(move || {
@@ -614,7 +650,20 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
                         .child(refused())
                         .child(preview_pane())
                         .into_element(),
-                })),
+                }))
+                .child(drawer(
+                    props.info_open,
+                    props.inspector,
+                    resetting,
+                    {
+                        let cancelled_at = cancelled_at.clone();
+                        move || {
+                            cancelled_at.set(Some(std::time::Instant::now()));
+                            resetting.set(false);
+                        }
+                    },
+                    cx,
+                )),
         )
         .child(leave_decision_with_cancel(
             asking,

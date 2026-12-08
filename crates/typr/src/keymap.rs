@@ -564,6 +564,11 @@ const TABLE: &[Binding] = &[
     ),
     row(
         Surface::Editor,
+        Command::ToggleHistory,
+        Chord::command(Key::Char('i')),
+    ),
+    row(
+        Surface::Editor,
         Command::ShowPalette,
         Chord::command(Key::Char('k')),
     ),

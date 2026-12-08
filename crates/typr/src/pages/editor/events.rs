@@ -201,4 +201,10 @@ pub enum EditorEvent {
     Archive,
     /// The unsaved template field values, as the user has them after each edit.
     Fields(FieldValues),
+    /// The card's tags, as they should be after this change.
+    SetTags(Vec<String>),
+    /// Open this linked card.
+    OpenCard(Id),
+    /// Reset the review history of each of these prompt keys.
+    ResetHistory(Vec<String>),
 }

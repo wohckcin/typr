@@ -251,3 +251,17 @@ fn the_reveal_hint_is_the_tables_chord() -> Result<(), String> {
     );
     Ok(())
 }
+
+#[test]
+fn command_i_toggles_history_in_the_editor() {
+    use typr::keymap::{Chord, Key};
+    let chords: Vec<Chord> = bindings_of(Surface::Editor)
+        .filter(|binding| binding.command == Command::ToggleHistory)
+        .map(|binding| binding.chord)
+        .collect();
+    assert!(
+        chords.contains(&Chord::command(Key::Char('i'))),
+        "{chords:?}"
+    );
+    assert!(chords.contains(&Chord::key(Key::Char('h'))), "{chords:?}");
+}

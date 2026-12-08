@@ -6,14 +6,16 @@ use std::rc::Rc;
 
 use nsh_core::prelude::*;
 use typr_core::library::deck_for_new_card;
-use typr_core::model::{CardKind, Id, MaskRect, Snapshot};
+use typr_core::model::{CardKind, Grade, Id, MaskRect, ReviewRow, Snapshot};
 use typr_core::store::{Command, Outcome};
 
 use crate::components::sidebar::Sidebar;
 use crate::pages::editor::{
-    self, Cover, DeckChoice, Diagram, EditorMode, EditorPresentation, Template, TemplateField,
+    self, CardRef, Cover, DeckChoice, Diagram, EditorMode, EditorPresentation, Inspector, Template,
+    TemplateField,
 };
 use crate::pages::grid::both_ways;
+use crate::pages::history::{Record, when};
 use crate::pages::library::deck_rank;
 
 use super::screen::Screen;
@@ -21,6 +23,16 @@ use super::store_bridge::StoreBridge;
 
 /// Template field values as name and value pairs.
 type FieldRows = Vec<(String, String)>;
+
+/// A history row as the drawer shows it.
+fn record_of(row: &ReviewRow) -> Record {
+    let due = row
+        .due_at
+        .and_then(crate::pages::table::day)
+        .unwrap_or_else(|| "-".to_owned());
+    Record::new(row.phase.as_str(), row.grade.as_str(), when(row.at), due)
+        .keyed(row.key.clone(), row.grade == Grade::Remembered)
+}
 
 /// Coordinates opening, creating, drafting, and saving cards in the editor over the store worker.
 #[derive(Clone)]
@@ -38,6 +50,8 @@ pub(super) struct EditorController {
     /// The source, the split or the preview; kept for the session.
     mode: Signal<EditorMode>,
     info_open: Signal<bool>,
+    /// The open card's review history, loaded when it opens and after a reset.
+    history: Signal<Vec<ReviewRow>>,
     /// Template field values typed and not saved, so a remount keeps them.
     fields: Rc<RefCell<Option<FieldRows>>>,
     /// Counts the modal's attempts to close, which the editor answers through its leave guard.
@@ -72,6 +86,7 @@ impl EditorController {
             presentation: signal(EditorPresentation::Modal),
             mode: signal(EditorMode::Split),
             info_open: signal(false),
+            history: signal(Vec::new()),
             fields: Rc::new(RefCell::new(None)),
             leave_request: signal(0),
         };
@@ -96,6 +111,7 @@ impl EditorController {
     pub(super) fn open(&self, id: Id) {
         tracing::debug!(card = id, "opening card in editor");
         self.reset_view();
+        self.load_history(id);
         self.save_error.set(None);
         self.save_in_flight.set(false);
         self.leave_after_save.set(false);
@@ -206,9 +222,26 @@ impl EditorController {
         *self.fields.borrow_mut() = None;
     }
 
+    /// Asks the store for the card's review history; the drawer shows it when it arrives.
+    fn load_history(&self, id: Id) {
+        let history = self.history;
+        // The last card's rows must not show under this one while its own are on the way.
+        history.set(Vec::new());
+        self.bridge.submit(
+            Command::History { card: id },
+            false,
+            Some(Box::new(move |result| {
+                if let Ok(Outcome::History { rows, .. }) = result {
+                    history.set(rows);
+                }
+            })),
+        );
+    }
+
     /// Opens a card just created: no draft to load, nothing pending.
     fn show_new(&self, id: Id) {
         self.reset_view();
+        self.history.set(Vec::new());
         *self.draft.borrow_mut() = None;
         self.save_error.set(None);
         self.save_in_flight.set(false);
@@ -271,6 +304,21 @@ impl EditorController {
                 .collect::<Vec<_>>()
         });
         let (presentation, mode, info_open) = (self.presentation, self.mode, self.info_open);
+        let history = self.history;
+        let link = |card: &typr_core::model::CardRef| CardRef {
+            id: card.id,
+            name: card.name.clone(),
+        };
+        let details = Inspector {
+            tags: card.tags.clone(),
+            pinned: card.pinned,
+            reverse: card.reverse,
+            references: card.references.iter().map(link).collect(),
+            backlinks: card.backlinks.iter().map(link).collect(),
+            history: Vec::new(),
+        };
+        let opener = self.clone();
+        let resetter = self.clone();
         let leave_request = self.leave_request;
         editor::editor()
             .presentation(presentation.get_untracked())
@@ -279,7 +327,12 @@ impl EditorController {
             .deck(Some(card.deck))
             .pinned(card.pinned)
             .reversed(reversed)
-            .info_open(info_open.get_untracked())
+            .info_open(move || info_open.get())
+            .inspector(move || {
+                let mut shown = details.clone();
+                shown.history = history.with(|rows| rows.iter().map(record_of).collect());
+                Some(shown)
+            })
             .preview_font_size(preview_font_size)
             .fields_draft(fields_draft)
             .leave_request(move || leave_request.get())
@@ -341,6 +394,17 @@ impl EditorController {
                     });
                 }
             })
+            .on_set_tags({
+                let bridge = self.bridge.clone();
+                move |tags: &Vec<String>| {
+                    bridge.apply(Command::SetTags {
+                        card: id,
+                        tags: tags.clone(),
+                    });
+                }
+            })
+            .on_open_card(move |card: &Id| opener.open(*card))
+            .on_reset_history(move |keys: &Vec<String>| resetter.reset_history(id, keys))
             .on_archive({
                 let bridge = self.bridge.clone();
                 let screen = self.screen;
@@ -500,6 +564,31 @@ impl EditorController {
                 }
             })
             .into_element()
+    }
+
+    /// Resets the history of each prompt key, then reloads what the drawer shows. A refusal is told
+    /// beside the toolbar and the history is reloaded all the same, so the drawer never lies.
+    fn reset_history(&self, card: Id, keys: &[String]) {
+        for key in keys {
+            let this = self.clone();
+            let save_error = self.save_error;
+            self.bridge.submit(
+                Command::ResetHistory {
+                    card,
+                    key: key.clone(),
+                },
+                true,
+                Some(Box::new(move |result| {
+                    if let Err(error) = result {
+                        save_error.set(Some(
+                            format!("History not reset: {}", crate::logging::describe(&error))
+                                .into(),
+                        ));
+                    }
+                    this.load_history(card);
+                })),
+            );
+        }
     }
 
     fn save_dispatcher(&self) -> Rc<dyn Fn(Command)> {
