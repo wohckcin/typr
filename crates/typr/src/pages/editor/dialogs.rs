@@ -5,9 +5,35 @@ use nsh_core::prelude::*;
 
 use crate::ui::{
     button::{Variant, action},
-    dialog::dialog,
+    dialog::{dialog, dialog_dismissed},
     tokens,
 };
+
+/// How long after the ask's own cancel an Escape still counts as the same key press.
+pub const ESCAPE_ONCE: std::time::Duration = std::time::Duration::from_millis(100);
+
+/// What the editor's Escape key does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Escape {
+    /// An ask is open: Escape answers it with Stay.
+    CloseAsk,
+    /// The ask's own cancel already took this key press.
+    Ignore,
+    /// Nothing is open: leave, asking first when dirty.
+    Leave,
+}
+
+/// The outcome of one Escape, whichever of the ask's cancel and the editor's key handler ran
+/// first: `since_cancel` is the time since the ask last closed by its own cancel.
+pub fn escape_outcome(asking: bool, since_cancel: Option<std::time::Duration>) -> Escape {
+    if asking {
+        Escape::CloseAsk
+    } else if since_cancel.is_some_and(|since| since < ESCAPE_ONCE) {
+        Escape::Ignore
+    } else {
+        Escape::Leave
+    }
+}
 
 /// What leaving a card with unsaved edits does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -73,9 +99,18 @@ pub fn leave_decision(
     open: Signal<bool>,
     on_answer: impl Fn(Answer) + Clone + 'static,
 ) -> impl IntoElement {
+    leave_decision_with_cancel(open, on_answer, move || open.set(false))
+}
+
+/// [`leave_decision`] that also tells `on_cancel` when Escape or a backdrop press closes it.
+pub fn leave_decision_with_cancel(
+    open: Signal<bool>,
+    on_answer: impl Fn(Answer) + Clone + 'static,
+    on_cancel: impl Fn() + Clone + 'static,
+) -> impl IntoElement {
     let save = on_answer.clone();
     let discard = on_answer;
-    dialog(open, move || {
+    dialog_dismissed(open, on_cancel, move || {
         let stay = open;
         let save = save.clone();
         let discard = discard.clone();
@@ -101,4 +136,24 @@ pub fn leave_decision(
                     .child(action(Variant::Ghost, "Stay", move || stay.set(false))),
             )
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ESCAPE_ONCE, Escape, escape_outcome};
+    use std::time::Duration;
+
+    #[test]
+    fn an_open_ask_is_closed_whichever_handler_ran_first() {
+        // Key handler first: the ask is still open.
+        assert_eq!(escape_outcome(true, None), Escape::CloseAsk);
+        // The ask's own cancel first: it is closed, and its cancel is fresh, so the key is spent.
+        assert_eq!(escape_outcome(false, Some(Duration::ZERO)), Escape::Ignore);
+    }
+
+    #[test]
+    fn a_later_escape_leaves() {
+        assert_eq!(escape_outcome(false, None), Escape::Leave);
+        assert_eq!(escape_outcome(false, Some(ESCAPE_ONCE)), Escape::Leave);
+    }
 }

@@ -15,6 +15,23 @@ pub fn dialog<V: IntoElement + 'static>(
     dialog_sized(open, tokens::modal_max_width(), content)
 }
 
+/// [`dialog`] whose Escape and backdrop press call `on_dismiss` instead of closing it, so the caller
+/// decides what a cancel means.
+pub fn dialog_dismissed<V: IntoElement + 'static>(
+    open: Signal<bool>,
+    on_dismiss: impl Fn() + Clone + 'static,
+    content: impl Fn() -> V + 'static,
+) -> impl IntoElement {
+    dialog_card(
+        open,
+        tokens::modal_max_width(),
+        true,
+        1.0,
+        on_dismiss,
+        content,
+    )
+}
+
 /// A focused decision with an explicit `max_width`: shown while `open`, cancelled by Escape or a
 /// backdrop press.
 pub fn dialog_sized<V: IntoElement + 'static>(

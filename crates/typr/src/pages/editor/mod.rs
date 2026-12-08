@@ -38,7 +38,10 @@ mod events;
 mod fields;
 
 pub use diagram::{cover_box, diagram_pane, rect_from_corners};
-pub use dialogs::{Answer, Leaving, clear_question, leave_decision, leaving_choice};
+pub use dialogs::{
+    Answer, ESCAPE_ONCE, Escape, Leaving, clear_question, escape_outcome, leave_decision,
+    leave_decision_with_cancel, leaving_choice,
+};
 pub use events::{
     CardText, Cover, DeckChoice, Diagram, DiagramStart, EditorEvent, EditorMode,
     EditorPresentation, FieldValues, GroupMerge, MaskAdded, MaskGroup, Template,
@@ -330,13 +333,17 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
             request_leave();
         }
     });
+    // When the ask last closed by its own Escape: the same key press must not also leave.
+    let cancelled_at = std::rc::Rc::new(std::cell::Cell::new(None::<std::time::Instant>));
     if let Some(key) = keystroke_of(Surface::Editor, Command::Leave) {
         // Escape on an open ask answers it with Stay, as the ask's own Escape does.
+        let cancelled_at = cancelled_at.clone();
         on_key(&key, move |_| {
-            if asking.get_untracked() {
-                asking.set(false);
-            } else {
-                request_leave();
+            let since = cancelled_at.get().map(|at| at.elapsed());
+            match escape_outcome(asking.get_untracked(), since) {
+                Escape::CloseAsk => asking.set(false),
+                Escape::Ignore => {}
+                Escape::Leave => request_leave(),
             }
         });
     }
@@ -609,17 +616,24 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
                         .into_element(),
                 })),
         )
-        .child(leave_decision(asking, move |answer| match answer {
-            Answer::Save => {
-                if has_content(&draft.get_untracked()) {
-                    emit_save();
+        .child(leave_decision_with_cancel(
+            asking,
+            move |answer| match answer {
+                Answer::Save => {
+                    if has_content(&draft.get_untracked()) {
+                        emit_save();
+                    }
+                    cx.emit(EditorEvent::Leave);
                 }
-                cx.emit(EditorEvent::Leave);
-            }
-            Answer::Discard => {
-                cx.emit(EditorEvent::Discard);
-            }
-        }))
+                Answer::Discard => {
+                    cx.emit(EditorEvent::Discard);
+                }
+            },
+            move || {
+                cancelled_at.set(Some(std::time::Instant::now()));
+                asking.set(false);
+            },
+        ))
         .into_element()
 }
 

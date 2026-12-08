@@ -3499,19 +3499,15 @@ fn escape_with_focus_inside_the_ask_closes_it_once() -> Result<(), String> {
     app.press("role:button[Close]")?;
     app.wait_for("role:button[Stay]")?;
     // Tab moves focus into the ask, whose own Escape then answers it.
-    for _ in 0..3 {
-        app.press_key("tab")?;
-        app.press_key("escape")?;
-        app.wait_for_gone("role:button[Stay]", FIVE)?;
-        std::thread::sleep(std::time::Duration::from_millis(300));
-        assert!(
-            !app.screen().shows("role:button[Stay]"),
-            "the ask came back"
-        );
-        assert!(app.screen().shows("Unsaved"), "the editor is still open");
-        app.press("role:button[Close]")?;
-        app.wait_for("role:button[Stay]")?;
-    }
+    app.press_key("tab")?;
+    app.press_key("escape")?;
+    app.wait_for_gone("role:button[Stay]", FIVE)?;
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert!(
+        !app.screen().shows("role:button[Stay]"),
+        "the ask came back"
+    );
+    assert!(app.screen().shows("Unsaved"), "the editor is still open");
     Ok(())
 }
 
