@@ -331,7 +331,14 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
         }
     });
     if let Some(key) = keystroke_of(Surface::Editor, Command::Leave) {
-        on_key(&key, move |_| request_leave());
+        // Escape on an open ask answers it with Stay, as the ask's own Escape does.
+        on_key(&key, move |_| {
+            if asking.get_untracked() {
+                asking.set(false);
+            } else {
+                request_leave();
+            }
+        });
     }
     let state_badge = dynamic(move || {
         badge()

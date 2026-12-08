@@ -22,7 +22,7 @@ pub fn dialog_sized<V: IntoElement + 'static>(
     max_width: Points,
     content: impl Fn() -> V + 'static,
 ) -> impl IntoElement {
-    dialog_card(open, max_width, true, move || open.set(false), content)
+    dialog_card(open, max_width, true, 1.0, move || open.set(false), content)
 }
 
 /// [`dialog_sized`] with a card that has no padding and clips its content, for content that draws
@@ -32,7 +32,14 @@ pub fn dialog_flush<V: IntoElement + 'static>(
     max_width: Points,
     content: impl Fn() -> V + 'static,
 ) -> impl IntoElement {
-    dialog_card(open, max_width, false, move || open.set(false), content)
+    dialog_card(
+        open,
+        max_width,
+        false,
+        1.0,
+        move || open.set(false),
+        content,
+    )
 }
 
 /// [`dialog_flush`] whose Escape and backdrop press call `on_dismiss` instead of closing: the
@@ -43,13 +50,15 @@ pub fn dialog_guarded<V: IntoElement + 'static>(
     on_dismiss: impl Fn() + Clone + 'static,
     content: impl Fn() -> V + 'static,
 ) -> impl IntoElement {
-    dialog_card(open, max_width, false, on_dismiss, content)
+    // Tall content scrolls inside 85% of the overlay, which leaves the backdrop to press.
+    dialog_card(open, max_width, false, 0.85, on_dismiss, content)
 }
 
 fn dialog_card<V: IntoElement + 'static>(
     open: Signal<bool>,
     max_width: Points,
     padded: bool,
+    max_height: f32,
     dismiss: impl Fn() + Clone + 'static,
     content: impl Fn() -> V + 'static,
 ) -> impl IntoElement {
@@ -85,7 +94,7 @@ fn dialog_card<V: IntoElement + 'static>(
                         view()
                             .w_full()
                             .max_w(max_width)
-                            .max_h(relative(1.0))
+                            .max_h(relative(max_height))
                             .bg(tokens::modal)
                             .rounded(tokens::radius_card)
                             .border_1()

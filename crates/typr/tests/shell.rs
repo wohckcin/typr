@@ -3400,6 +3400,91 @@ fn a_backdrop_press_on_a_dirty_modal_asks() -> Result<(), String> {
 }
 
 #[test]
+fn escape_off_the_source_asks_once_and_a_second_escape_stays_closed() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = library_on_disk("modal-escape");
+    unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
+    let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    in_the_real_window(&mut app)?;
+    app.wait_for("role:button[gato]")?;
+    app.press("role:button[gato]")?;
+    app.wait_for("label:Card source")?;
+    app.type_text("label:Card source", "xyz")?;
+    app.wait_for("Unsaved")?;
+    // Focus leaves the source, so Escape reaches the editor and the dialog.
+    app.press("role:button[Preview]")?;
+    app.press_key("escape")?;
+    app.wait_for("role:button[Stay]")?;
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert_eq!(
+        app.screen().count("role:button[Stay]")?,
+        1,
+        "one ask, not two"
+    );
+    // Escape cancels the ask and does not bring it back.
+    app.press_key("escape")?;
+    app.wait_for_gone("role:button[Stay]", FIVE)?;
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert!(
+        !app.screen().shows("role:button[Stay]"),
+        "the ask came back"
+    );
+    assert!(app.screen().shows("Unsaved"), "the editor is still open");
+    Ok(())
+}
+
+#[test]
+fn a_long_card_keeps_the_modal_within_85_percent_of_the_window() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = library_on_disk("modal-tall");
+    let db = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();
+    let card = db.snapshot().unwrap().cards[0].id;
+    let long = (0..200)
+        .map(|n| format!("line {n}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    db.apply(
+        &typr_core::store::Command::SaveCard {
+            id: card,
+            markdown: long,
+        },
+        1,
+    )
+    .unwrap();
+    drop(db);
+    unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
+    let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    app.set_viewport(Size {
+        width: px(1200.0),
+        height: px(1000.0),
+    })?;
+    app.wait_for("text:/^line 0 line 1/")?;
+    app.press("text:/^line 0 line 1/")?;
+    app.wait_for("role:button[Close]")?;
+    let close = app
+        .screen()
+        .layout("role:button[Close]")?
+        .ok_or("no Close")?;
+    assert!(
+        close.bounds.origin.y.0 + close.bounds.size.height.0 <= 1000.0,
+        "Close is off the window: {:?}",
+        close.bounds
+    );
+    // The card is centred below the title-bar clearance, so its top edge says its height: an
+    // uncapped card would start at 64pt (clearance plus padding); 85% starts it near 118pt.
+    let top = app
+        .screen()
+        .layout("role:combobox[Deck]")?
+        .ok_or("no Deck")?;
+    assert!(
+        top.bounds.origin.y.0 >= 100.0,
+        "the modal reaches {}pt from the top",
+        top.bounds.origin.y.0
+    );
+    Ok(())
+}
+
+#[test]
 fn a_clean_modal_closes_on_escape() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
     let root = library_on_disk("modal-clean");
