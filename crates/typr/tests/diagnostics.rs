@@ -81,9 +81,9 @@ fn escape_dismisses_a_result_before_its_timeout() -> Result<(), String> {
     app.wait_for("role:button[Import]")?;
     app.press("role:button[Import]")?;
     app.wait_for("Imported 3 cards")?;
-    // Escape's back press reaches the stack's cancel. The wait advances the manual clock, so it
-    // stays well inside the timeout.
-    app.back()?;
+    // Escape reaches the toast stack's cancel. The wait advances the manual clock, so it stays
+    // well inside the timeout.
+    app.press_key("escape")?;
     app.wait_for_gone("Imported 3 cards", Duration::from_secs(1))?;
     Ok(())
 }

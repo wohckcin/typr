@@ -30,7 +30,7 @@ pub fn column(
             chosen.set(first);
         }
     });
-    let rows = virtual_list(
+    let rows = list(
         move || tiles.with(Vec::len),
         move |at| row(tiles, at, chosen),
     )

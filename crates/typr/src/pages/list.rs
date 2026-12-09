@@ -33,7 +33,7 @@ pub fn list(
 ) -> impl IntoElement {
     let open: Rc<dyn Fn(i64)> = Rc::new(on_open);
     let delete: Rc<dyn Fn(i64)> = Rc::new(on_delete);
-    let list = virtual_list(
+    let list = nsh_core::prelude::list(
         move || tiles.with(Vec::len),
         move |at| row(tiles, at, chosen, picked, open.clone(), delete.clone()),
     )

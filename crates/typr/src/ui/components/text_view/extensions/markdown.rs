@@ -34,8 +34,8 @@ pub const SUPPORTED: &[(&str, Support)] = &[
     ("ruby", Support::Rendered),
     // Smaller and lifted by a few points: the renderer has no baseline shift, so it approximates one.
     ("superscript", Support::Degraded),
-    // The renderer reads `~…~` itself.
-    ("subscript", Support::Rendered),
+    // Smaller and lowered by a few points: the renderer has no baseline shift, so it approximates one.
+    ("subscript", Support::Degraded),
     // markdown-rs has no definition-list construct, so the text stays as written.
     ("definition-list", Support::Unsupported),
     // The renderer draws both as formulas.

@@ -1067,7 +1067,7 @@ fn archived_view(
         }
         list.into_element()
     });
-    let card_rows = virtual_list(
+    let card_rows = nsh_core::prelude::list(
         move || cards.with(Vec::len),
         move |at| {
             let tile = computed(move || cards.with(|t| t.get(at.index()).cloned()));

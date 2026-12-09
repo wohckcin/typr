@@ -675,9 +675,13 @@ fn choosing_a_deck_leaves_the_open_card() -> Result<(), String> {
     let root = library_on_disk("deck-pick");
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    in_the_real_window(&mut app)?;
     app.wait_for("role:button[gato]")?;
     app.press("role:button[gato]")?;
     app.wait_for("Attach image…")?;
+    app.wait_for("role:button[Expand]")?;
+    app.press("role:button[Expand]")?;
+    app.wait_for("role:button[Shrink]")?;
     // A row in the sidebar opens the grid for that row, so the card on screen goes away.
     app.press("role:treeitem[Spanish]")?;
     app.wait_for("text:/^Search cards/")?;
@@ -922,6 +926,7 @@ fn a_named_deck_is_created_and_selected() -> Result<(), String> {
     let root = library_on_disk("new-deck");
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    in_the_real_window(&mut app)?;
     app.wait_for("New Deck")?;
     app.press("New Deck")?;
     app.type_text("text:Deck name", " Maths ")?;
@@ -1111,6 +1116,7 @@ fn name_a_duplicate_deck(name: &str) -> Result<Headless, String> {
     let root = library_on_disk(name);
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    in_the_real_window(&mut app)?;
     app.wait_for("New Deck")?;
     app.press("New Deck")?;
     app.type_text("text:Deck name", "Spanish")?;
@@ -1155,6 +1161,7 @@ fn a_snapshot_that_cannot_be_re_read_is_toasted_and_does_not_stop_the_library() 
     let root = library_on_disk("reread");
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    in_the_real_window(&mut app)?;
     app.wait_for("New Deck")?;
     // A card of a kind typr never wrote: the next snapshot refuses it, the worker keeps running.
     let other = rusqlite::Connection::open(root.join("typr.sqlite3")).unwrap();

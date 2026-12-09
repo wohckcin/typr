@@ -24,8 +24,8 @@ SHALL NOT treat `==` inside a code span or a fenced block as a highlight.
 
 ### Requirement: Superscript is read and drawn apart from the run
 
-The system SHALL read text between carets as superscript, SHALL NOT show the markers, and SHALL keep a subscript
-(`H~2~0`) reading the way the renderer already reads it.
+The system SHALL read text between carets as superscript and text between single tildes (`H~2~0`) as subscript,
+and SHALL NOT show the markers.
 
 #### Scenario: An ordinal
 

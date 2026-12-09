@@ -65,7 +65,6 @@ fn an_image_is_drawn() -> Result<(), String> {
 draws!(a_heading_is_drawn, "# h", "h", "#");
 draws!(a_list_is_drawn, "- one\n- two", "one", "- one");
 draws!(a_quote_is_drawn, "> q", "q", "> q");
-draws!(subscript_is_drawn, "H~2~0", "H20", "~2~");
 draws!(inline_math_is_drawn, "a $E=mc^2$", "a", "$");
 #[test]
 fn display_math_is_drawn() -> Result<(), String> {
@@ -83,11 +82,12 @@ fn display_math_is_drawn() -> Result<(), String> {
     Ok(())
 }
 
-// The three this change adds.
+// The extensions the app adds.
 
 draws!(highlight_is_drawn, "==h==", "h", "==");
 draws!(ruby_is_drawn, "{b}(r)", "b", "{");
 draws!(superscript_is_drawn, "20^th^", "th", "^");
+draws!(subscript_is_drawn, "H~2~0", "2", "~");
 
 // What the renderer cannot draw keeps its text.
 

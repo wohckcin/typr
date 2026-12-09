@@ -176,10 +176,7 @@ pub(crate) fn pick_box(
 
 /// `list`, keeping the row `index` reads (the chosen card's) in view: scrolled to the nearer edge
 /// when the selection moves to a row not wholly shown.
-pub(crate) fn follow_chosen(
-    list: VirtualList,
-    index: impl Fn() -> Option<usize> + 'static,
-) -> VirtualList {
+pub(crate) fn follow_chosen(list: List, index: impl Fn() -> Option<usize> + 'static) -> List {
     let handle = element_ref();
     let shown = Rc::new(Cell::new(None::<(usize, usize)>));
     let seen = shown.clone();
@@ -252,7 +249,7 @@ pub fn grid(
         reverse: Rc::new(on_reverse),
     };
     let keyed = offers_new.clone();
-    let list = virtual_list(
+    let list = list(
         move || tiles.with(Vec::len) + usize::from(offers_new()),
         move |at| slot(tiles, at, chosen, picked, handlers.clone()),
     )
