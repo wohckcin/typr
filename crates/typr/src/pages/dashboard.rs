@@ -260,7 +260,8 @@ pub fn build_year_heatmap(year: i32, activity: &[DayActivity]) -> YearHeatmap {
             continue;
         };
         if date.year() == year {
-            *by_date.entry(date).or_insert(0) += entry.reviews;
+            let count = by_date.entry(date).or_insert(0);
+            *count = count.saturating_add(entry.reviews);
             total_reviews = total_reviews.saturating_add(entry.reviews);
         }
     }
@@ -420,7 +421,12 @@ pub fn dashboard(
                             selected_year,
                             on_action.clone(),
                         ))
-                        .child(deck_progress_section(&decks, is_closed, on_action.clone()))
+                        .child(deck_progress_section(
+                            &decks,
+                            stats.new_available,
+                            is_closed,
+                            on_action.clone(),
+                        ))
                         .into_element()
                 })),
         ),
@@ -692,6 +698,7 @@ fn heatmap_section(
 
 fn deck_progress_section(
     decks: &[DeckProgress],
+    new_available: usize,
     closed: bool,
     on_action: impl Fn(DashboardAction) + Clone + 'static,
 ) -> impl IntoElement {
@@ -711,7 +718,8 @@ fn deck_progress_section(
         let hovered = signal(false);
         let on_open = on_action.clone();
         let on_review = on_action.clone();
-        let review_disabled = closed || (deck.due == 0 && deck.new_cards == 0);
+        let review_disabled =
+            closed || (deck.due == 0 && (deck.new_cards == 0 || new_available == 0));
         let review_queue = if deck.due > 0 { Queue::Due } else { Queue::New };
 
         let review_button = view()
@@ -742,6 +750,7 @@ fn deck_progress_section(
                     .label(format!("Open {}", deck.name))
                     .on_press(move || on_open(DashboardAction::OpenDeck(deck_id)))
                     .flex_1()
+                    .min_w_0()
                     .child(
                         text(deck.name.clone())
                             .text_sm()

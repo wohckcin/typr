@@ -4266,3 +4266,79 @@ fn jump_to_command_from_dashboard_preserves_home_or_selects_all_cards() -> Resul
     wait_selected(&mut app, "role:treeitem[All cards]")?;
     Ok(())
 }
+
+#[test]
+fn cramming_after_a_dashboard_deck_session_stays_in_that_deck() -> Result<(), String> {
+    use typr_core::model::Grade;
+    use typr_core::store::{Command, Outcome};
+
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = library_on_disk("dash-deck-cram");
+    {
+        let db = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();
+        let spanish_card = db.snapshot().unwrap().cards[0].id;
+        db.apply(
+            &Command::Grade {
+                card: spanish_card,
+                key: "fwd".to_owned(),
+                grade: Grade::Remembered,
+                duration_ms: None,
+            },
+            86_400_000,
+        )
+        .unwrap();
+        let biology = match db
+            .apply(
+                &Command::CreateDeck {
+                    parent: None,
+                    name: "Biology".to_owned(),
+                },
+                172_800_000,
+            )
+            .unwrap()
+        {
+            Outcome::Deck(id) => id,
+            other => panic!("deck: {other:?}"),
+        };
+        db.apply(
+            &Command::CreateCard {
+                deck: biology,
+                markdown: "mitosis\n---\ncell division".to_owned(),
+            },
+            172_800_000,
+        )
+        .unwrap();
+    }
+
+    let mut app = open_library(&root);
+    app.wait_for("role:button[Review Spanish]")?;
+    app.press("role:button[Review Spanish]")?;
+    app.wait_for("Reviewing Spanish")?;
+    app.wait_for("gato")?;
+    app.press("role:button[Show answer]")?;
+    app.press("role:button[Remembered]")?;
+    app.wait_for("text:You're done!")?;
+
+    app.press("role:button[Cram]")?;
+    app.wait_for("role:button[Show answer]")?;
+    app.wait_for("0 / 1")?;
+    assert!(app.screen().shows("gato"));
+    assert!(!app.screen().shows("mitosis"));
+
+    app.press("role:button[Show answer]")?;
+    app.press("role:button[Remembered]")?;
+    app.wait_for("text:You're done!")?;
+    app.wait_for("1 answer · nothing was scheduled")?;
+
+    // Save as view… from this cram also keeps the Spanish deck scope.
+    app.press("role:button[Save as view…]")?;
+    app.type_text("text:/^View name/", "Spanish cram")?;
+    app.press("role:button[Save]")?;
+    app.wait_for("Saved view Spanish cram")?;
+    app.press("role:button[Back to library]")?;
+    app.wait_for("Spanish cram")?;
+    app.press("Spanish cram")?;
+    app.wait_for("role:button[gato]")?;
+    assert!(!app.screen().shows("mitosis"));
+    Ok(())
+}

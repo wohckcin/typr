@@ -38,6 +38,9 @@ pub(super) struct StudyController {
     saved_view: Signal<Option<SharedString>>,
     /// The header title of the session on screen, fixed when the session starts.
     title: Rc<RefCell<SharedString>>,
+    /// The deck the active study or cram session is scoped to, if any (for example, when launched
+    /// from a Dashboard deck card while the sidebar remains on Home).
+    session_deck: Rc<Cell<Option<Id>>>,
     /// The directory a card's attached pictures live in: the one the editor draws them from.
     attachments: std::path::PathBuf,
     /// The shell's sidebar, which a session hides.
@@ -76,6 +79,7 @@ impl StudyController {
             last_cram: signal(None),
             saved_view: signal(None),
             title: Rc::new(RefCell::new("Review".into())),
+            session_deck: Rc::new(Cell::new(None)),
             attachments,
             sidebar_open,
             sidebar_before: signal(None),
@@ -93,8 +97,14 @@ impl StudyController {
     pub(super) fn restore_sidebar(&self) {
         if self.sidebar_before.get_untracked().is_some() {
             leave_session(self.sidebar_open, self.sidebar_before);
+            self.session_deck.set(None);
             self.bridge.reopen_if_stale();
         }
+    }
+
+    /// The deck the active study or cram session is scoped to, if any.
+    pub(super) fn session_deck(&self) -> Option<Id> {
+        self.session_deck.get()
     }
 
     /// The header title for a session started from the sidebar's `key`: a deck by name, any other
@@ -134,6 +144,7 @@ impl StudyController {
         let sidebar = self.sidebar;
         let this = self.clone();
         let title = Rc::clone(&self.title);
+        let session_deck = Rc::clone(&self.session_deck);
         let scope_key = deck.map(|id| format!("deck:{id}"));
         let selected = self.sidebar.selected_key();
         let scope_title = self.title_of(scope_key.as_deref().or(selected.as_deref()));
@@ -168,6 +179,7 @@ impl StudyController {
                 refused.set(false);
                 version.update(|v| *v += 1);
                 *title.borrow_mut() = scope_title;
+                session_deck.set(deck);
                 this.enter();
                 screen.set(Screen::Study(Rc::new(RefCell::new(
                     Session::new(queue, entries).with_learning_step(step),
@@ -177,8 +189,9 @@ impl StudyController {
     }
 
     /// Crams the cards `spec` selects: one entry per prompt, whatever the schedule says. Does nothing
-    /// when no card qualifies.
-    pub(super) fn cram(&self, spec: ViewSpec) {
+    /// when no card qualifies. `deck` records whether the cram stays scoped to a Dashboard-launched
+    /// deck rather than the sidebar's active selection.
+    pub(super) fn cram(&self, spec: ViewSpec, deck: Option<Id>) {
         let last_cram = self.last_cram;
         let saved_view = self.saved_view;
         let new_spec = spec.clone();
@@ -188,6 +201,7 @@ impl StudyController {
         let sidebar = self.sidebar;
         let this = self.clone();
         let title = Rc::clone(&self.title);
+        let session_deck = Rc::clone(&self.session_deck);
         self.bridge.submit(
             Command::CardsForView { spec },
             false,
@@ -212,6 +226,7 @@ impl StudyController {
                 refused.set(false);
                 version.update(|v| *v += 1);
                 *title.borrow_mut() = "Cram".into();
+                session_deck.set(deck);
                 this.enter();
                 screen.set(Screen::Study(Rc::new(RefCell::new(Session::cram(entries)))));
             })),
@@ -310,7 +325,7 @@ impl StudyController {
             move || {
                 tracing::debug!("leaving study session");
                 screen.set(screen_for_key(sidebar.selected_key().as_ref()));
-                bridge_leave.reopen();
+                bridge_leave.reopen_if_stale();
             },
             move || screen.set(Screen::Settings),
         )

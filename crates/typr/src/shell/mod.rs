@@ -1,8 +1,7 @@
-//! The NSH app's root and its shell: the sidebar beside the work area. Pages and screens join the
-//! shell as they are ported.
+//! The NSH app's root and its shell: the sidebar beside the work area.
 //!
-//! The sidebar's Settings row opens the settings screen in the work area; Escape returns to the
-//! library. Anything else keeps the work area empty until its screen is wired.
+//! Home opens the Dashboard (`Screen::Dashboard`); Settings and Trash open their own screens,
+//! other sidebar selections open the library, and Escape returns to Home.
 
 mod dashboard;
 mod editor;
@@ -215,18 +214,29 @@ pub fn shell_over(
     let sidebar_width = signal(tokens::sidebar_width());
 
     // Cramming the cards the filter shows: the study filters queue cards a spec cannot name, so
-    // they have no cram.
+    // they have no cram. A study session launched from a Dashboard deck card keeps that deck's
+    // scope while the sidebar remains on Home.
     let cram: Rc<dyn Fn()> = {
         let study = study_ctl.clone();
         Rc::new(move || {
-            let key = state.selected_key();
-            if !can_cram(key.as_deref()) {
+            let selected = state.selected_key();
+            let deck_override = matches!(screen.get_untracked(), Screen::Study(_))
+                .then(|| study.session_deck())
+                .flatten();
+            let scope_buf = deck_override.map(|id| format!("deck:{id}"));
+            let key = scope_buf.as_deref().or(selected.as_deref());
+            if !can_cram(key) {
                 return;
             }
             let snapshot = snapshot_signal.get_untracked();
-            let view = view_of(&snapshot, key.as_deref(), scope_view.get_untracked());
-            let spec = workspace_spec(&snapshot, key.as_deref(), &filter.get_untracked(), view);
-            study.cram(spec);
+            let active_filter = if scope_buf.is_some() && selected.as_deref() != key {
+                Filter::for_scope(&snapshot, key)
+            } else {
+                filter.get_untracked()
+            };
+            let view = view_of(&snapshot, key, scope_view.get_untracked());
+            let spec = workspace_spec(&snapshot, key, &active_filter, view);
+            study.cram(spec, deck_override);
         })
     };
     // Adding a card beside another is a place in the deck's order, so only under Deck order.
@@ -580,7 +590,8 @@ pub fn shell_over(
             Screen::Dashboard => untracked(&dashboard_view),
             Screen::Study(session) => {
                 let (cram, saved, bridge) = (cram.clone(), study_ctl.clone(), bridge.clone());
-                let cramming = can_cram(state.selected_key().as_deref());
+                let cramming = study_ctl.session_deck().is_some()
+                    || can_cram(state.selected_key().as_deref());
                 let editor = editor_ctl.clone();
                 let on_action: Rc<dyn Fn(ReviewAction)> = Rc::new(move |action| match action {
                     ReviewAction::Edit(card) => {
