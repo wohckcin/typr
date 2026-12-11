@@ -4220,3 +4220,49 @@ fn pressing_review_on_a_dashboard_deck_starts_that_decks_session() -> Result<(),
     assert!(!app.screen().shows("mitosis"));
     Ok(())
 }
+
+#[test]
+fn jump_to_command_from_dashboard_preserves_home_or_selects_all_cards() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = two_decks_on_disk("dash-jump-command");
+    let mut app = open_library(&root);
+    app.wait_for("Reviewed today")?;
+
+    // Dashboard-compatible command (`ToggleSidebar`) stays on Home Dashboard.
+    app.press_key("cmd+k")?;
+    app.wait_for(JUMP)?;
+    app.type_text(JUMP, "Show or hide the sidebar")?;
+    app.press_key("enter")?;
+    app.wait_for_gone(JUMP, FIVE)?;
+    app.wait_for("id:faux-unhide-sidebar")?;
+    assert!(
+        app.screen().shows("Reviewed today"),
+        "ToggleSidebar from Jump to... should keep the Dashboard open"
+    );
+    app.press("role:button[Show sidebar]")?;
+    wait_selected(&mut app, "role:treeitem[Home]")?;
+
+    // Dashboard-compatible command (`ShowShortcuts`) also stays on Home Dashboard.
+    app.press_key("cmd+k")?;
+    app.wait_for(JUMP)?;
+    app.type_text(JUMP, "Keyboard shortcuts")?;
+    app.press_key("enter")?;
+    app.wait_for_gone(JUMP, FIVE)?;
+    app.wait_for("Review cards that are due")?;
+    app.press_key("escape")?;
+    app.wait_for_gone("Review cards that are due", FIVE)?;
+    assert!(
+        app.screen().shows("Reviewed today"),
+        "ShowShortcuts from Jump to... should keep the Dashboard open"
+    );
+
+    // Grid-only command (`FocusSearch`) switches to Screen::Library with All cards selected.
+    app.press_key("cmd+k")?;
+    app.wait_for(JUMP)?;
+    app.type_text(JUMP, "Focus the search field")?;
+    app.press_key("enter")?;
+    app.wait_for_gone("Reviewed today", FIVE)?;
+    app.wait_for("gato")?;
+    wait_selected(&mut app, "role:treeitem[All cards]")?;
+    Ok(())
+}

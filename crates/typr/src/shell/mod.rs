@@ -782,8 +782,17 @@ pub fn shell_over(
                             dismiss();
                             match jump_of(id) {
                                 Some(Jump::Command(command)) => {
-                                    // Library commands act on the library, so show it first.
-                                    if !matches!(screen.get_untracked(), Screen::Library) {
+                                    // Grid-only commands act on the library, so open it first
+                                    // without leaving Home or utility rows selected in the sidebar.
+                                    if !runs_on_dashboard(command)
+                                        && !matches!(screen.get_untracked(), Screen::Library)
+                                    {
+                                        if matches!(
+                                            state.selected_key().as_deref(),
+                                            None | Some("home" | "settings" | "trash")
+                                        ) {
+                                            state.select(&"all".into());
+                                        }
                                         screen.set(Screen::Library);
                                     }
                                     run(command)
@@ -983,6 +992,19 @@ fn command_runner(
     })
 }
 
+fn runs_on_dashboard(command: Key) -> bool {
+    matches!(
+        command,
+        Key::ShowPalette
+            | Key::ShowShortcuts
+            | Key::Settings
+            | Key::ToggleSidebar
+            | Key::StartDueSession
+            | Key::StartNewSession
+            | Key::NewCard
+    )
+}
+
 fn bind_library_keys(screen: Signal<Screen>, run: Rc<dyn Fn(Key)>) {
     for binding in bindings_of(Surface::Library) {
         let stroke = crate::pages::keymap::keystroke_of_chord(binding.chord);
@@ -992,16 +1014,7 @@ fn bind_library_keys(screen: Signal<Screen>, run: Rc<dyn Fn(Key)>) {
             let current = screen.get();
             let allowed = command == Key::ToggleSidebar
                 || matches!(current, Screen::Library)
-                || (matches!(current, Screen::Dashboard)
-                    && matches!(
-                        command,
-                        Key::ShowPalette
-                            | Key::ShowShortcuts
-                            | Key::Settings
-                            | Key::StartDueSession
-                            | Key::StartNewSession
-                            | Key::NewCard
-                    ));
+                || (matches!(current, Screen::Dashboard) && runs_on_dashboard(command));
             if allowed {
                 run(command);
             }
