@@ -379,6 +379,18 @@ pub fn input_placeholder() -> AdaptiveColor {
     custom_color("input-placeholder", |t| t.muted_foreground)
 }
 
+/// Activity heatmap cell color for intensity level `0..=4` (`chart-1`..`chart-5`), clamping higher values to level 4.
+pub fn heatmap_level(level: u8) -> AdaptiveColor {
+    let t = theme();
+    match level {
+        0 => t.chart_1,
+        1 => t.chart_2,
+        2 => t.chart_3,
+        3 => t.chart_4,
+        _ => t.chart_5,
+    }
+}
+
 /// The radius of a card surface and of a small control inside one.
 pub fn radius() -> Points {
     theme().radius
@@ -595,4 +607,54 @@ pub fn tags_that_fit(width: f32, tags: &[&str]) -> usize {
 /// No inset: a layer that covers its parent exactly.
 pub fn flush() -> nsh_core::prelude::Points {
     nsh_core::prelude::px(0.0)
+}
+
+/// Maximum width of the centered Dashboard container (`960pt`).
+pub fn dashboard_max_width() -> Points {
+    px(960.0)
+}
+
+/// Large numeric display text size in Dashboard stat cards (`28pt`).
+pub fn big_number_size() -> Points {
+    px(28.0)
+}
+
+/// Minimum width of a Dashboard Today's stats card (`180pt`).
+pub fn stat_card_min_width() -> Points {
+    px(180.0)
+}
+
+/// Side length of a square activity heatmap cell (`12pt`).
+pub fn heatmap_cell_size() -> Points {
+    px(12.0)
+}
+
+/// Gap between adjacent activity heatmap cells (`2pt`).
+pub fn heatmap_cell_gap() -> Points {
+    px(2.0)
+}
+
+/// Corner radius of an activity heatmap cell (`3pt`).
+pub fn heatmap_cell_radius() -> Points {
+    px(3.0)
+}
+
+/// Width of the weekday label gutter to the left of the activity heatmap (`28pt`).
+pub fn heatmap_weekday_width() -> Points {
+    px(28.0)
+}
+
+/// Height of the month label strip above the activity heatmap (`16pt`).
+pub fn heatmap_month_height() -> Points {
+    px(16.0)
+}
+
+/// Horizontal offset in points for activity heatmap column `col` (`col * (cell_size + cell_gap)`).
+pub fn heatmap_column_offset(col: usize) -> Points {
+    px(col as f32 * 14.0)
+}
+
+/// Minimum width of a deck progress card in the Dashboard grid (`280pt`).
+pub fn deck_card_min_width() -> Points {
+    px(280.0)
 }

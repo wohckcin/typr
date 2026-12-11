@@ -30,6 +30,11 @@
       "sidebar-accent": "rgba(51, 51, 51, 0.06)",
       "sidebar-accent-foreground": "rgba(51, 51, 51, 1)",
       "sidebar-border": "rgba(51, 51, 51, 0.1)",
+      "chart-1": "#ebedf0",
+      "chart-2": "#9be9a8",
+      "chart-3": "#40c463",
+      "chart-4": "#30a14e",
+      "chart-5": "#216e39",
 
       "canvas": "rgb(247, 247, 247)",
       "modal": "rgb(255, 255, 255)",
@@ -103,6 +108,11 @@
       "sidebar-accent": "rgba(83, 83, 84, 0.2)",
       "sidebar-accent-foreground": "rgba(255, 255, 255, 0.9)",
       "sidebar-border": "rgba(202, 204, 206, 0.2)",
+      "chart-1": "rgba(255, 255, 255, 0.05)",
+      "chart-2": "#0e4429",
+      "chart-3": "#006d32",
+      "chart-4": "#26a641",
+      "chart-5": "#39d353",
 
       "canvas": "rgb(36, 36, 38)",
       "modal": "rgb(42, 43, 45)",

@@ -243,3 +243,17 @@ fn the_shell_geometry_is_mochis() {
     assert_eq!(tokens::jump_to_input_height(), tokens::points(50.0));
     assert_eq!(tokens::jump_to_list_max_height(), tokens::points(480.0));
 }
+
+#[test]
+fn dashboard_geometry_tokens_hold_their_values() {
+    assert_eq!(tokens::dashboard_max_width(), tokens::points(960.0));
+    assert_eq!(tokens::big_number_size(), tokens::points(28.0));
+    assert_eq!(tokens::stat_card_min_width(), tokens::points(180.0));
+    assert_eq!(tokens::heatmap_cell_size(), tokens::points(12.0));
+    assert_eq!(tokens::heatmap_cell_gap(), tokens::points(2.0));
+    assert_eq!(tokens::heatmap_cell_radius(), tokens::points(3.0));
+    assert_eq!(tokens::heatmap_weekday_width(), tokens::points(28.0));
+    assert_eq!(tokens::heatmap_month_height(), tokens::points(16.0));
+    assert_eq!(tokens::heatmap_column_offset(5), tokens::points(70.0));
+    assert_eq!(tokens::deck_card_min_width(), tokens::points(280.0));
+}

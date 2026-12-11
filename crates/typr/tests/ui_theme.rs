@@ -207,3 +207,49 @@ fn the_tooltip_keycap_reads_on_its_bubble() -> Result<(), String> {
     app.wait_for("text:/readable=true/")?;
     Ok(())
 }
+
+/// Verifies the 5-level heatmap tokens resolve from `theme.json` and differ across levels and appearances.
+#[component]
+fn HeatmapProbe() -> impl IntoElement {
+    typr::ui::tokens::install();
+    view().child(text(|| {
+        use typr::ui::tokens;
+        let theme = nsh_base::theme();
+        let levels = [0u8, 1, 2, 3, 4].map(tokens::heatmap_level);
+        let expected = [
+            theme.chart_1,
+            theme.chart_2,
+            theme.chart_3,
+            theme.chart_4,
+            theme.chart_5,
+        ];
+        let matches_expected = levels == expected;
+        let clamp = tokens::heatmap_level(99) == levels[4];
+        let differ_appearances = levels.iter().all(|c| c.light != c.dark);
+        let mut distinct_light = true;
+        let mut distinct_dark = true;
+        for i in 0..levels.len() {
+            for j in (i + 1)..levels.len() {
+                if levels[i].light == levels[j].light {
+                    distinct_light = false;
+                }
+                if levels[i].dark == levels[j].dark {
+                    distinct_dark = false;
+                }
+            }
+        }
+        format!(
+            "matches_expected={matches_expected} clamp={clamp} differ_appearances={differ_appearances} distinct_light={distinct_light} distinct_dark={distinct_dark}"
+        )
+    }))
+}
+
+#[test]
+fn heatmap_levels_resolve_from_theme_and_differ_across_levels_and_appearances() -> Result<(), String>
+{
+    let mut app = Headless::start(EngineConfig::new(Root::of::<HeatmapProbe>())).unwrap();
+    app.wait_for(
+        "text:/matches_expected=true clamp=true differ_appearances=true distinct_light=true distinct_dark=true/",
+    )?;
+    Ok(())
+}
