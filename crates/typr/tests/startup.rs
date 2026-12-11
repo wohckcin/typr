@@ -44,19 +44,21 @@ fn start() -> Headless {
 #[test]
 fn the_app_renders_twice_without_panicking() -> Result<(), String> {
     let mut app = start();
-    app.wait_for("hola")?;
-    // A route change disposes the work area's last screen and draws another; the library comes back
-    // with a fresh render, which is the frame that used to read a disposed prop.
+    app.wait_for("Reviewed today")?;
+    // A route change disposes the work area's last screen and draws another; the dashboard comes
+    // back with a fresh render, which is the frame that used to read a disposed prop.
     app.press("Settings")?;
     app.wait_for("New cards a day")?;
     app.press_key("escape")?;
-    app.wait_for("hola")?;
+    app.wait_for("Reviewed today")?;
     Ok(())
 }
 
 #[test]
 fn the_library_moves_with_the_arrow_keys() -> Result<(), String> {
     let mut app = start();
+    app.wait_for("role:treeitem[All cards]")?;
+    app.press("role:treeitem[All cards]")?;
     app.wait_for("hola")?;
     // The first move lands on the first card; the second reaches the one after it.
     app.press_key("down")?;

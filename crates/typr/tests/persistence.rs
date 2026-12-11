@@ -26,6 +26,11 @@ fn start(root: &std::path::Path) -> Headless {
     Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap()
 }
 
+fn open_all_cards(app: &mut Headless) -> Result<(), String> {
+    app.wait_for("role:treeitem[All cards]")?;
+    app.press("role:treeitem[All cards]")
+}
+
 #[test]
 fn an_applied_new_card_cap_is_stored() -> Result<(), String> {
     let _turn = DATA_DIR.lock().unwrap_or_else(|e| e.into_inner());
@@ -106,6 +111,7 @@ fn a_refused_save_leaves_the_card_unsaved_and_says_why() -> Result<(), String> {
     let _turn = DATA_DIR.lock().unwrap_or_else(|e| e.into_inner());
     let (root, card) = library_with_card("refused");
     let mut app = start(&root);
+    open_all_cards(&mut app)?;
     app.wait_for("role:button[gato]")?;
     app.press("role:button[gato]")?;
     app.wait_for("Card source")?;
@@ -127,6 +133,7 @@ fn an_accepted_save_reads_saved_and_is_stored() -> Result<(), String> {
     let _turn = DATA_DIR.lock().unwrap_or_else(|e| e.into_inner());
     let (root, card) = library_with_card("accepted");
     let mut app = start(&root);
+    open_all_cards(&mut app)?;
     app.wait_for("role:button[gato]")?;
     app.press("role:button[gato]")?;
     app.wait_for("Card source")?;
@@ -169,6 +176,7 @@ fn an_edited_template_field_is_stored_with_the_card() -> Result<(), String> {
     drop(db);
 
     let mut app = start(&root);
+    open_all_cards(&mut app)?;
     app.wait_for("role:button[gato]")?;
     app.press("role:button[gato]")?;
     app.wait_for("Fields")?;

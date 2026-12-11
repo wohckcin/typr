@@ -50,7 +50,10 @@ fn Probe() -> impl IntoElement {
 }
 
 fn start() -> Headless {
-    Headless::start(EngineConfig::new(Root::of::<Probe>())).unwrap()
+    let mut app = Headless::start(EngineConfig::new(Root::of::<Probe>())).unwrap();
+    app.wait_for("role:treeitem[All cards]").unwrap();
+    app.press("role:treeitem[All cards]").unwrap();
+    app
 }
 
 #[test]
@@ -363,8 +366,8 @@ fn keyboard_order_is_drawn_order() -> Result<(), String> {
         typr::shell::shell(snapshot, true)
     }
     let mut app = Headless::start(EngineConfig::new(Root::of::<Ordered>())).unwrap();
-    app.wait_for("one")?;
-    app.press("Spanish")?;
+    app.wait_for("role:treeitem[Spanish]")?;
+    app.press("role:treeitem[Spanish]")?;
     app.press_key("down")?;
     app.press_key("enter")?;
     app.wait_for("Attach image…")?;
@@ -509,8 +512,8 @@ fn notebook_reads_in_deck_order_pins_included() -> Result<(), String> {
         typr::shell::shell(snapshot, true)
     }
     let mut app = Headless::start(EngineConfig::new(Root::of::<Book>())).unwrap();
-    app.wait_for("one")?;
-    app.press("Spanish")?;
+    app.wait_for("role:treeitem[Spanish]")?;
+    app.press("role:treeitem[Spanish]")?;
     app.wait_for("role:button[Edit] >> nth=1")?;
     assert_eq!(app.screen().count("role:button[Edit]")?, 2);
     // The pinned card does not jump ahead of the first one: the keyboard walks the drawn order.

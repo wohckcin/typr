@@ -45,9 +45,15 @@ fn start() -> Headless {
     Headless::start(EngineConfig::new(Root::of::<Probe>())).unwrap()
 }
 
+fn open_all_cards(app: &mut Headless) -> Result<(), String> {
+    app.wait_for("role:treeitem[All cards]")?;
+    app.press("role:treeitem[All cards]")
+}
+
 #[test]
 fn the_decks_of_the_library_are_listed_with_their_due_counts() -> Result<(), String> {
     let mut app = start();
+    open_all_cards(&mut app)?;
     // The decks are one tree, and a row's due count is its badge, not part of its name.
     app.wait_for("role:treeitem[Spanish]")?;
     assert!(app.screen().shows("Biology"));
@@ -76,6 +82,7 @@ fn a_parent_deck_counts_the_cards_due_under_it() -> Result<(), String> {
         typr::shell::shell(snapshot, true)
     }
     let mut app = Headless::start(EngineConfig::new(Root::of::<TwoDue>())).unwrap();
+    open_all_cards(&mut app)?;
     // The count is the row's badge, and a parent counts what sits under it.
     app.wait_for("role:treeitem[Spanish]")?;
     app.wait_for("role:treeitem[Verbs]")?;
@@ -177,6 +184,7 @@ fn a_tile_opens_the_card_and_escape_returns_to_the_grid() -> Result<(), String> 
     // `App` opens the library the environment names, which the engine thread shares.
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    open_all_cards(&mut app)?;
     app.wait_for("gato")?;
     app.press("role:button[gato]")?;
     app.wait_for("Attach image…")?;
@@ -206,6 +214,7 @@ fn the_modal_splits_the_source_and_preview_evenly_and_keeps_the_toolbar_on_one_r
         width: px(1920.0),
         height: px(1080.0),
     })?;
+    open_all_cards(&mut app)?;
     app.wait_for("gato")?;
     app.press("role:button[gato]")?;
     app.wait_for("Attach image…")?;
@@ -257,6 +266,7 @@ fn full_screen_and_the_inline_column_editor_split_evenly() -> Result<(), String>
         width: px(1920.0),
         height: px(1080.0),
     })?;
+    open_all_cards(&mut app)?;
     app.wait_for("gato")?;
     app.press("role:button[gato]")?;
     app.wait_for("role:button[Expand]")?;
@@ -281,6 +291,7 @@ fn the_drawer_sits_inside_the_modal() -> Result<(), String> {
         width: px(1920.0),
         height: px(1080.0),
     })?;
+    open_all_cards(&mut app)?;
     app.wait_for("gato")?;
     app.press("role:button[gato]")?;
     app.wait_for("role:button[Card info]")?;
@@ -342,8 +353,8 @@ fn a_drag_on_a_diagram_card_writes_its_rectangle_to_the_library() -> Result<(), 
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
     // A diagram with no rectangle has no prompt, so the Inbox does not hold it: open its deck.
-    app.wait_for("Biology")?;
-    app.press("Biology")?;
+    app.wait_for("role:treeitem[Biology]")?;
+    app.press("role:treeitem[Biology]")?;
     app.wait_for("the cell")?;
     app.press("role:button[the cell]")?;
     app.wait_for("diagram")?;
@@ -378,8 +389,8 @@ fn clearing_a_diagram_turns_the_card_into_text_in_the_library() -> Result<(), St
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
     // A diagram with no rectangle has no prompt, so the Inbox does not hold it: open its deck.
-    app.wait_for("Biology")?;
-    app.press("Biology")?;
+    app.wait_for("role:treeitem[Biology]")?;
+    app.press("role:treeitem[Biology]")?;
     app.wait_for("the cell")?;
     app.press("role:button[the cell]")?;
     app.wait_for("Clear the diagram…")?;
@@ -416,6 +427,7 @@ fn a_draft_survives_a_restart_until_it_is_discarded() -> Result<(), String> {
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     // Type into the card, then stay, so the draft is written down.
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    open_all_cards(&mut app)?;
     app.wait_for("gato")?;
     app.press("role:button[gato]")?;
     app.wait_for("Card source")?;
@@ -432,6 +444,7 @@ fn a_draft_survives_a_restart_until_it_is_discarded() -> Result<(), String> {
 
     // A second launch opens on the draft it left behind, marked unsaved.
     let mut again = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    open_all_cards(&mut again)?;
     again.wait_for("gato")?;
     again.press("role:button[gato]")?;
     again.wait_for("Unsaved")?;
@@ -444,6 +457,7 @@ fn a_draft_survives_a_restart_until_it_is_discarded() -> Result<(), String> {
     drop(again);
 
     let mut once_more = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    open_all_cards(&mut once_more)?;
     once_more.wait_for("gato")?;
     once_more.press("role:button[gato]")?;
     once_more.wait_for("Save")?;
@@ -547,6 +561,7 @@ fn the_keyboard_walks_the_library_and_opens_the_chosen_card() -> Result<(), Stri
     let root = library_on_disk("keys");
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    open_all_cards(&mut app)?;
     app.wait_for("role:button[gato]")?;
     // Down walks the grid; Enter edits the card in force, which opens the editor on it.
     app.press_key("down")?;
@@ -577,6 +592,7 @@ fn a_due_session_opens_from_the_library_and_grades_back_to_the_store() -> Result
     }
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    open_all_cards(&mut app)?;
     app.wait_for("role:button[gato]")?;
     app.press_key("s")?;
     // The session asks the card's first side; revealing offers the grades, and grading completes it.
@@ -632,6 +648,7 @@ fn a_slow_grade_is_recorded_on_the_diagnostics_screen() -> Result<(), String> {
         .unwrap();
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    open_all_cards(&mut app)?;
     app.wait_for("role:button[gato]")?;
     app.press_key("s")?;
     app.wait_for("role:button[Show answer]")?;
@@ -657,6 +674,7 @@ fn the_librarys_keys_do_nothing_while_a_card_is_open() -> Result<(), String> {
     let root = library_on_disk("guarded");
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    open_all_cards(&mut app)?;
     app.wait_for("role:button[gato]")?;
     app.press("role:button[gato]")?;
     app.wait_for("Attach image…")?;
@@ -676,6 +694,7 @@ fn choosing_a_deck_leaves_the_open_card() -> Result<(), String> {
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
     in_the_real_window(&mut app)?;
+    open_all_cards(&mut app)?;
     app.wait_for("role:button[gato]")?;
     app.press("role:button[gato]")?;
     app.wait_for("Attach image…")?;
@@ -728,6 +747,7 @@ fn a_filtered_out_card_does_not_leave_the_next_one_selected() -> Result<(), Stri
     let root = two_decks_on_disk("filtered");
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    open_all_cards(&mut app)?;
     app.wait_for("gato")?;
     // Select the first card, then filter it out. Nothing is in force afterwards, so Enter opens
     // nothing rather than the card that took its place.
@@ -750,6 +770,7 @@ fn a_row_change_keeps_the_selected_card_when_it_still_shows() -> Result<(), Stri
     let root = two_decks_on_disk("kept");
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    open_all_cards(&mut app)?;
     app.wait_for("perro")?;
     // Select the second card, then choose the deck that holds only it: it stays in force, and Enter
     // opens it rather than acting on a position that no longer exists.
@@ -768,6 +789,7 @@ fn the_arrow_keys_step_the_grid_from_the_selected_card() -> Result<(), String> {
     let root = two_decks_on_disk("arrows");
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    open_all_cards(&mut app)?;
     app.wait_for("perro")?;
     // Right selects the first card, Right again the second, and Left steps back to the first.
     app.press_key("right")?;
@@ -785,6 +807,7 @@ fn home_and_end_reach_the_ends_of_the_grid() -> Result<(), String> {
     let root = two_decks_on_disk("ends");
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    open_all_cards(&mut app)?;
     app.wait_for("perro")?;
     app.press_key("end")?;
     app.press_key("enter")?;
@@ -805,6 +828,7 @@ fn delete_trashes_the_highlighted_card_and_no_other() -> Result<(), String> {
     let root = two_decks_on_disk("delete-selected");
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    open_all_cards(&mut app)?;
     app.wait_for("perro")?;
     // Select the second card and trash it. The card left in the list is the first one.
     app.press_key("down")?;
@@ -846,7 +870,8 @@ fn an_empty_deck_offers_a_new_card_that_opens_its_editor() -> Result<(), String>
     let root = empty_library_on_disk("empty");
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
-    // The app opens on Home, which says why it is empty and still offers the first card.
+    // All cards says why it is empty and still offers the first card.
+    open_all_cards(&mut app)?;
     app.wait_for("No cards yet")?;
     app.press("role:button[New card]")?;
     app.wait_for("Attach image…")?;
@@ -862,19 +887,17 @@ fn the_library_opens_on_home_and_escape_returns_to_it() -> Result<(), String> {
     let root = two_decks_on_disk("home-default");
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
-    app.wait_for("gato")?;
-    assert!(
-        app.screen().shows("perro"),
-        "Home opened: every deck's cards"
-    );
+    app.wait_for("Reviewed today")?;
+    assert!(app.screen().shows("Activity"), "Home opened the Dashboard");
     app.press("role:treeitem[Biology]")?;
-    app.wait_for_gone("gato", std::time::Duration::from_secs(5))?;
+    app.wait_for_gone("Reviewed today", std::time::Duration::from_secs(5))?;
+    app.wait_for("perro")?;
     app.press("Settings")?;
     app.wait_for("New cards a day")?;
     app.press_key("escape")?;
     app.wait_for_gone("New cards a day", std::time::Duration::from_secs(5))?;
-    app.wait_for("gato")?;
-    assert!(app.screen().shows("perro"), "Escape went back to Home");
+    app.wait_for("Reviewed today")?;
+    assert!(app.screen().shows("Activity"), "Escape went back to Home");
     Ok(())
 }
 
@@ -886,7 +909,10 @@ fn the_home_row_shows_the_library_from_another_screen() -> Result<(), String> {
     app.wait_for("New cards a day")?;
     app.press("role:treeitem[Home]")?;
     app.wait_for_gone("New cards a day", std::time::Duration::from_secs(5))?;
-    // The search field names its chord, now that no sidebar row does.
+    app.wait_for("Reviewed today")?;
+    app.wait_for("Activity")?;
+    // The search field names its chord on All cards, now that no sidebar row does.
+    open_all_cards(&mut app)?;
     let chord = typr::components::sidebar::search_chord();
     assert!(!chord.is_empty(), "the library binds no search chord");
     app.wait_for(&format!("text:Search cards  {chord}"))?;
@@ -916,6 +942,8 @@ fn the_trash_row_lists_a_trashed_card_and_restore_brings_it_back() -> Result<(),
     app.press("role:button[Restore]")?;
     app.wait_for("Trash is empty")?;
     app.press_key("escape")?;
+    app.wait_for("Reviewed today")?;
+    open_all_cards(&mut app)?;
     app.wait_for("role:button[gato]")?;
     Ok(())
 }
@@ -1039,6 +1067,7 @@ fn review_due_opens_the_study_screen() -> Result<(), String> {
     let root = due_library_on_disk("review-due");
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    open_all_cards(&mut app)?;
     app.wait_for("role:button[Review due 1]")?;
     app.press("role:button[Review due 1]")?;
     app.wait_for("role:button[Show answer]")?;
@@ -1052,6 +1081,7 @@ fn review_offers_new_then_cram() -> Result<(), String> {
     let root = library_on_disk("review-new");
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    open_all_cards(&mut app)?;
     app.wait_for("role:button[Review new 1]")?;
     assert_eq!(app.screen().count("text:/^Review due/")?, 0);
     assert_eq!(app.screen().count("role:button[Cram]")?, 0);
@@ -1066,6 +1096,7 @@ fn review_due_hides_the_new_offer() -> Result<(), String> {
     let root = due_library_on_disk("review-due-only");
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    open_all_cards(&mut app)?;
     app.wait_for("role:button[Review due 1]")?;
     assert_eq!(app.screen().count("text:/^Review new/")?, 0);
     Ok(())
@@ -1091,6 +1122,7 @@ fn a_spent_new_card_cap_counts_no_new_reviews() -> Result<(), String> {
         .unwrap();
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    open_all_cards(&mut app)?;
     app.wait_for("role:button[Cram]")?;
     assert_eq!(app.screen().count("text:/^Review new/")?, 0);
     Ok(())
@@ -1190,7 +1222,7 @@ fn a_tile_delete_button_trashes_the_card_and_blocks_deck_delete_until_trash_is_e
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
     in_the_real_window(&mut app)?;
-    app.wait_for("gato")?;
+    app.wait_for("role:treeitem[Spanish]")?;
     app.press("role:treeitem[Spanish]")?;
     app.press("role:button[Deck menu]")?;
     app.wait_for("role:menuitem[Delete deck (has 1 card)]")?;
@@ -1282,6 +1314,7 @@ fn deleting_a_card_from_the_editor_trashes_it_and_clears_its_draft() -> Result<(
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
     in_the_real_window(&mut app)?;
+    open_all_cards(&mut app)?;
     app.wait_for("role:button[gato]")?;
     app.press("role:button[gato]")?;
     app.wait_for("Card source")?;
@@ -1298,6 +1331,8 @@ fn deleting_a_card_from_the_editor_trashes_it_and_clears_its_draft() -> Result<(
     app.press("role:button[Restore]")?;
     app.wait_for("Trash is empty")?;
     app.press_key("escape")?;
+    app.wait_for("Reviewed today")?;
+    open_all_cards(&mut app)?;
     app.wait_for("role:button[gato]")?;
     app.press("role:button[gato]")?;
     app.wait_for("Saved")?;
@@ -1311,8 +1346,8 @@ fn deleting_a_diagram_card_from_the_editor_trashes_it() -> Result<(), String> {
     let root = diagram_on_disk("editor-delete-diagram");
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
-    app.wait_for("Biology")?;
-    app.press("Biology")?;
+    app.wait_for("role:treeitem[Biology]")?;
+    app.press("role:treeitem[Biology]")?;
     app.wait_for("the cell")?;
     app.press("role:button[the cell]")?;
     app.wait_for("Clear the diagram…")?;
@@ -1572,7 +1607,7 @@ fn escape_closes_jump_to() -> Result<(), String> {
 fn jump_to_opens_a_card_in_the_editor() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
     let mut app = open_library(&library_on_disk("jump-card"));
-    app.wait_for("gato")?;
+    app.wait_for("Reviewed today")?;
     app.press_key("cmd+k")?;
     app.wait_for(JUMP)?;
     app.type_text(JUMP, "gato")?;
@@ -1766,6 +1801,7 @@ fn x_crams_the_filtered_cards() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
     let root = two_cards_on_disk("cram-filtered");
     let mut app = open_library(&root);
+    open_all_cards(&mut app)?;
     app.wait_for("gato")?;
     app.type_text("text:/^Search cards/", "hola")?;
     app.wait_for_gone("gato", std::time::Duration::from_secs(5))?;
@@ -1788,6 +1824,7 @@ fn saving_a_cram_as_a_view() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
     let root = two_cards_on_disk("cram-save-view");
     let mut app = open_library(&root);
+    open_all_cards(&mut app)?;
     app.wait_for("gato")?;
     app.press_key("x")?;
     for _ in 0..2 {
@@ -1820,6 +1857,7 @@ fn the_summary_counts_what_is_due_after_the_last_grade() -> Result<(), String> {
     let root = due_library_on_disk("summary-due-now");
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    open_all_cards(&mut app)?;
     app.wait_for("role:button[Review due 1]")?;
     app.press("role:button[Review due 1]")?;
     app.wait_for("role:button[Show answer]")?;
@@ -1853,6 +1891,7 @@ fn a_cram_answer_writes_no_review() -> Result<(), String> {
     let root = two_cards_on_disk("cram-writes-nothing");
     let before = cards_on_disk(&root);
     let mut app = open_library(&root);
+    open_all_cards(&mut app)?;
     app.wait_for("gato")?;
     app.press_key("x")?;
     app.wait_for("role:button[Show answer]")?;
@@ -1877,6 +1916,7 @@ fn a_session_hides_the_sidebar() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
     let root = due_library_on_disk("session-hides-sidebar");
     let mut app = open_library(&root);
+    open_all_cards(&mut app)?;
     app.wait_for("role:button[Review due 1]")?;
     assert_eq!(app.screen().count("id:faux-unhide-sidebar")?, 0);
     app.press("role:button[Review due 1]")?;
@@ -1891,6 +1931,7 @@ fn leaving_restores_the_sidebar() -> Result<(), String> {
     let root = due_library_on_disk("leaving-restores-sidebar");
     // Open before the session: open after it.
     let mut app = open_library(&root);
+    open_all_cards(&mut app)?;
     app.wait_for("role:button[Review due 1]")?;
     app.press("role:button[Review due 1]")?;
     app.wait_for("id:faux-unhide-sidebar")?;
@@ -1913,6 +1954,7 @@ fn leaving_a_session_for_settings_restores_the_sidebar() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
     let root = due_library_on_disk("settings-restores-sidebar");
     let mut app = open_library(&root);
+    open_all_cards(&mut app)?;
     app.wait_for("role:button[Review due 1]")?;
     app.press("role:button[Review due 1]")?;
     app.wait_for("id:faux-unhide-sidebar")?;
@@ -1929,6 +1971,7 @@ fn edit_card_opens_the_editor_on_that_card() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
     let root = due_library_on_disk("session-edit-card");
     let mut app = open_library(&root);
+    open_all_cards(&mut app)?;
     app.wait_for("role:button[Review due 1]")?;
     app.press("role:button[Review due 1]")?;
     app.wait_for("role:button[Show answer]")?;
@@ -1953,6 +1996,7 @@ fn reset_history_asks_then_resets() -> Result<(), String> {
     };
     assert_eq!(reviews(&root), 1);
     let mut app = open_library(&root);
+    open_all_cards(&mut app)?;
     app.wait_for("role:button[Review due 1]")?;
     app.press("role:button[Review due 1]")?;
     app.wait_for("role:button[Show answer]")?;
@@ -1981,6 +2025,7 @@ fn a_cram_offers_no_reset_history() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
     let root = two_cards_on_disk("cram-no-reset");
     let mut app = open_library(&root);
+    open_all_cards(&mut app)?;
     app.wait_for("gato")?;
     app.press_key("x")?;
     app.wait_for("role:button[Show answer]")?;
@@ -2018,6 +2063,7 @@ fn a_scope_view_is_not_stored() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
     let root = library_on_disk("scope-view");
     let mut app = open_library(&root);
+    open_all_cards(&mut app)?;
     app.wait_for("role:button[List]")?;
     app.press("role:button[List]")?;
     std::thread::sleep(std::time::Duration::from_millis(400));
@@ -2152,9 +2198,10 @@ fn open_filter(app: &mut Headless) -> Result<(), String> {
 fn sorting_by_due_reorders_the_grid() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
     let mut app = open_library(&filter_on_disk("filter-due"));
+    open_all_cards(&mut app)?;
     app.wait_for("gamma")?;
     let names = ["alfa", "beta", "gamma"];
-    // Home opens on the latest edit; alfa is pinned and so first.
+    // All cards opens on the latest edit; alfa is pinned and so first.
     assert_eq!(drawn_order(&app, &names), ["alfa", "gamma", "beta"]);
     open_filter(&mut app)?;
     app.press("role:combobox[Sort by]")?;
@@ -2175,6 +2222,7 @@ fn sorting_by_due_reorders_the_grid() -> Result<(), String> {
 fn the_direction_toggle_flips_the_order() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
     let mut app = open_library(&filter_on_disk("filter-dir"));
+    open_all_cards(&mut app)?;
     app.wait_for("gamma")?;
     open_filter(&mut app)?;
     app.press("role:combobox[Sort by]")?;
@@ -2198,6 +2246,7 @@ fn the_direction_toggle_flips_the_order() -> Result<(), String> {
 fn pinned_only_hides_unpinned() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
     let mut app = open_library(&filter_on_disk("filter-pinned"));
+    open_all_cards(&mut app)?;
     app.wait_for("gamma")?;
     open_filter(&mut app)?;
     app.press("role:switch[Pinned only]")?;
@@ -2211,6 +2260,7 @@ fn pinned_only_hides_unpinned() -> Result<(), String> {
 fn a_tag_chip_filters_and_unfilters() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
     let mut app = open_library(&filter_on_disk("filter-tag"));
+    open_all_cards(&mut app)?;
     app.wait_for("gamma")?;
     open_filter(&mut app)?;
     app.press("role:button[verbs] >> nth=0")?;
@@ -2257,6 +2307,7 @@ fn save_as_view_stores_the_whole_filter() -> Result<(), String> {
 fn reset_filter_restores_the_scope_default() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
     let mut app = open_library(&filter_on_disk("filter-reset"));
+    open_all_cards(&mut app)?;
     app.wait_for("gamma")?;
     open_filter(&mut app)?;
     app.press("role:switch[Pinned only]")?;
@@ -2331,6 +2382,7 @@ fn an_archived_child_is_not_shown() -> Result<(), String> {
 fn a_filtered_empty_deck_offers_reset() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
     let mut app = open_library(&filter_on_disk("child-reset"));
+    open_all_cards(&mut app)?;
     app.wait_for("gamma")?;
     app.type_text("text:/^Search cards/", "zzz")?;
     app.wait_for("No cards match this filter")?;
@@ -2476,6 +2528,7 @@ fn first_row(app: &Headless, names: &[&str]) -> usize {
 fn grid_columns_follow_the_sidebar() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
     let mut app = open_library(&filter_on_disk("columns-sidebar"));
+    open_all_cards(&mut app)?;
     let names = ["alfa", "beta", "gamma", "gato"];
     app.wait_for("gamma")?;
     let open = first_row(&app, &names);
@@ -2498,6 +2551,7 @@ fn grid_columns_follow_the_sidebar() -> Result<(), String> {
 fn arrow_keys_follow_grid_order() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
     let mut app = open_library(&filter_on_disk("arrows-order"));
+    open_all_cards(&mut app)?;
     let names = ["alfa", "beta", "gamma", "gato"];
     app.wait_for("gamma")?;
     // alfa is pinned and gamma the latest edit: the drawn order is not the order the cards were made
@@ -2546,6 +2600,7 @@ fn show_list(app: &mut Headless, names: &[&str]) -> Result<(), String> {
 fn the_list_shows_one_row_per_card() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
     let mut app = open_library(&filter_on_disk("list-rows"));
+    open_all_cards(&mut app)?;
     let names = ["alfa", "beta", "gamma", "gato"];
     app.wait_for("gamma")?;
     show_list(&mut app, &names)?;
@@ -2557,6 +2612,7 @@ fn the_list_shows_one_row_per_card() -> Result<(), String> {
 fn switching_views_keeps_the_selected_card() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
     let mut app = open_library(&filter_on_disk("list-keeps"));
+    open_all_cards(&mut app)?;
     let names = ["alfa", "beta", "gamma", "gato"];
     app.wait_for("gamma")?;
     app.press_key("down")?;
@@ -2574,6 +2630,7 @@ fn switching_views_keeps_the_selected_card() -> Result<(), String> {
 fn enter_edits_from_the_list() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
     let mut app = open_library(&filter_on_disk("list-enter"));
+    open_all_cards(&mut app)?;
     let names = ["alfa", "beta", "gamma", "gato"];
     app.wait_for("gamma")?;
     show_list(&mut app, &names)?;
@@ -2588,6 +2645,7 @@ fn enter_edits_from_the_list() -> Result<(), String> {
 fn arrow_keys_follow_list_order() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
     let mut app = open_library(&filter_on_disk("list-arrows"));
+    open_all_cards(&mut app)?;
     let names = ["alfa", "beta", "gamma", "gato"];
     app.wait_for("gamma")?;
     show_list(&mut app, &names)?;
@@ -2631,6 +2689,7 @@ fn column_on_disk(name: &str) -> std::path::PathBuf {
 
 fn show_column(name: &str) -> Result<Headless, String> {
     let mut app = open_library(&column_on_disk(name));
+    open_all_cards(&mut app)?;
     app.wait_for("role:button[Column]")?;
     app.press("role:button[Column]")?;
     app.wait_for("label:Card source")?;
@@ -2675,6 +2734,7 @@ fn choosing_another_card_keeps_the_inline_draft() -> Result<(), String> {
 fn a_notebook_card_edits_in_place() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
     let mut app = open_library(&column_on_disk("notebook-inline"));
+    open_all_cards(&mut app)?;
     app.wait_for("role:button[Notebook]")?;
     app.press("role:button[Notebook]")?;
     app.wait_for("text:dos")?;
@@ -2779,6 +2839,7 @@ fn the_column_drawer_shows_the_chosen_cards_history() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
     let root = due_library_on_disk("column-history");
     let mut app = open_library(&root);
+    open_all_cards(&mut app)?;
     app.wait_for("role:button[Column]")?;
     app.press("role:button[Column]")?;
     app.wait_for("label:Card source")?;
@@ -2805,6 +2866,7 @@ fn expanding_the_column_editor_keeps_an_unsaved_field_value() -> Result<(), Stri
     db.apply(&Command::SetFields { card, fields }, 0).unwrap();
     drop(db);
     let mut app = open_library(&root);
+    open_all_cards(&mut app)?;
     app.wait_for("role:button[Column]")?;
     app.press("role:button[Column]")?;
     app.wait_for("Fields")?;
@@ -2827,6 +2889,7 @@ fn expanding_the_column_editor_keeps_an_unsaved_field_value() -> Result<(), Stri
 fn a_modal_over_the_notebook_closes_on_escape_and_takes_no_draft() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
     let mut app = open_library(&column_on_disk("notebook-modal"));
+    open_all_cards(&mut app)?;
     app.wait_for("role:button[Notebook]")?;
     app.press("role:button[Notebook]")?;
     app.wait_for("text:dos")?;
@@ -2859,6 +2922,7 @@ fn the_notebook_drawer_shows_the_edited_cards_history() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
     let root = due_library_on_disk("notebook-history");
     let mut app = open_library(&root);
+    open_all_cards(&mut app)?;
     app.wait_for("role:button[Notebook]")?;
     app.press("role:button[Notebook]")?;
     app.press("role:button[Edit] >> nth=0")?;
@@ -2945,8 +3009,8 @@ fn move_keys_do_nothing_under_another_sort() -> Result<(), String> {
     let root = two_cards_on_disk("move-other-sort");
     let mut app = open_spanish(&root)?;
     app.wait_for("role:button[gato]")?;
-    // Home reads by latest edit, not by the deck's order.
-    app.press("role:treeitem[Home]")?;
+    // All cards reads by latest edit, not by the deck's order.
+    app.press("role:treeitem[All cards]")?;
     app.wait_for("role:button[hola]")?;
     app.press_key("down")?;
     app.press_key("down")?;
@@ -3142,6 +3206,7 @@ fn the_tables_own_keys_move_the_chosen_card() -> Result<(), String> {
 fn arrow_keys_follow_table_order() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
     let mut app = open_library(&filter_on_disk("table-arrows"));
+    open_all_cards(&mut app)?;
     let names = ["alfa", "beta", "gamma", "gato"];
     app.wait_for("gamma")?;
     app.press("role:button[Table]")?;
@@ -3566,6 +3631,7 @@ fn cram_is_off_in_the_study_filters() -> Result<(), String> {
         )
         .unwrap();
     let mut app = open_library(&root);
+    open_all_cards(&mut app)?;
     app.wait_for("role:button[Cram]")?;
     assert!(app.screen().enabled("role:button[Cram]")?);
     app.press("Due today")?;
@@ -3653,6 +3719,7 @@ fn a_tile_opens_the_card_in_a_modal_over_the_grid() -> Result<(), String> {
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
     in_the_real_window(&mut app)?;
+    open_all_cards(&mut app)?;
     app.wait_for("role:button[gato]")?;
     app.press("role:button[gato]")?;
     app.wait_for("role:button[Close]")?;
@@ -3683,6 +3750,7 @@ fn expanding_keeps_the_draft_and_replaces_the_grid() -> Result<(), String> {
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
     in_the_real_window(&mut app)?;
+    open_all_cards(&mut app)?;
     app.wait_for("role:button[gato]")?;
     app.press("role:button[gato]")?;
     app.wait_for("label:Card source")?;
@@ -3703,6 +3771,7 @@ fn a_backdrop_press_on_a_dirty_modal_asks() -> Result<(), String> {
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
     in_the_real_window(&mut app)?;
+    open_all_cards(&mut app)?;
     app.wait_for("role:button[gato]")?;
     app.press("role:button[gato]")?;
     app.wait_for("label:Card source")?;
@@ -3731,6 +3800,7 @@ fn escape_off_the_source_asks_once_and_a_second_escape_stays_closed() -> Result<
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
     in_the_real_window(&mut app)?;
+    open_all_cards(&mut app)?;
     app.wait_for("role:button[gato]")?;
     app.press("role:button[gato]")?;
     app.wait_for("label:Card source")?;
@@ -3783,6 +3853,7 @@ fn a_long_card_keeps_the_modal_within_85_percent_of_the_window() -> Result<(), S
         width: px(1200.0),
         height: px(1000.0),
     })?;
+    open_all_cards(&mut app)?;
     app.wait_for("text:/^line 0 line 1/")?;
     app.press("text:/^line 0 line 1/")?;
     app.wait_for("role:button[Close]")?;
@@ -3816,6 +3887,7 @@ fn escape_with_focus_inside_the_ask_closes_it_once() -> Result<(), String> {
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
     in_the_real_window(&mut app)?;
+    open_all_cards(&mut app)?;
     app.wait_for("role:button[gato]")?;
     app.press("role:button[gato]")?;
     app.wait_for("label:Card source")?;
@@ -3843,6 +3915,7 @@ fn a_clean_modal_closes_on_escape() -> Result<(), String> {
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
     in_the_real_window(&mut app)?;
+    open_all_cards(&mut app)?;
     app.wait_for("role:button[gato]")?;
     app.press("role:button[gato]")?;
     app.wait_for("role:button[Close]")?;
@@ -3892,6 +3965,7 @@ fn pinning_from_the_menu_writes_the_library() -> Result<(), String> {
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
     in_the_real_window(&mut app)?;
+    open_all_cards(&mut app)?;
     app.wait_for("role:button[gato]")?;
     app.press("role:button[gato]")?;
     app.wait_for("role:button[More]")?;
@@ -3910,11 +3984,239 @@ fn the_drawer_shows_the_cards_review_history() -> Result<(), String> {
     // The card was graded Remembered before the app opens, so its history holds one review.
     let root = due_library_on_disk("drawer-history");
     let mut app = open_library(&root);
+    open_all_cards(&mut app)?;
     app.wait_for("role:button[gato]")?;
     app.press_key("down")?;
     app.press_key("enter")?;
     app.wait_for("Attach image…")?;
     app.press("role:button[Card info]")?;
     app.wait_for("text:/^Remembered$/")?;
+    Ok(())
+}
+
+// --- Phase 6: Home Dashboard & Activity Heatmap ---
+
+fn timestamp_in_previous_year(now_ms: i64, offset_ms: i64) -> i64 {
+    let current_year = typr::pages::dashboard::current_study_year(now_ms, offset_ms);
+    let mut ts = now_ms - 180 * typr_core::time::DAY_MS;
+    while typr::pages::dashboard::current_study_year(ts, offset_ms) > current_year - 1 {
+        ts -= 180 * typr_core::time::DAY_MS;
+    }
+    ts
+}
+
+#[test]
+fn an_empty_library_opens_on_the_dashboard_with_zero_activity() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = empty_library_on_disk("dash-empty");
+    let mut app = open_library(&root);
+    app.wait_for("Reviewed today")?;
+    app.wait_for("No reviews yet")?;
+    app.wait_for("Activity")?;
+    app.wait_for("0 days")?;
+    Ok(())
+}
+
+#[test]
+fn populated_dashboard_shows_activity_switches_year_and_opens_decks() -> Result<(), String> {
+    use typr_core::model::Grade;
+    use typr_core::store::Command;
+    use typr_core::time::{Clock, SystemClock};
+
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = two_cards_on_disk("dash-populated");
+    let now_ms = SystemClock.now_ms();
+    let offset_ms = typr::day_offset::local_offset_ms();
+    let current_year = typr::pages::dashboard::current_study_year(now_ms, offset_ms);
+    let prev_year_at = timestamp_in_previous_year(now_ms, offset_ms);
+    let prev_year = typr::pages::dashboard::current_study_year(prev_year_at, offset_ms);
+    assert_eq!(prev_year, current_year - 1);
+
+    {
+        let db = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();
+        let cards = db.snapshot().unwrap().cards;
+        let first = cards[0].id;
+        let second = cards[1].id;
+        for (card, at) in [(first, prev_year_at), (first, now_ms), (second, now_ms)] {
+            db.apply(
+                &Command::Grade {
+                    card,
+                    key: "fwd".to_owned(),
+                    grade: Grade::Remembered,
+                    duration_ms: None,
+                },
+                at,
+            )
+            .unwrap();
+        }
+    }
+
+    let mut app = open_library(&root);
+    app.wait_for("Reviewed today")?;
+    app.wait_for("text:2")?;
+    app.wait_for("100% recall")?;
+    app.wait_for("1 day")?;
+    app.wait_for(&format!("2 reviews in {current_year}"))?;
+
+    app.press("label:Activity year")?;
+    app.press(&format!("role:option[{prev_year}]"))?;
+    app.wait_for(&format!("1 review in {prev_year}"))?;
+
+    app.press("role:button[Open Spanish]")?;
+    app.wait_for("role:button[gato]")?;
+    app.wait_for("role:button[hola]")?;
+    Ok(())
+}
+
+#[test]
+fn grading_from_dashboard_returns_home_and_updates_stats_and_heatmap() -> Result<(), String> {
+    use typr_core::time::{Clock, SystemClock};
+
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = due_library_on_disk("dash-grade");
+    let current_year = typr::pages::dashboard::current_study_year(
+        SystemClock.now_ms(),
+        typr::day_offset::local_offset_ms(),
+    );
+
+    let mut app = open_library(&root);
+    app.wait_for("Reviewed today")?;
+    app.wait_for(&format!("0 reviews in {current_year}"))?;
+    app.press("role:button[Review]")?;
+    app.wait_for("role:button[Show answer]")?;
+    app.press("role:button[Show answer]")?;
+    app.press("role:button[Remembered]")?;
+    app.wait_for("text:You're done!")?;
+    app.press_key("escape")?;
+
+    app.wait_for("Reviewed today")?;
+    app.wait_for("text:1")?;
+    app.wait_for("100% recall")?;
+    app.wait_for(&format!("1 review in {current_year}"))?;
+    Ok(())
+}
+
+#[test]
+fn dashboard_new_available_subtracts_cards_learned_today() -> Result<(), String> {
+    use typr_core::model::{Grade, SettingKey, SettingValue};
+    use typr_core::store::{Command, Outcome};
+    use typr_core::time::{Clock, SystemClock};
+
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = empty_library_on_disk("dash-new-cap");
+    let now_ms = SystemClock.now_ms();
+    {
+        let db = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();
+        let deck = db.snapshot().unwrap().decks[0].id;
+        db.apply(
+            &Command::SetSetting {
+                key: SettingKey::NewPerDay,
+                value: SettingValue::Number(2),
+            },
+            now_ms,
+        )
+        .unwrap();
+        let mut ids = Vec::new();
+        for markdown in ["uno\n---\none", "dos\n---\ntwo", "tres\n---\nthree"] {
+            match db
+                .apply(
+                    &Command::CreateCard {
+                        deck,
+                        markdown: markdown.to_owned(),
+                    },
+                    now_ms,
+                )
+                .unwrap()
+            {
+                Outcome::Card(id) => ids.push(id),
+                other => panic!("card: {other:?}"),
+            }
+        }
+        // Graduate one new card today so only 1 remains under the daily cap of 2.
+        db.apply(
+            &Command::Grade {
+                card: ids[0],
+                key: "fwd".to_owned(),
+                grade: Grade::Remembered,
+                duration_ms: None,
+            },
+            now_ms,
+        )
+        .unwrap();
+    }
+
+    let mut app = open_library(&root);
+    app.wait_for("New available")?;
+    app.wait_for_gone("text:2", FIVE)?;
+    assert_eq!(
+        app.screen().count("text:1")?,
+        2,
+        "Reviewed today and New available both show 1"
+    );
+
+    app.press("role:button[Study new]")?;
+    app.wait_for("role:button[Show answer]")?;
+    app.press("role:button[Show answer]")?;
+    app.press("role:button[Remembered]")?;
+    app.wait_for("text:You're done!")?;
+    Ok(())
+}
+
+#[test]
+fn pressing_review_on_a_dashboard_deck_starts_that_decks_session() -> Result<(), String> {
+    use typr_core::model::Grade;
+    use typr_core::store::{Command, Outcome};
+
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = library_on_disk("dash-deck-review");
+    {
+        let db = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();
+        let spanish_card = db.snapshot().unwrap().cards[0].id;
+        let biology = match db
+            .apply(
+                &Command::CreateDeck {
+                    parent: None,
+                    name: "Biology".to_owned(),
+                },
+                0,
+            )
+            .unwrap()
+        {
+            Outcome::Deck(id) => id,
+            other => panic!("deck: {other:?}"),
+        };
+        let biology_card = match db
+            .apply(
+                &Command::CreateCard {
+                    deck: biology,
+                    markdown: "mitosis\n---\ncell division".to_owned(),
+                },
+                0,
+            )
+            .unwrap()
+        {
+            Outcome::Card(id) => id,
+            other => panic!("card: {other:?}"),
+        };
+        for card in [spanish_card, biology_card] {
+            db.apply(
+                &Command::Grade {
+                    card,
+                    key: "fwd".to_owned(),
+                    grade: Grade::Remembered,
+                    duration_ms: None,
+                },
+                86_400_000,
+            )
+            .unwrap();
+        }
+    }
+
+    let mut app = open_library(&root);
+    app.wait_for("role:button[Review Spanish]")?;
+    app.press("role:button[Review Spanish]")?;
+    app.wait_for("Reviewing Spanish")?;
+    app.wait_for("gato")?;
+    assert!(!app.screen().shows("mitosis"));
     Ok(())
 }

@@ -241,6 +241,17 @@ impl StoreBridge {
         }
     }
 
+    /// Republishes the worker's latest snapshot when its revision moved ahead of the UI signal.
+    pub(super) fn reopen_if_stale(&self) {
+        if let Some(handle) = self.handle.as_ref() {
+            let latest = handle.snapshot();
+            let current = self.snapshot_signal.with_untracked(|s| s.revision);
+            if latest.revision != current {
+                self.snapshot_signal.set((*latest).clone());
+            }
+        }
+    }
+
     /// Opens the save dialog and exports the library on the store worker.
     pub(super) fn spawn_export(&self, results: Toasts) {
         let bridge = self.clone();

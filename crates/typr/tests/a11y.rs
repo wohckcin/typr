@@ -191,12 +191,12 @@ fn a_larger_text_size_reaches_every_screen_without_losing_a_control() -> Result<
     // the check runs the app's own layout at 1.5 as a platform would report it.
     let mut app = Headless::start(EngineConfig::new(Root::of::<LibraryScreen>())).unwrap();
     app.wait_for("role:treeitem[Spanish]")?;
-    let normal = app.screen().span_style("text:Spanish")?.font_size;
+    let normal = app.screen().span_style("text:Spanish >> nth=0")?.font_size;
     app.set_environment("a larger text size", |environment| {
         environment.font_scale = 1.5
     })?;
     app.wait_for("role:treeitem[Spanish]")?;
-    let larger = app.screen().span_style("text:Spanish")?.font_size;
+    let larger = app.screen().span_style("text:Spanish >> nth=0")?.font_size;
     assert!(
         larger > normal,
         "the sidebar's text grew with the setting: {normal:?} then {larger:?}"

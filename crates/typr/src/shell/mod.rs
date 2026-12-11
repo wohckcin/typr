@@ -4,6 +4,7 @@
 //! The sidebar's Settings row opens the settings screen in the work area; Escape returns to the
 //! library. Anything else keeps the work area empty until its screen is wired.
 
+mod dashboard;
 mod editor;
 mod navigation;
 mod screen;
@@ -31,6 +32,7 @@ use crate::components::sidebar::{
     view_of_key,
 };
 use crate::pages::column::column as column_page;
+use crate::pages::dashboard::DashboardAction;
 use crate::pages::diagnostics::{SlowCommand, diagnostics};
 use crate::pages::editor::EditorPresentation;
 use crate::pages::grid::{Tile, both_ways, grid, tile_of};
@@ -57,9 +59,10 @@ use nsh_icon_lucide::Lucide;
 pub use store_bridge::{WakeSignal, export_to, import_from};
 pub use study::wake_session;
 
+use self::dashboard::DashboardController;
 use self::editor::EditorController;
 use self::navigation::LibraryNav;
-use self::screen::{Screen, screen_for};
+use self::screen::{Screen, screen_for, screen_for_key};
 use self::store_bridge::StoreBridge;
 use self::study::StudyController;
 
@@ -80,7 +83,6 @@ pub fn shell_over(
     notice: Option<SharedString>,
 ) -> impl IntoElement {
     let snapshot_signal = signal(snapshot);
-    let screen = signal(Screen::Library);
     let stopped = signal(!library_open);
     let slow = signal(Vec::<SlowCommand>::new());
     let results = Toasts::new();
@@ -96,6 +98,7 @@ pub fn shell_over(
         items_from(&snapshot_signal.get_untracked(), &due, now),
         library_open,
     );
+    let screen = signal(screen_for_key(state.selected_key().as_ref()));
     effect(move || {
         let snapshot = snapshot_signal.get();
         let now = SystemClock.now_ms();
@@ -137,10 +140,12 @@ pub fn shell_over(
         title_edit,
         bridge.clone(),
     );
+    let dashboard_ctl = DashboardController::new(bridge.clone(), snapshot_signal, screen);
     let editor_ctl = EditorController::new(
         bridge.clone(),
         snapshot_signal,
         screen,
+        state,
         library.attachments.clone(),
     );
     let sidebar_open = signal(true);
@@ -545,6 +550,26 @@ pub fn shell_over(
         }
     };
 
+    let dashboard_view = {
+        let dashboard_ctl = dashboard_ctl.clone();
+        let study_ctl = study_ctl.clone();
+        move || {
+            let select_year = dashboard_ctl.clone();
+            let study_ctl = study_ctl.clone();
+            dashboard_ctl
+                .render(closed, move |action| match action {
+                    DashboardAction::ReviewDue => study_ctl.start(Queue::Due, None),
+                    DashboardAction::StudyNew => study_ctl.start(Queue::New, None),
+                    DashboardAction::ReviewDeck { id, queue } => study_ctl.start(queue, Some(id)),
+                    DashboardAction::OpenDeck(id) => {
+                        state.select(&format!("deck:{id}").into());
+                        screen.set(Screen::Library);
+                    }
+                    DashboardAction::SelectYear(y) => select_year.select_year(y),
+                })
+                .into_element()
+        }
+    };
     let editor_jump = editor_ctl.clone();
     // The card whose history `Reset history` is asking about.
     let reset_pending: Signal<Option<(Id, String)>> = signal(None);
@@ -552,6 +577,7 @@ pub fn shell_over(
     let reset_bridge = bridge.clone();
     let screens = dynamic(move || {
         match screen.get() {
+            Screen::Dashboard => untracked(&dashboard_view),
             Screen::Study(session) => {
                 let (cram, saved, bridge) = (cram.clone(), study_ctl.clone(), bridge.clone());
                 let cramming = can_cram(state.selected_key().as_deref());
@@ -633,14 +659,20 @@ pub fn shell_over(
                     .into_element()
             }
             Screen::Editor(id) => match editor_ctl.presentation().get() {
-                // The library stays drawn under the dialog. The editor inside it is its own
-                // dynamic, so a snapshot change rebuilds the editor and not the dialog's frame.
+                // The dashboard or library stays drawn under the dialog. The editor inside it is
+                // its own dynamic, so a snapshot change rebuilds the editor and not the dialog's
+                // frame.
                 EditorPresentation::Modal => {
                     let editor = editor_ctl.clone();
                     let dismiss = editor_ctl.clone();
+                    let under = if untracked(|| state.selected_key()).as_deref() == Some("home") {
+                        untracked(&dashboard_view)
+                    } else {
+                        untracked(&library_view)
+                    };
                     view()
                         .flex_1()
-                        .child(untracked(&library_view))
+                        .child(under)
                         .child(dialog::dialog_guarded(
                             signal(true),
                             tokens::editor_modal_width(),
@@ -656,6 +688,9 @@ pub fn shell_over(
                 }
                 // The editor takes the work area, top-anchored at reading width.
                 _ => {
+                    let under_dashboard =
+                        untracked(|| state.selected_key()).as_deref() == Some("home");
+                    let dashboard_view = dashboard_view.clone();
                     let library_view = library_view.clone();
                     view()
                         .flex_1()
@@ -665,7 +700,13 @@ pub fn shell_over(
                                 .flex_1()
                                 .w_full()
                                 .max_w(tokens::reading_max_width)
-                                .child(editor_ctl.render(id, move || untracked(&library_view))),
+                                .child(editor_ctl.render(id, move || {
+                                    if under_dashboard {
+                                        untracked(&dashboard_view)
+                                    } else {
+                                        untracked(&library_view)
+                                    }
+                                })),
                         )
                         .into_element()
                 }
@@ -948,8 +989,20 @@ fn bind_library_keys(screen: Signal<Screen>, run: Rc<dyn Fn(Key)>) {
         let run = run.clone();
         let command = binding.command;
         on_key(&stroke, move |_| {
-            // The sidebar's toggle is the shell's, so it answers on every screen.
-            if command == Key::ToggleSidebar || matches!(screen.get(), Screen::Library) {
+            let current = screen.get();
+            let allowed = command == Key::ToggleSidebar
+                || matches!(current, Screen::Library)
+                || (matches!(current, Screen::Dashboard)
+                    && matches!(
+                        command,
+                        Key::ShowPalette
+                            | Key::ShowShortcuts
+                            | Key::Settings
+                            | Key::StartDueSession
+                            | Key::StartNewSession
+                            | Key::NewCard
+                    ));
+            if allowed {
                 run(command);
             }
         });

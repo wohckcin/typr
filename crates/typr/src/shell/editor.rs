@@ -18,7 +18,7 @@ use crate::pages::grid::both_ways;
 use crate::pages::history::{Record, when};
 use crate::pages::library::deck_rank;
 
-use super::screen::Screen;
+use super::screen::{Screen, screen_for_key};
 use super::store_bridge::StoreBridge;
 
 /// Template field values as name and value pairs.
@@ -40,6 +40,7 @@ pub(super) struct EditorController {
     bridge: StoreBridge,
     snapshot_signal: Signal<Snapshot>,
     screen: Signal<Screen>,
+    sidebar: Sidebar,
     attachments: PathBuf,
     /// The stored draft and the card it is for: an editor shows only its own card's draft.
     draft: Rc<RefCell<Option<(Id, String)>>>,
@@ -77,12 +78,14 @@ impl EditorController {
         bridge: StoreBridge,
         snapshot_signal: Signal<Snapshot>,
         screen: Signal<Screen>,
+        sidebar: Sidebar,
         attachments: PathBuf,
     ) -> Self {
         let controller = Self {
             bridge,
             snapshot_signal,
             screen,
+            sidebar,
             attachments,
             draft: Rc::new(RefCell::new(None)),
             save_error: signal(None::<SharedString>),
@@ -108,10 +111,16 @@ impl EditorController {
                         .any(|card| card.id == id && card.trashed_at.is_none())
                 })
             {
-                screen.set(Screen::Library);
+                screen.set(screen_for_key(
+                    untracked(|| sidebar.selected_key()).as_ref(),
+                ));
             }
         });
         controller
+    }
+
+    fn return_screen(&self) -> Screen {
+        screen_for_key(untracked(|| self.sidebar.selected_key()).as_ref())
     }
 
     /// Opens a card in the editor after loading any stored draft from the store worker.
@@ -501,13 +510,15 @@ impl EditorController {
             .on_archive({
                 let bridge = self.bridge.clone();
                 let screen = self.screen;
+                let this = self.clone();
                 move || {
                     tracing::info!(card = id, "archiving card from editor");
+                    let this = this.clone();
                     bridge.submit(
                         Command::ArchiveCard { id, archived: true },
                         true,
                         Some(Box::new(move |result| match result {
-                            Ok(_) => screen.set(Screen::Library),
+                            Ok(_) => screen.set(this.return_screen()),
                             Err(error) => save_error.set(Some(
                                 format!("Not archived: {}", crate::logging::describe(&error))
                                     .into(),
@@ -557,6 +568,7 @@ impl EditorController {
                 let save_in_flight = Rc::clone(&self.save_in_flight);
                 let leave_after_save = Rc::clone(&self.leave_after_save);
                 let screen = self.screen;
+                let this = self.clone();
                 move || {
                     if inline {
                         return;
@@ -564,7 +576,7 @@ impl EditorController {
                     if save_in_flight.get() {
                         leave_after_save.set(true);
                     } else if save_error.get_untracked().is_none() {
-                        screen.set(Screen::Library);
+                        screen.set(this.return_screen());
                     }
                 }
             })
@@ -573,6 +585,7 @@ impl EditorController {
                 let draft_ref = Rc::clone(&self.draft);
                 let fields = Rc::clone(&self.fields);
                 let screen = self.screen;
+                let this = self.clone();
                 move || {
                     tracing::debug!(card = id, "discarding card draft");
                     // Discarding drops the stored draft, so the next open is the card.
@@ -582,7 +595,7 @@ impl EditorController {
                         card: id,
                         text: None,
                     });
-                    screen.set(Screen::Library);
+                    screen.set(this.return_screen());
                 }
             })
             .on_delete({
@@ -590,6 +603,7 @@ impl EditorController {
                 let draft_ref = Rc::clone(&self.draft);
                 let leave_after_save = Rc::clone(&self.leave_after_save);
                 let screen = self.screen;
+                let this = self.clone();
                 move || {
                     tracing::info!(card = id, "trashing card from editor");
                     *draft_ref.borrow_mut() = None;
@@ -599,11 +613,12 @@ impl EditorController {
                         card: id,
                         text: None,
                     });
+                    let this = this.clone();
                     bridge.submit(
                         Command::TrashCard { id },
                         true,
                         Some(Box::new(move |result| match result {
-                            Ok(_) => screen.set(Screen::Library),
+                            Ok(_) => screen.set(this.return_screen()),
                             Err(error) => save_error.set(Some(
                                 format!("Not deleted: {}", crate::logging::describe(&error)).into(),
                             )),
@@ -695,6 +710,7 @@ impl EditorController {
         let fields = Rc::clone(&self.fields);
         let save_error = self.save_error;
         let screen = self.screen;
+        let this = self.clone();
         Rc::new(move |command: Command| {
             save_in_flight.set(true);
             save_error.set(None);
@@ -702,6 +718,7 @@ impl EditorController {
             let leave_after_save_done = Rc::clone(&leave_after_save);
             let draft_done = Rc::clone(&draft_ref);
             let fields_done = Rc::clone(&fields);
+            let this = this.clone();
             bridge.submit(
                 command,
                 true,
@@ -726,7 +743,7 @@ impl EditorController {
                                 *fields_done.borrow_mut() = None;
                             }
                             if leave_after_save_done.replace(false) {
-                                screen.set(Screen::Library);
+                                screen.set(this.return_screen());
                             }
                         }
                         Err(error) => {

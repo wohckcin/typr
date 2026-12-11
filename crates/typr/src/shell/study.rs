@@ -14,7 +14,7 @@ use crate::components::sidebar::{Sidebar, deck_of_key};
 use crate::pages::library::title_of;
 use crate::pages::study::{Review, ReviewAction, entries_for, study_async};
 
-use super::screen::Screen;
+use super::screen::{Screen, screen_for_key};
 use super::store_bridge::StoreBridge;
 
 /// Brings the relearning cards of `session` whose wait is over back into its queue. True when any
@@ -91,7 +91,10 @@ impl StudyController {
     /// Puts the sidebar back as it was before the session; a no-op outside one. The shell calls it
     /// whenever the screen is no longer the study screen, whichever way the session ended.
     pub(super) fn restore_sidebar(&self) {
-        leave_session(self.sidebar_open, self.sidebar_before);
+        if self.sidebar_before.get_untracked().is_some() {
+            leave_session(self.sidebar_open, self.sidebar_before);
+            self.bridge.reopen_if_stale();
+        }
     }
 
     /// The header title for a session started from the sidebar's `key`: a deck by name, any other
@@ -131,7 +134,9 @@ impl StudyController {
         let sidebar = self.sidebar;
         let this = self.clone();
         let title = Rc::clone(&self.title);
-        let scope_title = self.title_of(self.sidebar.selected_key().as_deref());
+        let scope_key = deck.map(|id| format!("deck:{id}"));
+        let selected = self.sidebar.selected_key();
+        let scope_title = self.title_of(scope_key.as_deref().or(selected.as_deref()));
         self.bridge.submit(
             command,
             false,
@@ -252,6 +257,7 @@ impl StudyController {
         let version = self.version;
         let refused = self.refused;
         let screen = self.screen;
+        let sidebar = self.sidebar;
         study_async(
             session,
             version,
@@ -287,8 +293,11 @@ impl StudyController {
                             }
                         }
                         version.update(|v| *v += 1);
-                        // Grades do not republish, so the summary's due count is stale until this.
-                        if session_done.borrow().finished() {
+                        // Grades do not republish, so the summary's due count (or Dashboard if
+                        // left mid-grade) is stale until this.
+                        if session_done.borrow().finished()
+                            || !matches!(screen.get_untracked(), Screen::Study(_))
+                        {
                             bridge_ack.reopen();
                         }
                     })),
@@ -300,7 +309,7 @@ impl StudyController {
             },
             move || {
                 tracing::debug!("leaving study session");
-                screen.set(Screen::Library);
+                screen.set(screen_for_key(sidebar.selected_key().as_ref()));
                 bridge_leave.reopen();
             },
             move || screen.set(Screen::Settings),

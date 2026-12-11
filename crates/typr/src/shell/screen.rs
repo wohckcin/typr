@@ -11,6 +11,8 @@ use typr_core::session::Session;
 /// and a screen can only be entered by setting it.
 #[derive(Clone)]
 pub(super) enum Screen {
+    /// Today's stats, the year activity heatmap, and per-deck progress.
+    Dashboard,
     /// The grid, filtered by the sidebar's row in force.
     Library,
     /// One card's editor.
@@ -30,7 +32,8 @@ impl PartialEq for Screen {
     /// its handle matches, so a rebuild of the work area is not a new screen.
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
-            (Screen::Library, Screen::Library)
+            (Screen::Dashboard, Screen::Dashboard)
+            | (Screen::Library, Screen::Library)
             | (Screen::Settings, Screen::Settings)
             | (Screen::Diagnostics, Screen::Diagnostics)
             | (Screen::Trash, Screen::Trash) => true,
@@ -41,11 +44,18 @@ impl PartialEq for Screen {
     }
 }
 
-/// The screen a sidebar row opens: Settings and Trash are screens, every other row filters the grid.
+/// The screen a sidebar row opens: Home opens the Dashboard, Settings and Trash open their own
+/// screens, and every other row filters the library grid.
 pub(super) fn screen_for(key: &SharedString) -> Screen {
     match key.as_ref() {
+        "home" => Screen::Dashboard,
         "settings" => Screen::Settings,
         "trash" => Screen::Trash,
         _ => Screen::Library,
     }
+}
+
+/// Resolves an optional sidebar selection back to its screen, defaulting to `Screen::Library`.
+pub(super) fn screen_for_key(key: Option<&SharedString>) -> Screen {
+    key.map_or(Screen::Library, screen_for)
 }

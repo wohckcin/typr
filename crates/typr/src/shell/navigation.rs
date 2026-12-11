@@ -273,20 +273,27 @@ impl LibraryNav {
             },
             move |_| match screen.get() {
                 // Escape cancels a deck being named before it does anything else.
-                Screen::Library if state.is_naming() => state.stop_naming(),
+                Screen::Dashboard
+                | Screen::Library
+                | Screen::Settings
+                | Screen::Diagnostics
+                | Screen::Trash
+                    if state.is_naming() =>
+                {
+                    state.stop_naming()
+                }
                 // So does one being renamed in the header.
                 Screen::Library if title_edit.get_untracked() => title_edit.set(false),
                 // Picked cards are let go before the scope is left.
                 Screen::Library if picked.with_untracked(|p| !p.is_empty()) => {
                     picked.set(BTreeSet::new())
                 }
-                // Escape narrows the grid here, and the editor and the session bind their own Leave.
-                Screen::Library => state.select(&"home".into()),
-                Screen::Settings | Screen::Diagnostics | Screen::Trash => {
+                // Escape returns to Home (the Dashboard); the editor and the session bind their own Leave.
+                Screen::Library | Screen::Settings | Screen::Diagnostics | Screen::Trash => {
                     state.select(&"home".into());
-                    screen.set(Screen::Library);
+                    screen.set(Screen::Dashboard);
                 }
-                Screen::Editor(_) | Screen::Study(_) => {}
+                Screen::Dashboard | Screen::Editor(_) | Screen::Study(_) => {}
             },
         );
     }
