@@ -1,13 +1,25 @@
-//! Dashboard domain model: today's stats, active streak, 53/54-week activity heatmap grid,
-//! and per-deck subtree mastery progress. Pure computations only; no database or UI toolkit.
+//! Dashboard domain model and NSH view: today's stats, active streak, 53/54-week activity
+//! heatmap grid, and per-deck subtree mastery progress.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
+use nsh_core::prelude::*;
 use time::{Date, Duration, Month, OffsetDateTime};
 use typr_core::library::{Inbox, inbox_cards};
 use typr_core::model::{DayActivity, Id, Snapshot};
 use typr_core::session::Queue;
 use typr_core::time::{DAY_MS, study_day};
+
+use crate::ui::{
+    button::{Variant, button, tile},
+    progress::{ProgressTone, progress},
+    select::{SelectItem, select},
+    size::Size,
+    status::{badge, empty},
+    surface::surface,
+    tokens,
+    tooltip::tooltip,
+};
 
 /// Summary metrics shown in Today's stats strip.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -358,4 +370,427 @@ fn archived_deck_ids(snapshot: &Snapshot) -> HashSet<Id> {
         })
         .map(|d| d.id)
         .collect()
+}
+
+/// Renders the Home Dashboard: Today's stats strip, year activity heatmap, and deck progress grid.
+#[allow(clippy::too_many_arguments)]
+pub fn dashboard(
+    snapshot: Signal<Snapshot>,
+    activity: Signal<Vec<DayActivity>>,
+    new_available: Signal<Option<usize>>,
+    year: Signal<i32>,
+    closed: Memo<bool>,
+    now_ms: impl Fn() -> i64 + Clone + 'static,
+    offset_ms: i64,
+    on_action: impl Fn(DashboardAction) + Clone + 'static,
+) -> impl IntoElement {
+    scroll().flex_1().bg(tokens::background()).child(
+        view().w_full().items_center().child(
+            view()
+                .w_full()
+                .max_w(tokens::dashboard_max_width())
+                .p_6()
+                .gap_6()
+                .test_id("dashboard-content")
+                .child(dynamic(move || {
+                    let snap = snapshot.get();
+                    let act = activity.get();
+                    let now = now_ms();
+                    let avail = new_available.get().unwrap_or_else(|| {
+                        inbox_cards(&snap, now, Inbox::New)
+                            .len()
+                            .min(snap.settings.new_per_day as usize)
+                    });
+                    let selected_year = year.get();
+                    let is_closed = closed.get();
+
+                    let stats = compute_stats(&snap, &act, avail, now, offset_ms);
+                    let current_year = current_study_year(now, offset_ms);
+                    let years = available_years(&act, current_year);
+                    let heatmap = build_year_heatmap(selected_year, &act);
+                    let decks = compute_deck_progress(&snap, now);
+
+                    view()
+                        .w_full()
+                        .gap_6()
+                        .child(stats_strip(&stats, is_closed, on_action.clone()))
+                        .child(heatmap_section(
+                            &heatmap,
+                            &years,
+                            selected_year,
+                            on_action.clone(),
+                        ))
+                        .child(deck_progress_section(&decks, is_closed, on_action.clone()))
+                        .into_element()
+                })),
+        ),
+    )
+}
+
+fn plural<'a>(count: usize, singular: &'a str, plural: &'a str) -> &'a str {
+    if count == 1 { singular } else { plural }
+}
+
+fn heatmap_cell_box(level: u8) -> View {
+    view()
+        .w(tokens::heatmap_cell_size())
+        .h(tokens::heatmap_cell_size())
+        .rounded(tokens::heatmap_cell_radius())
+        .bg(move || tokens::heatmap_level(level))
+}
+
+fn stats_strip(
+    stats: &DashboardStats,
+    closed: bool,
+    on_action: impl Fn(DashboardAction) + Clone + 'static,
+) -> impl IntoElement {
+    let recall_label = match stats.recall_pct {
+        Some(pct) => format!("{pct}% recall"),
+        None => "No reviews yet".to_owned(),
+    };
+    let streak_value = format!(
+        "{} {}",
+        stats.streak_days,
+        plural(stats.streak_days as usize, "day", "days")
+    );
+    let reviews_30d = format!(
+        "{} {} in 30 days",
+        stats.reviews_30d,
+        plural(stats.reviews_30d as usize, "review", "reviews")
+    );
+
+    let on_due = on_action.clone();
+    let on_new = on_action;
+
+    view()
+        .flex_row()
+        .flex_wrap()
+        .gap_3()
+        .test_id("todays-stats")
+        .child(stat_card(
+            "Reviewed today",
+            stats.reviewed_today.to_string(),
+            text(recall_label)
+                .text_xs()
+                .text_color(tokens::muted_foreground),
+        ))
+        .child(stat_card(
+            "Due today",
+            stats.due_today.to_string(),
+            view().flex_row().items_center().child(
+                button()
+                    .variant(Variant::Inverted)
+                    .size(Size::Sm)
+                    .label("Review")
+                    .disabled(closed || stats.due_today == 0)
+                    .on_press(move || on_due(DashboardAction::ReviewDue)),
+            ),
+        ))
+        .child(stat_card(
+            "New available",
+            stats.new_available.to_string(),
+            view().flex_row().items_center().child(
+                button()
+                    .variant(Variant::Default)
+                    .size(Size::Sm)
+                    .label("Study new")
+                    .disabled(closed || stats.new_available == 0)
+                    .on_press(move || on_new(DashboardAction::StudyNew)),
+            ),
+        ))
+        .child(stat_card(
+            "Current streak",
+            streak_value,
+            text(reviews_30d)
+                .text_xs()
+                .text_color(tokens::muted_foreground),
+        ))
+}
+
+fn stat_card(header: &'static str, value: String, footer: impl IntoElement) -> impl IntoElement {
+    view()
+        .flex_1()
+        .min_w(tokens::stat_card_min_width())
+        .child(
+            surface()
+                .w_full()
+                .h_full()
+                .justify_between()
+                .child(
+                    view()
+                        .gap_1()
+                        .child(
+                            text(header)
+                                .text_sm()
+                                .text_color(tokens::muted_foreground),
+                        )
+                        .child(
+                            text(value)
+                                .text_size(tokens::big_number_size())
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(tokens::foreground),
+                        ),
+                )
+                .child(footer),
+        )
+}
+
+fn heatmap_section(
+    heatmap: &YearHeatmap,
+    years: &[i32],
+    selected_year: i32,
+    on_action: impl Fn(DashboardAction) + Clone + 'static,
+) -> impl IntoElement {
+    let summary = format!(
+        "{} {} in {}",
+        heatmap.total_reviews,
+        plural(heatmap.total_reviews as usize, "review", "reviews"),
+        heatmap.year
+    );
+    let items: Vec<SelectItem> = years
+        .iter()
+        .map(|y| SelectItem::new(y.to_string(), y.to_string()))
+        .collect();
+
+    let header = view()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .items_baseline()
+                .gap_2()
+                .child(
+                    text("Activity")
+                        .text_base()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(tokens::foreground),
+                )
+                .child(
+                    text(summary)
+                        .text_sm()
+                        .text_color(tokens::muted_foreground),
+                ),
+        )
+        .child(
+            select()
+                .size(Size::Sm)
+                .items(items)
+                .value(move || Some(SharedString::from(selected_year.to_string())))
+                .accessibility_label(Some(SharedString::from("Activity year")))
+                .on_change(move |next: &Option<SharedString>| {
+                    if let Some(y) = next.as_ref().and_then(|s| s.parse::<i32>().ok()) {
+                        on_action(DashboardAction::SelectYear(y));
+                    }
+                }),
+        );
+
+    let mut weekday_gutter = view()
+        .w(tokens::heatmap_weekday_width())
+        .flex_shrink_0()
+        .gap(tokens::heatmap_cell_gap())
+        .child(view().h(tokens::heatmap_month_height()));
+    for row in 0..7 {
+        let label = match row {
+            1 => Some("Mon"),
+            3 => Some("Wed"),
+            5 => Some("Fri"),
+            _ => None,
+        };
+        let mut slot = view().h(tokens::heatmap_cell_size()).justify_center();
+        if let Some(day) = label {
+            slot = slot.child(text(day).text_xs().text_color(tokens::muted_foreground));
+        }
+        weekday_gutter = weekday_gutter.child(slot);
+    }
+
+    let mut month_strip = view()
+        .relative()
+        .h(tokens::heatmap_month_height())
+        .w(tokens::heatmap_column_offset(heatmap.weeks.len()));
+    for marker in &heatmap.months {
+        month_strip = month_strip.child(
+            view()
+                .absolute()
+                .left(tokens::heatmap_column_offset(marker.col))
+                .top(tokens::flush())
+                .child(
+                    text(marker.label)
+                        .text_xs()
+                        .text_color(tokens::muted_foreground),
+                ),
+        );
+    }
+
+    let mut grid = view()
+        .flex_row()
+        .gap(tokens::heatmap_cell_gap())
+        .test_id("heatmap-grid");
+    for week in &heatmap.weeks {
+        let mut col = view().gap(tokens::heatmap_cell_gap());
+        for cell in week {
+            let cell_view = match (&cell.date, &cell.tooltip) {
+                (Some(date), Some(tip)) => {
+                    let tip = tip.clone();
+                    heatmap_cell_box(cell.level)
+                        .test_id(&format!("heatmap-{date}"))
+                        .accessible(true)
+                        .label(tip.clone())
+                        .tooltip(tooltip().label(tip).delay(300.0))
+                }
+                _ => view()
+                    .w(tokens::heatmap_cell_size())
+                    .h(tokens::heatmap_cell_size()),
+            };
+            col = col.child(cell_view);
+        }
+        grid = grid.child(col);
+    }
+
+    let heatmap_scroll = scroll()
+        .horizontal()
+        .w_full()
+        .test_id("heatmap-scroll")
+        .child(
+            view()
+                .flex_row()
+                .gap(tokens::heatmap_cell_gap())
+                .child(weekday_gutter)
+                .child(
+                    view()
+                        .gap(tokens::heatmap_cell_gap())
+                        .child(month_strip)
+                        .child(grid),
+                ),
+        );
+
+    let mut legend = view()
+        .flex_row()
+        .items_center()
+        .justify_end()
+        .gap(tokens::heatmap_cell_gap())
+        .child(text("Less").text_xs().text_color(tokens::muted_foreground));
+    for level in 0..=4 {
+        legend = legend.child(heatmap_cell_box(level));
+    }
+    legend = legend.child(text("More").text_xs().text_color(tokens::muted_foreground));
+
+    surface()
+        .w_full()
+        .gap_4()
+        .test_id("activity-heatmap")
+        .child(header)
+        .child(heatmap_scroll)
+        .child(legend)
+}
+
+fn deck_progress_section(
+    decks: &[DeckProgress],
+    closed: bool,
+    on_action: impl Fn(DashboardAction) + Clone + 'static,
+) -> impl IntoElement {
+    let section = view().w_full().gap_3().test_id("deck-progress-grid").child(
+        text("Decks")
+            .text_base()
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(tokens::foreground),
+    );
+    if decks.is_empty() {
+        return section.child(empty().message("No decks yet"));
+    }
+
+    let mut grid = view().flex_row().flex_wrap().gap_3();
+    for deck in decks {
+        let deck_id = deck.id;
+        let hovered = signal(false);
+        let on_open = on_action.clone();
+        let on_review = on_action.clone();
+        let review_disabled = closed || (deck.due == 0 && deck.new_cards == 0);
+        let review_queue = if deck.due > 0 { Queue::Due } else { Queue::New };
+
+        let review_button = view()
+            .opacity(move || if hovered.get() { 1.0_f32 } else { 0.0_f32 })
+            .focus_within(|s| s.opacity(1.0_f32))
+            .child(
+                button()
+                    .variant(Variant::Ghost)
+                    .size(Size::Sm)
+                    .label("Review")
+                    .accessible(Some(SharedString::from(format!("Review {}", deck.name))))
+                    .disabled(review_disabled)
+                    .on_press(move || {
+                        on_review(DashboardAction::ReviewDeck {
+                            id: deck_id,
+                            queue: review_queue,
+                        });
+                    }),
+            );
+
+        let header = view()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(
+                tile()
+                    .label(format!("Open {}", deck.name))
+                    .on_press(move || on_open(DashboardAction::OpenDeck(deck_id)))
+                    .flex_1()
+                    .child(
+                        text(deck.name.clone())
+                            .text_sm()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(tokens::foreground)
+                            .truncate(),
+                    ),
+            )
+            .child(review_button);
+
+        let mut card = surface()
+            .w_full()
+            .gap_2()
+            .on_mouse_enter(move |_: &MouseEvent| hovered.set(true))
+            .on_mouse_leave(move |_: &MouseEvent| hovered.set(false))
+            .child(header);
+
+        if deck.due > 0 || deck.new_cards > 0 {
+            let mut badges = view().flex_row().flex_wrap().gap_1();
+            if deck.due > 0 {
+                badges = badges.child(badge().label(format!("{} due", deck.due)));
+            }
+            if deck.new_cards > 0 {
+                badges = badges.child(badge().label(format!("{} new", deck.new_cards)));
+            }
+            card = card.child(badges);
+        }
+
+        let card = card
+            .child(
+                progress()
+                    .value(deck.mastery_pct)
+                    .tone(ProgressTone::Strong)
+                    .accessibility_label(Some(SharedString::from(format!(
+                        "{} progress",
+                        deck.name
+                    )))),
+            )
+            .child(
+                text(format!("{}/{} learned", deck.learned, deck.total_prompts))
+                    .text_xs()
+                    .text_color(tokens::muted_foreground),
+            );
+
+        grid = grid.child(
+            view()
+                .flex_1()
+                .min_w(tokens::deck_card_min_width())
+                .child(card),
+        );
+    }
+
+    section.child(grid)
 }

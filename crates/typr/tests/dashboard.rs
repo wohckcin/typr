@@ -1,10 +1,13 @@
 //! Dashboard pure data model, summary stats, active streak, deck mastery progress, and
 //! 53/54-week calendar heatmap math.
 
+use nsh_core::prelude::*;
+use nsh_engine::{EngineConfig, Root};
+use nsh_testing::Headless;
 use typr::pages::dashboard::{
     DashboardAction, DashboardStats, DeckProgress, HeatmapCell, MonthMarker, YearHeatmap,
     available_years, build_year_heatmap, compute_deck_progress, compute_stats, current_study_year,
-    intensity_level,
+    dashboard, intensity_level,
 };
 use typr_core::model::{CardSummary, DayActivity, Deck, Id, Snapshot};
 use typr_core::session::Queue;
@@ -316,4 +319,280 @@ fn deck_progress_aggregates_live_subtrees_and_excludes_archived_trashed_and_note
         DashboardAction::OpenDeck(1),
         DashboardAction::SelectYear(2026),
     ];
+}
+
+fn render_probe(
+    snapshot: Snapshot,
+    activity: Vec<DayActivity>,
+    new_available: Option<usize>,
+    initial_year: i32,
+    now_ms: i64,
+) -> impl IntoElement {
+    typr::ui::tokens::install();
+    let snapshot = signal(snapshot);
+    let activity = signal(activity);
+    let new_available = signal(new_available);
+    let year = signal(initial_year);
+    let closed = computed(|| false);
+    let log = signal(String::new());
+
+    view()
+        .flex_1()
+        .child(text(move || format!("actions={}", log.get())))
+        .child(dashboard(
+            snapshot,
+            activity,
+            new_available,
+            year,
+            closed,
+            move || now_ms,
+            0,
+            move |action| {
+                if let DashboardAction::SelectYear(next_year) = action {
+                    year.set(next_year);
+                }
+                log.update(|s| {
+                    if !s.is_empty() {
+                        s.push(';');
+                    }
+                    s.push_str(&format!("{action:?}"));
+                });
+            },
+        ))
+}
+
+#[component]
+fn EmptyProbe() -> impl IntoElement {
+    render_probe(
+        Snapshot::default(),
+        Vec::new(),
+        None,
+        2026,
+        utc_noon_ms(2026, 11, 12),
+    )
+}
+
+#[component]
+fn PopulatedProbe() -> impl IntoElement {
+    let now_ms = utc_noon_ms(2026, 11, 12);
+    let mut snapshot = Snapshot::default();
+    snapshot.decks = vec![deck(1, None, "Spanish", false)];
+    snapshot.cards = vec![
+        card(10, 1, 1, 0, Some(now_ms - 1_000), false, None),
+        card(11, 1, 1, 1, None, false, None),
+    ];
+    let activity = vec![
+        DayActivity::new(day_epoch_ms(2025, 5, 1), 7, 0),
+        DayActivity::new(day_epoch_ms(2026, 11, 12), 14, 2),
+    ];
+    render_probe(snapshot, activity, Some(1), 2026, now_ms)
+}
+
+fn start_probe<C: nsh_core::element::Component>(width: f32, height: f32) -> Headless
+where
+    C::Props: Default,
+{
+    let mut config = EngineConfig::new(Root::of::<C>());
+    config.viewport = Size::new(px(width), px(height));
+    Headless::start(config).unwrap()
+}
+
+#[test]
+fn empty_dashboard_renders_zero_stats_heatmap_and_empty_decks() -> Result<(), String> {
+    let mut app = start_probe::<EmptyProbe>(1280.0, 800.0);
+    app.wait_for("Reviewed today")?;
+
+    for expected in [
+        "Reviewed today",
+        "No reviews yet",
+        "Due today",
+        "New available",
+        "Current streak",
+        "0 days",
+        "0 reviews in 2026",
+        "Activity",
+        "Less",
+        "More",
+        "No decks yet",
+    ] {
+        assert!(
+            app.screen().shows(expected),
+            "missing {expected:?}; texts: {:?}",
+            app.screen().texts()
+        );
+    }
+
+    assert!(!app.screen().enabled("role:button[Review]")?);
+    assert!(!app.screen().enabled("role:button[Study new]")?);
+    assert!(app.press("role:button[Review]").is_err());
+    assert!(app.press("role:button[Study new]").is_err());
+    assert!(app.screen().shows("actions="));
+    Ok(())
+}
+
+#[test]
+fn populated_dashboard_shows_stats_fires_review_and_study_new_and_deck_actions() -> Result<(), String>
+{
+    let mut app = start_probe::<PopulatedProbe>(1280.0, 800.0);
+    app.wait_for("Spanish")?;
+
+    for expected in [
+        "14",
+        "86% recall",
+        "1 day",
+        "14 reviews in 30 days",
+        "14 reviews in 2026",
+        "1 due",
+        "1 new",
+        "Spanish",
+    ] {
+        assert!(
+            app.screen().shows(expected),
+            "missing {expected:?}; texts: {:?}",
+            app.screen().texts()
+        );
+    }
+    assert!(app.screen().matches("id:heatmap-2026-11-12")?);
+
+    app.press("role:button[Review]")?;
+    app.wait_for("actions=ReviewDue")?;
+
+    app.press("role:button[Study new]")?;
+    app.wait_for("actions=ReviewDue;StudyNew")?;
+
+    app.press("role:button[Open Spanish]")?;
+    app.wait_for("actions=ReviewDue;StudyNew;OpenDeck(1)")?;
+
+    app.press("role:button[Review Spanish]")?;
+    app.wait_for("actions=ReviewDue;StudyNew;OpenDeck(1);ReviewDeck { id: 1, queue: Due }")?;
+    Ok(())
+}
+
+#[test]
+fn year_select_switches_heatmap_year_and_summary() -> Result<(), String> {
+    let mut app = start_probe::<PopulatedProbe>(1280.0, 800.0);
+    app.wait_for("14 reviews in 2026")?;
+
+    app.press("label:Activity year")?;
+    app.wait_for("role:option[2025]")?;
+    app.press("role:option[2025]")?;
+
+    app.wait_for("actions=SelectYear(2025)")?;
+    app.wait_for("7 reviews in 2025")?;
+    Ok(())
+}
+
+#[test]
+fn narrow_viewport_keeps_stats_and_deck_cards_within_window() -> Result<(), String> {
+    let mut app = start_probe::<PopulatedProbe>(390.0, 844.0);
+    app.wait_for("Spanish")?;
+    app.wait_for("id:heatmap-2026-11-12")?;
+
+    let content = app
+        .screen()
+        .layout("id:dashboard-content")?
+        .ok_or("missing dashboard-content")?;
+    assert!(
+        content.bounds.size.width.0 <= 390.0,
+        "dashboard-content overflowed 390pt: {:?}",
+        content.bounds
+    );
+
+    let stats = app
+        .screen()
+        .layout("id:todays-stats")?
+        .ok_or("missing todays-stats")?;
+    assert!(
+        stats.bounds.size.width.0 <= 390.0,
+        "todays-stats overflowed 390pt: {:?}",
+        stats.bounds
+    );
+
+    let reviewed = app
+        .screen()
+        .layout("text:Reviewed today")?
+        .ok_or("missing Reviewed today")?;
+    let streak = app
+        .screen()
+        .layout("text:Current streak")?
+        .ok_or("missing Current streak")?;
+    assert!(
+        streak.bounds.origin.y.0 > reviewed.bounds.origin.y.0,
+        "expected stat cards to wrap at 390pt: reviewed={:?}, streak={:?}",
+        reviewed.bounds,
+        streak.bounds
+    );
+    for label in [
+        "text:Reviewed today",
+        "text:Due today",
+        "text:New available",
+        "text:Current streak",
+    ] {
+        let layout = app
+            .screen()
+            .layout(label)?
+            .ok_or_else(|| format!("missing {label}"))?;
+        assert!(
+            layout.bounds.origin.x.0 >= 0.0
+                && layout.bounds.origin.x.0 + layout.bounds.size.width.0 <= 390.0,
+            "{label} exceeded 390pt viewport: {:?}",
+            layout.bounds
+        );
+    }
+
+    let scroll_wrap = app
+        .screen()
+        .layout("id:heatmap-scroll")?
+        .ok_or("missing heatmap-scroll")?;
+    assert!(
+        scroll_wrap.bounds.size.width.0 <= 390.0 && scroll_wrap.bounds.size.height.0 > 0.0,
+        "heatmap-scroll unexpected bounds at 390pt: {:?}",
+        scroll_wrap.bounds
+    );
+    let heatmap_grid = app
+        .screen()
+        .layout("id:heatmap-grid")?
+        .ok_or("missing heatmap-grid")?;
+    assert!(
+        heatmap_grid.bounds.size.width.0 > 390.0,
+        "expected heatmap-grid to keep full width inside horizontal scroll: {:?}",
+        heatmap_grid.bounds
+    );
+
+    let deck_grid = app
+        .screen()
+        .layout("id:deck-progress-grid")?
+        .ok_or("missing deck-progress-grid")?;
+    assert!(
+        deck_grid.bounds.size.width.0 <= 390.0,
+        "deck-progress-grid overflowed 390pt: {:?}",
+        deck_grid.bounds
+    );
+    Ok(())
+}
+
+#[component]
+fn NewAndEmptyDecksProbe() -> impl IntoElement {
+    let now_ms = utc_noon_ms(2026, 11, 12);
+    let mut snapshot = Snapshot::default();
+    snapshot.decks = vec![
+        deck(1, None, "French", false),
+        deck(2, None, "Empty", false),
+    ];
+    snapshot.cards = vec![card(10, 1, 2, 1, None, false, None)];
+    render_probe(snapshot, Vec::new(), None, 2026, now_ms)
+}
+
+#[test]
+fn deck_review_launches_new_queue_when_only_new_cards_exist_and_disables_empty_deck()
+-> Result<(), String> {
+    let mut app = start_probe::<NewAndEmptyDecksProbe>(1280.0, 800.0);
+    app.wait_for("French")?;
+    assert!(app.screen().shows("1/2 learned"));
+    assert!(app.screen().shows("0/0 learned"));
+    assert!(!app.screen().enabled("role:button[Review Empty]")?);
+    assert!(app.screen().enabled("role:button[Review French]")?);
+    app.press("role:button[Review French]")?;
+    app.wait_for("actions=ReviewDeck { id: 1, queue: New }")?;
+    Ok(())
 }
