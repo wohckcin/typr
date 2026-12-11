@@ -2,6 +2,7 @@
 //! `crate::components` and the tokens.
 
 pub mod column;
+pub mod dashboard;
 pub mod diagnostics;
 pub mod editor;
 pub mod grid;
