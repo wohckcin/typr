@@ -10,3 +10,6 @@ mise.local.toml
 
 # Archify
 .archify/
+
+# Local git worktrees
+.worktrees/
