@@ -7,8 +7,8 @@ use super::core::Record;
 use super::core::{Db, count_of};
 use crate::error::StoreError;
 use crate::model::{
-    DuePrompt, Folded, Grade, Id, NewPrompt, Phase, ReviewRow, SchedulerKind, SettingKey,
-    SettingValue, Stats,
+    DayActivity, DuePrompt, Folded, Grade, Id, NewPrompt, Phase, ReviewRow, SchedulerKind,
+    SettingKey, SettingValue, Stats,
 };
 use crate::schedule::fsrs::{self, Memory, Weights};
 use crate::schedule::{FixedMultiplier, Fsrs, Policy, PromptState, Scheduler};
@@ -476,6 +476,42 @@ impl Db {
                 },
             )
             .map_err(Into::into)
+    }
+
+    /// Real reviews and lapses bucketed by study day within `[from_ms, to_ms)`, ordered oldest
+    /// first.
+    pub fn daily_activity(
+        &self,
+        from_ms: i64,
+        to_ms: i64,
+        offset_ms: i64,
+    ) -> Result<Vec<DayActivity>, StoreError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT
+                 CASE
+                     WHEN (at + ?3 - ?4) < 0 AND (at + ?3 - ?4) % ?5 != 0
+                     THEN ((at + ?3 - ?4) / ?5) - 1
+                     ELSE (at + ?3 - ?4) / ?5
+                 END AS day_idx,
+                 COUNT(*),
+                 COALESCE(SUM(grade = 'forgot'), 0)
+             FROM review_log
+             WHERE phase <> 'learn' AND at >= ?1 AND at < ?2
+             GROUP BY day_idx
+             ORDER BY day_idx ASC",
+        )?;
+        let rows = stmt.query_map(
+            params![from_ms, to_ms, offset_ms, time::ROLLOVER_MS, time::DAY_MS],
+            |row| {
+                let day_idx: i64 = row.get(0)?;
+                Ok(DayActivity::new(
+                    day_idx * time::DAY_MS,
+                    count_of(row.get(1)?),
+                    count_of(row.get(2)?),
+                ))
+            },
+        )?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
     }
 
     /// Every record in the library, as the table an external FSRS optimiser reads.

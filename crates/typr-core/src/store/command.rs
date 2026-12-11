@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use crate::error::StoreError;
 use crate::model::{
-    CardSummary, DuePrompt, Grade, Id, ImportReport, MaskRect, MaskRow, NewPrompt, Phase,
-    ReviewRow, SettingKey, SettingValue, Snapshot, Stats, ViewMode, ViewSpec,
+    CardSummary, DayActivity, DuePrompt, Grade, Id, ImportReport, MaskRect, MaskRow, NewPrompt,
+    Phase, ReviewRow, SettingKey, SettingValue, Snapshot, Stats, ViewMode, ViewSpec,
 };
 
 /// A typed mutation or query. Every command produces exactly one [`Event`].
@@ -229,6 +229,11 @@ pub enum Command {
         from_ms: i64,
         to_ms: i64,
     },
+    DailyActivity {
+        from_ms: i64,
+        to_ms: i64,
+        offset_ms: i64,
+    },
     CardsForView {
         spec: ViewSpec,
     },
@@ -278,6 +283,7 @@ impl Command {
             Command::SetSetting { .. } => "SetSetting",
             Command::History { .. } => "History",
             Command::Stats { .. } => "Stats",
+            Command::DailyActivity { .. } => "DailyActivity",
             Command::CreateView { .. } => "CreateView",
             Command::RenameView { .. } => "RenameView",
             Command::DeleteView { .. } => "DeleteView",
@@ -317,6 +323,7 @@ pub enum Outcome {
     Masks(Vec<MaskRow>),
     Draft(Option<String>),
     Stats(Stats),
+    DailyActivity(Vec<DayActivity>),
     Cards(Vec<CardSummary>),
     Imported(ImportReport),
     Exported,
@@ -340,6 +347,7 @@ impl Outcome {
             | Outcome::New(_)
             | Outcome::Draft(_)
             | Outcome::Stats(_)
+            | Outcome::DailyActivity(_)
             | Outcome::Cards(_) => false,
         }
     }
@@ -389,9 +397,15 @@ mod tests {
             Command::ExportLibrary {
                 target: Default::default(),
             },
+            Command::DailyActivity {
+                from_ms: 0,
+                to_ms: 1,
+                offset_ms: 0,
+            },
         ];
         for command in samples {
             assert!(!command.name().is_empty(), "{command:?}");
         }
+        assert!(!Outcome::DailyActivity(Vec::new()).writes());
     }
 }

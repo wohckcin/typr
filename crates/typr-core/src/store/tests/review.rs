@@ -1492,3 +1492,200 @@ fn a_card_whose_prompts_are_all_learned_today_counts_once_toward_the_daily_cap()
         "the cap counts cards, so one card learned both ways takes one place"
     );
 }
+
+#[test]
+fn daily_activity_is_empty_for_a_fresh_library() {
+    let dir = TempDir::new().expect("temp dir");
+    let db = open_temp(&dir);
+
+    assert_eq!(
+        db.daily_activity(i64::MIN, i64::MAX, 0).expect("activity"),
+        vec![]
+    );
+}
+
+#[test]
+fn daily_activity_counts_real_reviews_and_lapses_and_skips_learning() {
+    let dir = TempDir::new().expect("temp dir");
+    let mut db = open_temp(&dir);
+    let deck = deck(&mut db, "Activity");
+    let card = card(&mut db, deck, "front\n---\nback");
+
+    grade(&mut db, card, "fwd", Grade::Forgot, NOON);
+    grade(&mut db, card, "fwd", Grade::Remembered, NOON + TEN_MINUTES);
+    grade(&mut db, card, "fwd", Grade::Forgot, NOON + 2 * TEN_MINUTES);
+
+    let day = crate::time::study_day(NOON, 0);
+    let activity = db
+        .daily_activity(NOON - HOUR, NOON + HOUR, 0)
+        .expect("activity");
+    assert_eq!(
+        activity,
+        vec![DayActivity::new(day * crate::time::DAY_MS, 2, 1)]
+    );
+
+    let stats = db.stats_for_day(day, 0).expect("stats");
+    assert_eq!(activity[0].reviews, stats.reviews);
+    assert_eq!(activity[0].lapses, stats.lapses);
+
+    let outcome = db
+        .apply(
+            &Command::DailyActivity {
+                from_ms: NOON - HOUR,
+                to_ms: NOON + HOUR,
+                offset_ms: 0,
+            },
+            NOON,
+        )
+        .expect("dispatch");
+    assert_eq!(outcome, Outcome::DailyActivity(activity));
+}
+
+#[test]
+fn daily_activity_buckets_across_rollover_and_offset() {
+    for offset_ms in [2 * HOUR, -5 * HOUR] {
+        let dir = TempDir::new().expect("temp dir");
+        let mut db = open_temp(&dir);
+        let deck = deck(&mut db, "Rollover");
+        let first = card(&mut db, deck, "q1\n---\na1");
+        let second = card(&mut db, deck, "q2\n---\na2");
+
+        let day = crate::time::study_day(NOON, offset_ms);
+        let (rollover, _) = crate::time::study_day_bounds(day, offset_ms);
+        let before_rollover = rollover - 60_000;
+        let at_rollover = rollover;
+
+        grade(&mut db, first, "fwd", Grade::Remembered, before_rollover);
+        grade(&mut db, second, "fwd", Grade::Remembered, at_rollover);
+
+        let activity = db
+            .daily_activity(before_rollover - HOUR, at_rollover + HOUR, offset_ms)
+            .expect("activity");
+        assert_eq!(
+            activity,
+            vec![
+                DayActivity::new((day - 1) * crate::time::DAY_MS, 1, 0),
+                DayActivity::new(day * crate::time::DAY_MS, 1, 0),
+            ],
+            "offset_ms={offset_ms}"
+        );
+        assert_eq!(
+            activity[0].day_epoch_ms,
+            crate::time::study_day(before_rollover, offset_ms) * crate::time::DAY_MS
+        );
+        assert_eq!(
+            activity[1].day_epoch_ms,
+            crate::time::study_day(at_rollover, offset_ms) * crate::time::DAY_MS
+        );
+    }
+
+    // Also verify negative dividend Euclidean bucketing (pre-epoch study day).
+    let dir = TempDir::new().expect("temp dir");
+    let mut db = open_temp(&dir);
+    let deck = deck(&mut db, "PreEpoch");
+    let first = card(&mut db, deck, "q1\n---\na1");
+    let second = card(&mut db, deck, "q2\n---\na2");
+    let day = -5_i64;
+    let offset_ms = 2 * HOUR;
+    let (rollover, _) = crate::time::study_day_bounds(day, offset_ms);
+    let before_rollover = rollover - 60_000;
+    let at_rollover = rollover;
+
+    grade(&mut db, first, "fwd", Grade::Remembered, before_rollover);
+    grade(&mut db, second, "fwd", Grade::Remembered, at_rollover);
+
+    let activity = db
+        .daily_activity(before_rollover - HOUR, at_rollover + HOUR, offset_ms)
+        .expect("activity");
+    assert_eq!(
+        activity,
+        vec![
+            DayActivity::new(
+                crate::time::study_day(before_rollover, offset_ms) * crate::time::DAY_MS,
+                1,
+                0
+            ),
+            DayActivity::new(
+                crate::time::study_day(at_rollover, offset_ms) * crate::time::DAY_MS,
+                1,
+                0
+            ),
+        ]
+    );
+}
+
+#[test]
+fn daily_activity_honors_half_open_range_and_uses_review_log_at_index() {
+    let dir = TempDir::new().expect("temp dir");
+    let mut db = open_temp(&dir);
+    let deck = deck(&mut db, "Range");
+    let c1 = card(&mut db, deck, "1\n---\n1");
+    let c2 = card(&mut db, deck, "2\n---\n2");
+    let c3 = card(&mut db, deck, "3\n---\n3");
+    let c4 = card(&mut db, deck, "4\n---\n4");
+
+    let from_ms = NOON;
+    let to_ms = NOON + 4 * DAY;
+
+    grade(&mut db, c1, "fwd", Grade::Remembered, from_ms - 1);
+    grade(&mut db, c2, "fwd", Grade::Remembered, from_ms);
+    grade(&mut db, c3, "fwd", Grade::Remembered, to_ms - 1);
+    grade(&mut db, c4, "fwd", Grade::Remembered, to_ms);
+
+    let activity = db.daily_activity(from_ms, to_ms, 0).expect("activity");
+    let total_reviews: u32 = activity.iter().map(|entry| entry.reviews).sum();
+    assert_eq!(total_reviews, 2);
+    assert_eq!(
+        activity,
+        vec![
+            DayActivity::new(
+                crate::time::study_day(from_ms, 0) * crate::time::DAY_MS,
+                1,
+                0
+            ),
+            DayActivity::new(
+                crate::time::study_day(to_ms - 1, 0) * crate::time::DAY_MS,
+                1,
+                0
+            ),
+        ]
+    );
+
+    let mut stmt = db
+        .connection_for_test()
+        .prepare(
+            "EXPLAIN QUERY PLAN
+             SELECT
+                 CASE
+                     WHEN (at + ?3 - ?4) < 0 AND (at + ?3 - ?4) % ?5 != 0
+                     THEN ((at + ?3 - ?4) / ?5) - 1
+                     ELSE (at + ?3 - ?4) / ?5
+                 END AS day_idx,
+                 COUNT(*),
+                 COALESCE(SUM(grade = 'forgot'), 0)
+             FROM review_log
+             WHERE phase <> 'learn' AND at >= ?1 AND at < ?2
+             GROUP BY day_idx
+             ORDER BY day_idx ASC",
+        )
+        .expect("prepare explain");
+    let details: Vec<String> = stmt
+        .query_map(
+            rusqlite::params![
+                from_ms,
+                to_ms,
+                0_i64,
+                crate::time::ROLLOVER_MS,
+                crate::time::DAY_MS
+            ],
+            |row| row.get::<_, String>(3),
+        )
+        .expect("query explain")
+        .collect::<Result<Vec<_>, _>>()
+        .expect("collect explain");
+    let plan = details.join("\n");
+    assert!(
+        plan.contains("review_log_at"),
+        "expected query plan to use review_log_at index, got:\n{plan}"
+    );
+}

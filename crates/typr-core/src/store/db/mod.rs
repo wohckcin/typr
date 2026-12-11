@@ -138,6 +138,13 @@ impl Db {
                 reviews: self.review_count(*card)?,
             }),
             Command::Stats { from_ms, to_ms } => Ok(Outcome::Stats(self.stats(*from_ms, *to_ms)?)),
+            Command::DailyActivity {
+                from_ms,
+                to_ms,
+                offset_ms,
+            } => Ok(Outcome::DailyActivity(
+                self.daily_activity(*from_ms, *to_ms, *offset_ms)?,
+            )),
 
             Command::CardsForView { spec } => Ok(Outcome::Cards(self.cards_for_view(spec)?)),
             Command::CreateView { spec, name } => self.create_view(spec, name),

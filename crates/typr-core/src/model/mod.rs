@@ -562,6 +562,26 @@ pub struct Stats {
     pub lapses: u32,
 }
 
+/// Real reviews and lapses bucketed into one study day.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct DayActivity {
+    pub day_epoch_ms: i64,
+    pub reviews: u32,
+    pub lapses: u32,
+}
+
+impl DayActivity {
+    /// One study day's activity counts anchored at `day_epoch_ms`.
+    pub fn new(day_epoch_ms: i64, reviews: u32, lapses: u32) -> Self {
+        Self {
+            day_epoch_ms,
+            reviews,
+            lapses,
+        }
+    }
+}
+
 /// One row of a card's history, learning cycles included.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
