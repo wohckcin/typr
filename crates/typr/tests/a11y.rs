@@ -9,6 +9,7 @@
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
+use typr::pages::dashboard::dashboard;
 use typr::pages::diagnostics::{SlowCommand, diagnostics};
 use typr::pages::editor as card_editor;
 use typr::pages::history::{Record, history};
@@ -93,6 +94,32 @@ fn DiagnosticsScreen() -> impl IntoElement {
     )
 }
 
+#[component]
+fn DashboardScreen() -> impl IntoElement {
+    use typr_core::model::DayActivity;
+    use typr_core::time::DAY_MS;
+
+    typr::ui::tokens::install();
+    let jan1_2026 = 20_454 * DAY_MS;
+    let now_ms = jan1_2026 + 10 * DAY_MS + 12 * 60 * 60 * 1000;
+
+    let mut snap = snapshot();
+    snap.cards[0].prompts = 2;
+    snap.cards[0].unscheduled = 1;
+    snap.cards[0].due_at = Some(now_ms - 1_000);
+
+    dashboard(
+        signal(snap),
+        signal(vec![DayActivity::new(jan1_2026 + DAY_MS, 5, 0)]),
+        signal(Some(1)),
+        signal(2026),
+        computed(|| false),
+        move || now_ms,
+        0,
+        |_| {},
+    )
+}
+
 /// Moves the keyboard around a screen and confirms it still shows what it showed: a stop that
 /// throws or tears the screen down fails here.
 fn keyboard_pass(app: &mut Headless, landmark: &str) -> Result<(), String> {
@@ -166,6 +193,21 @@ fn the_diagnostics_screen_names_its_controls_and_survives_the_keyboard() -> Resu
     app.wait_for("role:button[Export]")?;
     app.wait_for("text:/SaveCard · 240 ms/")?;
     keyboard_pass(&mut app, "Slow commands")
+}
+
+#[test]
+fn the_dashboard_names_its_controls_and_survives_the_keyboard() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<DashboardScreen>())).unwrap();
+    for selector in [
+        "role:button[Review]",
+        "role:button[Study new]",
+        "label:Activity year",
+        "role:button[Open Spanish]",
+        "role:button[Review Spanish]",
+    ] {
+        app.wait_for(selector)?;
+    }
+    keyboard_pass(&mut app, "Activity")
 }
 
 #[test]

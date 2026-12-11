@@ -564,6 +564,7 @@ fn heatmap_section(
                 .flex_wrap()
                 .items_baseline()
                 .gap_2()
+                .min_w_0()
                 .child(
                     text("Activity")
                         .text_base()
@@ -670,6 +671,7 @@ fn heatmap_section(
 
     let mut legend = view()
         .flex_row()
+        .flex_wrap()
         .items_center()
         .justify_end()
         .gap(tokens::heatmap_cell_gap())
@@ -750,13 +752,7 @@ fn deck_progress_section(
             )
             .child(review_button);
 
-        let mut card = surface()
-            .w_full()
-            .gap_2()
-            .on_mouse_enter(move |_: &MouseEvent| hovered.set(true))
-            .on_mouse_leave(move |_: &MouseEvent| hovered.set(false))
-            .child(header);
-
+        let mut top = view().gap_2().child(header);
         if deck.due > 0 || deck.new_cards > 0 {
             let mut badges = view().flex_row().flex_wrap().gap_1();
             if deck.due > 0 {
@@ -765,10 +761,11 @@ fn deck_progress_section(
             if deck.new_cards > 0 {
                 badges = badges.child(badge().label(format!("{} new", deck.new_cards)));
             }
-            card = card.child(badges);
+            top = top.child(badges);
         }
 
-        let card = card
+        let bottom = view()
+            .gap_2()
             .child(
                 progress()
                     .value(deck.mastery_pct)
@@ -783,6 +780,16 @@ fn deck_progress_section(
                     .text_xs()
                     .text_color(tokens::muted_foreground),
             );
+
+        let card = surface()
+            .w_full()
+            .h_full()
+            .justify_between()
+            .gap_3()
+            .on_mouse_enter(move |_: &MouseEvent| hovered.set(true))
+            .on_mouse_leave(move |_: &MouseEvent| hovered.set(false))
+            .child(top)
+            .child(bottom);
 
         grid = grid.child(
             view()

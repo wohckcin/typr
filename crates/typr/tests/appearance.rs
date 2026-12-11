@@ -19,6 +19,7 @@ use typr_core::session::{Entry, Queue, Session};
 use typr::components::embed::embedded;
 use typr::components::sidebar::{Action, Group, Item, Sidebar, sidebar};
 use typr::pages::column::column;
+use typr::pages::dashboard::dashboard;
 use typr::pages::diagnostics::{SlowCommand, diagnostics};
 use typr::pages::editor::editor;
 use typr::pages::grid::{Tile, grid};
@@ -344,6 +345,47 @@ fn EmbedScreen() -> impl IntoElement {
     embedded("Body of the note", Vec::new(), "Note".to_owned())
 }
 
+#[component]
+fn DashboardScreen() -> impl IntoElement {
+    use typr_core::model::{CardSummary, DayActivity, Deck};
+    use typr_core::time::DAY_MS;
+
+    typr::ui::tokens::install();
+    // 2026-01-01 UTC midnight = 20454 * DAY_MS (days_from_civil(2026, 1, 1) = 20454).
+    let jan1_2026 = 20_454 * DAY_MS;
+    let now_ms = jan1_2026 + 10 * DAY_MS + 12 * 60 * 60 * 1000;
+
+    let mut card = CardSummary::default();
+    card.id = 1;
+    card.deck = 1;
+    card.prompts = 2;
+    card.unscheduled = 1;
+    card.due_at = Some(now_ms - 1_000);
+
+    let mut snapshot = Snapshot::default();
+    snapshot.decks = vec![Deck::new(1, "Spanish")];
+    snapshot.cards = vec![card];
+
+    // 2026-01-01 stays empty (level 0); Jan 2..=5 hit levels 1..=4.
+    let activity = vec![
+        DayActivity::new(jan1_2026 + DAY_MS, 3, 0),
+        DayActivity::new(jan1_2026 + 2 * DAY_MS, 10, 0),
+        DayActivity::new(jan1_2026 + 3 * DAY_MS, 20, 1),
+        DayActivity::new(jan1_2026 + 4 * DAY_MS, 35, 0),
+    ];
+
+    dashboard(
+        signal(snapshot),
+        signal(activity),
+        signal(Some(1)),
+        signal(2026),
+        computed(|| false),
+        move || now_ms,
+        0,
+        |_| {},
+    )
+}
+
 check!(
     appearance_sidebar,
     "sidebar",
@@ -533,6 +575,59 @@ check!(
     "text:Body of the note",
     Token::Foreground
 );
+check!(
+    appearance_dashboard,
+    "dashboard",
+    DashboardScreen,
+    "text:Reviewed today",
+    Token::MutedForeground
+);
+check!(
+    appearance_dashboard_activity,
+    "dashboard activity",
+    DashboardScreen,
+    "text:Activity",
+    Token::Foreground
+);
+
+#[test]
+fn appearance_dashboard_heatmap_levels() {
+    use std::collections::HashSet;
+
+    let level_cells = [
+        "id:heatmap-2026-01-01",
+        "id:heatmap-2026-01-02",
+        "id:heatmap-2026-01-03",
+        "id:heatmap-2026-01-04",
+        "id:heatmap-2026-01-05",
+    ];
+    let mut light_fills = Vec::with_capacity(5);
+    let mut dark_fills = Vec::with_capacity(5);
+
+    for selector in level_cells {
+        let light = fill::<DashboardScreen>(ColorScheme::Light, selector)
+            .unwrap_or_else(|| panic!("{selector} has no fill in light"));
+        let dark = fill::<DashboardScreen>(ColorScheme::Dark, selector)
+            .unwrap_or_else(|| panic!("{selector} has no fill in dark"));
+        assert_ne!(
+            light, dark,
+            "{selector} resolved to the same colour in light and dark"
+        );
+        light_fills.push(light);
+        dark_fills.push(dark);
+    }
+
+    assert_eq!(
+        light_fills.iter().copied().collect::<HashSet<_>>().len(),
+        5,
+        "heatmap levels 0..=4 should be distinct in light: {light_fills:?}"
+    );
+    assert_eq!(
+        dark_fills.iter().copied().collect::<HashSet<_>>().len(),
+        5,
+        "heatmap levels 0..=4 should be distinct in dark: {dark_fills:?}"
+    );
+}
 
 #[component]
 fn TrashScreen() -> impl IntoElement {
@@ -658,6 +753,7 @@ check!(
 fn every_screen_has_a_light_and_dark_check() {
     let checked = [
         "column",
+        "dashboard",
         "diagnostics",
         "editor",
         "grid",

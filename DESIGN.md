@@ -23,6 +23,15 @@ No fill slides to the current row. A slide needs each row's measured offset, and
 row geometry, so it would add a measurement layer for one transition that a fill change already
 explains. The line is revisited if the sidebar measures its rows for another reason.
 
+## Dashboard
+
+| Change | Motion | Reduced motion | Kind |
+|---|---|---|---|
+| Heatmap cell hover | `ui::tooltip` fade and scale from `ENTER_SCALE`, `delay 300ms`, `INSTANT` | instant (no transition) | plays |
+| Deck progress bars | `ui::progress` fill tone transition `FAST` (`180ms`), determinate width follows layout | instant (no transition) | plays |
+| Deck card hover `"Review"` action | `opacity` reveal on hover/`focus_within`, no transition | n/a | no motion |
+| Stats strip and heatmap grid cells | none: draw immediately from the snapshot and query result | n/a | no motion |
+
 ## Library and card grid
 
 | Change | Motion | Reduced motion | Kind |
@@ -109,12 +118,12 @@ explains. The line is revisited if the sidebar measures its rows for another rea
 
 ## Shared controls and overlays
 
-`ui::dialog` plays in the running app (command palette and shortcut panel). `ui::progress` and `ui::tooltip` are Phase 1 primitives exercised in `crates/typr/tests/ui_gallery.rs` until Phases 4 and 6 wire them into screens.
+`ui::dialog` plays in the running app (command palette and shortcut panel). `ui::progress` and `ui::tooltip` are now live in Study (Phase 4) and Dashboard (Phase 6), alongside `crates/typr/tests/ui_gallery.rs`.
 
 | Change | Motion | Reduced motion | Kind |
 |---|---|---|---|
-| Progress indicator updates | tone fill colour transitions at `FAST` (`180ms`, via `transition_all`); determinate width follows `nsh_base::progress` layout directly (no width motion) | instant (no transition) | plays in `ui_gallery` |
-| Tooltip shows and hides | `transition_all` fade and scale from/to `ENTER_SCALE` at `0.0` opacity, `INSTANT` (in `ui::tooltip`) | instant (no transition) | plays in `ui_gallery` |
+| Progress indicator updates | tone fill colour transitions at `FAST` (`180ms`, via `transition_all`); determinate width follows `nsh_base::progress` layout directly (no width motion) | instant (no transition) | plays |
+| Tooltip shows and hides | `transition_all` fade and scale from/to `ENTER_SCALE` at `0.0` opacity, `INSTANT` (in `ui::tooltip`) | instant (no transition) | plays |
 | Centered dialog opens and closes | `nsh/base`'s `ModalAnimation::Fade` (in `ui::dialog`) | `ModalAnimation::None` (instant) | plays |
 
 ## Elements
@@ -140,6 +149,7 @@ base element owns the keyboard model, the states it reports and what a screen re
 | Child decks | tiles with a `2pt` stacked rim | `components/child_decks.rs` |
 | Selection bar | the app's buttons in a floating pill | `components/selection_bar.rs` |
 | Card table | base `data_table` with sortable columns (virtualised) | `ui/components/data_table.rs`, `pages/table.rs` |
+| Dashboard | `surface` stat cards, `select` year picker, `tooltip`-wrapped heatmap cells, `progress` bars, `badge` counts, and `tile` / `button` deck actions | `pages/dashboard.rs` |
 | Buttons, icon buttons, dashed cards, and tiles | `button` under the app's props | `ui/components/button.rs`, `ui/components/surface.rs` |
 
 Hand-built, and why:
@@ -182,6 +192,8 @@ theme, not the desktop's, drew each). The host's default window is phone-sized; 
 | Editor (Phase 5) | passed on real-app captures taken after the even-split change, each opened and looked at (`.superpowers/sdd/2026-12-08-mochi-ui-phase-5-card-editor/screens/`): modal, modal with the info drawer, modal on a 60-paragraph card, full screen and Column inline, at 1920 × 1080 and 960 × 640, light and dark (20 frames). The modal is 780 pt over the dimmed grid and stays inside 85% of the window on the long card, which scrolls inside; the toolbar is compact and not stretched; the info drawer is 280 pt and inside the modal (a first capture showed it clipped out, fixed by letting the panes shrink with `min_w_0`); Split starts at 50/50 and the source soft-wraps, so long lines do not clip; full screen is a centred column about 708 pt wide with the drawer beside it; Column shows the editor inline with Expand and no Close. Even split is asserted headlessly for the modal, full screen and Column inline at 1920 × 1080 (`tests/shell.rs`), not at 960 or 390. At 960 × 640 the modal with the drawer open is taller than the 85% cap, so `Attach image…` and the end of the history sit below the fold inside the modal's scroll, and in Column the header and the toolbar wrap to two rows. With the drawer open at 1920 the source is about 225 pt and the toolbar wraps to two rows (wraps, nothing clips) |
 | Editor (Phase 5), 390 pt | viewed in light only (modal, modal with drawer, modal on the long card, full screen, Column). **Modal alone: usable**, with the header wrapped to three rows and a narrow source beside the preview. **Modal with the drawer open: broken**, the source collapses to a sliver, the preview label and cards squeeze to a few points wide and the toolbar buttons overlap the drawer's headings. **Full screen: broken**, the panes run past the window edge and the preview breaks mid-word into single letters. **Column: the editor is not on screen**, only the card list shows. Not fixed; the same minimum-window finding as the row below. Dark at 390 pt was not captured |
 | Editor (Phase 5), known limits | Column's find-in-card row was removed (the card pane is now an editor); an inline editor remounts when the snapshot changes, so the caret is lost; the modal is capped at 85% of the overlay; the Escape guard window is 100 ms (`escape_outcome`); the `1.8` line-height is not applied (`ui::editor` has no line-height prop); the modal has no `ENTER_SCALE` entrance; `Hide text` does not wrap a selection; the `s` Save and rectangle bindings stay unwired. New token: `diagram_min_height` 300 pt (the diagram editor's minimum height) |
+| Dashboard (Phase 6) | passed on real-app captures taken after the row-alignment and wrap fixes, each opened and inspected (`.superpowers/sdd/2026-12-11-mochi-ui-phase-6-dashboard-heatmap/screens/`): fresh empty library (`Flashcards` and `Notes` at `0/0 learned`, `No reviews yet`, disabled `Review`/`Study new`) and seeded library (18 reviews today, 89% recall, 9 due, 3 new, 6-day streak, 354 reviews across levels `0..=4`, 5 decks), in Light and Dark at `1920 × 1080` and `960 × 640`. At `1920 × 1080`, all 4 stat cards sit on one row, all 53 heatmap weeks (`Jan`–`Dec`) and the `Less`–`More` legend fit inside the centered `960pt` column, and deck cards in the same row match height with aligned progress bars and learned counts (first capture showed badge-less `Empty deck` shorter than `Biology`/`History`; fixed with `.h_full().justify_between()`). At `960 × 640`, 3 stat cards fit on row 1 with `Current streak` wrapping cleanly to row 2, and the heatmap scrolls horizontally inside `heatmap-scroll` without overflowing the card |
+| Dashboard (Phase 6), 390 pt | viewed in Light and Dark, empty and seeded, with the 240 pt sidebar open (`150 pt` left for the dashboard pane). A first capture showed the `Less…More` legend overflowing the left edge of the Activity card; fixed with `.flex_wrap()` on the legend and `.min_w_0()` on the Activity title row so the legend wraps cleanly inside the card. With the 240 pt sidebar open at `390 pt`, the `180 pt` `stat_card_min_width()` cards and single-span `354 reviews in 2026` / `195 reviews in 30 days` strings still clip at the right window edge (the same minimum-window limit as Editor and Settings; standalone `390 pt` without the sidebar is verified within bounds in `tests/dashboard.rs`) |
 | Minimum window size | **failed, not fixed**: at 390 pt the editor's columns (Phase 5, see the 390 pt row above: the modal alone is usable, the modal with the drawer and full screen are broken, Column shows no editor), the study buttons ("Remembered") and settings' paths and toggle label clip |
 | Hover, pressed, focus rings | not checked in pictures (a still shows none); `desktop.test.tsx` covers hover and press |
 | Sidebar footer (`sidebar-restyle`) | passed at 1920 × 1080 and 390 × 600, light and dark: the state row is the foot of the column under one hairline, the dot is visible on both backgrounds, nothing is pushed out of the short column; the dot is a second cue beside the text and the tone |

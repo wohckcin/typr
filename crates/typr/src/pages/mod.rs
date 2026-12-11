@@ -20,6 +20,7 @@ pub mod trash;
 /// page added here without a light/dark check fails by name.
 pub const NAMES: &[&str] = &[
     "column",
+    "dashboard",
     "diagnostics",
     "editor",
     "grid",
