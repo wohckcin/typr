@@ -27,7 +27,7 @@ use typr::pages::history::{Record, history};
 use typr::pages::keymap::{Mode, jump_items, jump_to_page, panel};
 use typr::pages::list::list;
 use typr::pages::notebook::notebook;
-use typr::pages::settings::{LibraryInfo, Values, settings};
+use typr::pages::settings::{LibraryInfo, SettingsContext, Values, settings};
 use typr::pages::study::study;
 use typr::pages::table::table;
 use typr::ui::toast::Toasts;
@@ -291,14 +291,13 @@ fn SettingsScreen() -> impl IntoElement {
     typr::ui::tokens::install();
     settings(
         Values::new(20),
-        {
+        SettingsContext::new({
             let mut info = LibraryInfo::default();
             info.database = PathBuf::from("/tmp/typr/typr.sqlite3");
             info
-        },
+        }),
+        |_, _| {},
         |_| {},
-        || {},
-        || {},
         || {},
     )
 }

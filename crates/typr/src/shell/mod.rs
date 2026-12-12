@@ -41,7 +41,7 @@ use crate::pages::library::{
 };
 use crate::pages::list::list;
 use crate::pages::notebook::notebook;
-use crate::pages::settings::{LibraryInfo, Values, settings};
+use crate::pages::settings::{LibraryInfo, SettingsContext, TransferAction, Values, settings};
 use crate::pages::study::ReviewAction;
 use crate::pages::table::table;
 use crate::ui::{
@@ -636,22 +636,63 @@ pub fn shell_over(
                     .into_element()
             }
             Screen::Settings => {
-                let cap = snapshot_signal.get_untracked().settings.new_per_day;
-                let mut values = Values::new(cap);
+                let current_settings = snapshot_signal.with_untracked(|s| s.settings.clone());
+                let mut values = Values::from_settings(&current_settings);
                 values.theme = theme;
-                let bridge = bridge.clone();
+                let mut ctx = SettingsContext::new(library.clone());
+                ctx.decks.set(live_decks.get_untracked());
+                ctx.stopped = stopped;
+                ctx.slow = slow;
+                let bridge_setting = bridge.clone();
+                let bridge_transfer = bridge.clone();
+                let attachments = library.attachments.clone();
                 settings(
                     values,
-                    library.clone(),
-                    move |cap| {
-                        bridge.apply(Command::SetSetting {
-                            key: SettingKey::NewPerDay,
-                            value: SettingValue::Number(cap),
-                        });
+                    ctx,
+                    move |key, value| {
+                        // `bind_theme` writes and applies `SettingKey::Theme` from `theme`.
+                        if key != SettingKey::Theme {
+                            bridge_setting.apply(Command::SetSetting { key, value });
+                        }
                     },
-                    import.clone(),
-                    export.clone(),
-                    move || screen.set(Screen::Diagnostics),
+                    move |action| match action {
+                        TransferAction::ImportArchive => {
+                            bridge_transfer.spawn_import(attachments.clone(), results)
+                        }
+                        TransferAction::ExportLibrary => bridge_transfer.spawn_export(results),
+                        TransferAction::ImportCsv(deck) => {
+                            bridge_transfer.spawn_deck_import(deck, false, results)
+                        }
+                        TransferAction::ExportCsv(deck) => {
+                            let name = snapshot_signal
+                                .with_untracked(|s| {
+                                    s.decks
+                                        .iter()
+                                        .find(|d| d.id == deck)
+                                        .map(|d| d.name.clone())
+                                })
+                                .unwrap_or_default();
+                            bridge_transfer.spawn_deck_export(deck, name, false, results);
+                        }
+                        TransferAction::ImportMarkdown(deck) => {
+                            bridge_transfer.spawn_deck_import(deck, true, results)
+                        }
+                        TransferAction::ExportMarkdown(deck) => {
+                            let name = snapshot_signal
+                                .with_untracked(|s| {
+                                    s.decks
+                                        .iter()
+                                        .find(|d| d.id == deck)
+                                        .map(|d| d.name.clone())
+                                })
+                                .unwrap_or_default();
+                            bridge_transfer.spawn_deck_export(deck, name, true, results);
+                        }
+                    },
+                    move || {
+                        state.select(&"home".into());
+                        screen.set(Screen::Dashboard);
+                    },
                 )
                 .into_element()
             }

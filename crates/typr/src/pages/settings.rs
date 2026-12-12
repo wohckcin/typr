@@ -1,69 +1,276 @@
-//! The settings screen, grouped as Review, Appearance and Library. A setting is checked before it is
-//! accepted; a refused value keeps the previous one and names the setting and its limit.
+//! The two-pane Mochi settings modal: left section rail (`Account`, `General`, `Review & FSRS`,
+//! `Shortcuts`, `Import & Export`, `Library & Diagnostics`) and right `550pt` scrollable content
+//! pane exposing all nine `typr-core` [`SettingKey`]s, embedded keymap shortcuts, deck-scoped
+//! import/export, and untruncated library paths with diagnostics.
 //!
 //! Persistence to the library database is not part of this screen: accepted values are reported
-//! through callbacks, and the caller stores them. The Library group reports the file itself — its
-//! path, schema version, size, the attachments folder and the log path — each with a control that
-//! shows it in the file manager, plus the import and export actions.
+//! through `on_setting`, transfer requests through `on_transfer`, and dismissal through `on_close`.
 
 use std::path::PathBuf;
-use std::rc::Rc;
 
 use nsh_core::prelude::*;
-use typr_core::model::{MAX_NEW_PER_DAY, Theme};
+use typr_core::model::{
+    DEFAULT_WEIGHTS, Id, MAX_LEARNING_STEP_MINUTES, MAX_MAX_INTERVAL_DAYS, MAX_NEW_PER_DAY,
+    MAX_PREVIEW_FONT_SIZE, MAX_RETENTION, MIN_LEARNING_STEP_MINUTES, MIN_MAX_INTERVAL_DAYS,
+    MIN_NEW_PER_DAY, MIN_PREVIEW_FONT_SIZE, MIN_RETENTION, SchedulerKind, SettingKey, SettingValue,
+    Settings, Theme, WEIGHT_COUNT,
+};
 use typr_core::store::Db;
 
+use crate::keymap::Surface;
+use crate::pages::diagnostics::{SlowCommand, stoppage_message};
+use crate::pages::keymap::{Mode, panel};
 use crate::ui::{
-    button::{Variant, action, button},
-    input::{InputValueChange, input},
-    rows::{rows, setting_row},
+    button::{Variant, button, icon_button},
+    icons::{self, IconSize, Lucide},
+    input::{InputSubmit, InputValueChange, input},
+    rows::list_row,
+    select::{SelectItem, select},
+    separator::{Orientation, separator},
     size::Size,
-    status::badge,
+    status::{BadgeTone, badge},
+    surface::surface,
     toggle::{ToggleVariant, toggle, toggle_group},
     tokens,
 };
 
-/// The values the screen edits. Each is a signal the caller owns.
+/// Which section of the two-pane Settings modal is shown.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SettingsSection {
+    Account,
+    #[default]
+    General,
+    Review,
+    Shortcuts,
+    ImportExport,
+    Library,
+}
+
+impl SettingsSection {
+    const ALL: [Self; 6] = [
+        Self::Account,
+        Self::General,
+        Self::Review,
+        Self::Shortcuts,
+        Self::ImportExport,
+        Self::Library,
+    ];
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Account => "Account",
+            Self::General => "General",
+            Self::Review => "Review & FSRS",
+            Self::Shortcuts => "Shortcuts",
+            Self::ImportExport => "Import & Export",
+            Self::Library => "Library & Diagnostics",
+        }
+    }
+
+    fn icon(self) -> icons::Icon {
+        match self {
+            Self::Account => Lucide::User,
+            Self::General => Lucide::SlidersHorizontal,
+            Self::Review => Lucide::Clock,
+            Self::Shortcuts => Lucide::Keyboard,
+            Self::ImportExport => Lucide::ArrowLeftRight,
+            Self::Library => Lucide::Database,
+        }
+    }
+}
+
+/// Transfer actions initiated from the Import & Export section.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TransferAction {
+    ImportArchive,
+    ExportLibrary,
+    ImportCsv(Id),
+    ExportCsv(Id),
+    ImportMarkdown(Id),
+    ExportMarkdown(Id),
+}
+
+/// Live shell and library context passed into [`settings`].
+#[derive(Clone)]
+pub struct SettingsContext {
+    pub library: LibraryInfo,
+    pub decks: Signal<Vec<(Id, String)>>,
+    pub stopped: Signal<bool>,
+    pub slow: Signal<Vec<SlowCommand>>,
+    pub initial_section: SettingsSection,
+}
+
+impl SettingsContext {
+    /// Context for `library` with empty decks/slow commands, healthy worker state, and [`SettingsSection::General`].
+    pub fn new(library: LibraryInfo) -> Self {
+        Self {
+            library,
+            decks: signal(Vec::new()),
+            stopped: signal(false),
+            slow: signal(Vec::new()),
+            initial_section: SettingsSection::default(),
+        }
+    }
+}
+
+/// The values the settings screen edits. Each field is a signal owned by the caller.
 ///
-/// Built by [`Values::new`] alone: its fields are signals created under the caller's owner, so a
-/// `Default` would make values nobody created.
+/// Built by [`Values::new`] or [`Values::from_settings`].
 #[derive(Clone, Copy)]
 #[non_exhaustive]
 pub struct Values {
-    /// The typed cap, as the user wrote it.
-    pub cap_text: Signal<String>,
-    /// The cap in force: the last accepted value.
-    pub cap: Signal<u32>,
-    /// The appearance in force. The caller replaces this with its own signal to store and apply it.
     pub theme: Signal<Theme>,
-    /// The refusal shown under the cap, if the last edit was refused.
+    pub preview_font_size: Signal<u32>,
+    pub preview_font_size_text: Signal<String>,
+    pub preview_font_size_error: Signal<Option<SharedString>>,
+    pub cap: Signal<u32>,
+    pub cap_text: Signal<String>,
     pub refusal: Signal<Option<SharedString>>,
+    pub scheduler: Signal<SchedulerKind>,
+    pub learning_step: Signal<u32>,
+    pub learning_step_text: Signal<String>,
+    pub learning_step_error: Signal<Option<SharedString>>,
+    pub max_interval: Signal<u32>,
+    pub max_interval_text: Signal<String>,
+    pub max_interval_error: Signal<Option<SharedString>>,
+    pub reverse_default: Signal<bool>,
+    pub retention: Signal<u32>,
+    pub retention_text: Signal<String>,
+    pub retention_error: Signal<Option<SharedString>>,
+    pub weights: Signal<Vec<f64>>,
+    pub weights_text: Signal<String>,
+    pub weights_error: Signal<Option<SharedString>>,
 }
 
 impl Values {
-    /// Values starting at `cap`.
+    /// Default values starting with `cap` as the daily new-card limit.
     pub fn new(cap: u32) -> Self {
+        let mut settings = Settings::default();
+        settings.new_per_day = cap;
+        Self::from_settings(&settings)
+    }
+
+    /// Initializes editable signals from `settings`.
+    pub fn from_settings(settings: &Settings) -> Self {
+        let weights_text = SettingValue::Weights(settings.weights.clone()).text();
         Self {
-            cap_text: signal(cap.to_string()),
-            cap: signal(cap),
-            theme: signal(Theme::default()),
+            theme: signal(settings.theme),
+            preview_font_size: signal(settings.preview_font_size),
+            preview_font_size_text: signal(settings.preview_font_size.to_string()),
+            preview_font_size_error: signal(None),
+            cap: signal(settings.new_per_day),
+            cap_text: signal(settings.new_per_day.to_string()),
             refusal: signal(None),
+            scheduler: signal(settings.scheduler),
+            learning_step: signal(settings.learning_step_minutes),
+            learning_step_text: signal(settings.learning_step_minutes.to_string()),
+            learning_step_error: signal(None),
+            max_interval: signal(settings.max_interval_days),
+            max_interval_text: signal(settings.max_interval_days.to_string()),
+            max_interval_error: signal(None),
+            reverse_default: signal(settings.reverse_default),
+            retention: signal(settings.retention),
+            retention_text: signal(settings.retention.to_string()),
+            retention_error: signal(None),
+            weights: signal(settings.weights.clone()),
+            weights_text: signal(weights_text),
+            weights_error: signal(None),
+        }
+    }
+
+    /// Validates and commits the draft text for `key`; on refusal, preserves the previous accepted
+    /// value, resets the draft text to it, and records the refusal message.
+    pub fn accept(&self, key: SettingKey) -> Option<SettingValue> {
+        match key {
+            SettingKey::PreviewFontSize => self.accept_u32(
+                key,
+                self.preview_font_size,
+                self.preview_font_size_text,
+                self.preview_font_size_error,
+            ),
+            SettingKey::NewPerDay => self.accept_u32(key, self.cap, self.cap_text, self.refusal),
+            SettingKey::LearningStepMinutes => self.accept_u32(
+                key,
+                self.learning_step,
+                self.learning_step_text,
+                self.learning_step_error,
+            ),
+            SettingKey::MaxIntervalDays => self.accept_u32(
+                key,
+                self.max_interval,
+                self.max_interval_text,
+                self.max_interval_error,
+            ),
+            SettingKey::Retention => self.accept_u32(
+                key,
+                self.retention,
+                self.retention_text,
+                self.retention_error,
+            ),
+            SettingKey::Weights => {
+                let typed = self.weights_text.get_untracked();
+                match check_setting(SettingKey::Weights, &typed) {
+                    Ok(SettingValue::Weights(parsed)) => {
+                        let canonical = SettingValue::Weights(parsed.clone());
+                        self.weights.set(parsed);
+                        self.weights_text.set(canonical.text());
+                        self.weights_error.set(None);
+                        Some(canonical)
+                    }
+                    Ok(_) => None,
+                    Err(reason) => {
+                        let fallback = SettingValue::Weights(self.weights.get_untracked()).text();
+                        self.weights_text.set(fallback);
+                        self.weights_error.set(Some(reason.into()));
+                        None
+                    }
+                }
+            }
+            SettingKey::Theme => Some(SettingValue::Theme(self.theme.get_untracked())),
+            SettingKey::Scheduler => Some(SettingValue::Scheduler(self.scheduler.get_untracked())),
+            SettingKey::ReverseDefault => {
+                Some(SettingValue::Flag(self.reverse_default.get_untracked()))
+            }
+        }
+    }
+
+    fn accept_u32(
+        &self,
+        key: SettingKey,
+        value_sig: Signal<u32>,
+        text_sig: Signal<String>,
+        error_sig: Signal<Option<SharedString>>,
+    ) -> Option<SettingValue> {
+        let typed = text_sig.get_untracked();
+        match check_setting(key, &typed) {
+            Ok(SettingValue::Number(value)) => {
+                value_sig.set(value);
+                text_sig.set(value.to_string());
+                error_sig.set(None);
+                Some(SettingValue::Number(value))
+            }
+            Ok(_) => None,
+            Err(reason) => {
+                text_sig.set(value_sig.get_untracked().to_string());
+                error_sig.set(Some(reason.into()));
+                None
+            }
         }
     }
 
     /// Takes the typed cap if it passes; otherwise keeps the previous one and states why.
     pub fn accept_cap(&self) {
-        let typed = self.cap_text.get_untracked();
-        match check_new_card_cap(&typed) {
-            Ok(value) => {
-                self.cap.set(value);
-                self.refusal.set(None);
-            }
-            Err(reason) => {
-                self.cap_text.set(self.cap.get_untracked().to_string());
-                self.refusal.set(Some(reason.into()));
-            }
-        }
+        let _ = self.accept(SettingKey::NewPerDay);
+    }
+
+    /// Resets FSRS weights to [`DEFAULT_WEIGHTS`], clearing any draft error and returning the value.
+    pub fn reset_weights(&self) -> SettingValue {
+        let defaults = DEFAULT_WEIGHTS.to_vec();
+        let value = SettingValue::Weights(defaults.clone());
+        self.weights.set(defaults);
+        self.weights_text.set(value.text());
+        self.weights_error.set(None);
+        value
     }
 }
 
@@ -116,183 +323,6 @@ pub fn human_size(bytes: u64) -> String {
     }
 }
 
-/// The screen's title.
-fn header() -> impl IntoElement {
-    text("Settings").text_sm().text_color(tokens::foreground)
-}
-
-/// The control of the new-card row: a field that takes the room there is, and Apply.
-fn cap_control(values: Values, accept: impl Fn() + 'static) -> impl IntoElement {
-    view()
-        .flex_1()
-        .gap_1()
-        .child(
-            view()
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .child(
-                    view().w_20().child(
-                        input()
-                            .size(Size::Sm)
-                            .placeholder("20")
-                            .value(move || Some(SharedString::from(values.cap_text.get())))
-                            .on_value_change(move |ev: &InputValueChange| {
-                                values.cap_text.set(ev.value.to_string())
-                            }),
-                    ),
-                )
-                .child(
-                    button()
-                        .variant(Variant::Default)
-                        .size(Size::Sm)
-                        .label("Apply")
-                        .on_press(accept),
-                ),
-        )
-        .child(dynamic(move || match values.refusal.get() {
-            Some(reason) => text(reason)
-                .text_xs()
-                .text_color(tokens::destructive)
-                .into_element(),
-            None => view().into_element(),
-        }))
-}
-
-/// One reported path as a row's control: the full path, and a button that shows it in the file
-/// manager.
-fn path_control(label: &'static str, path: PathBuf) -> impl IntoElement {
-    let shown = path.display().to_string();
-    let reveal = path.clone();
-    // The path is in full, never elided: a path cut to nothing in a narrow window is not a path. It
-    // wraps inside the row, and the button wraps under it when the two do not fit.
-    view()
-        .w_full()
-        .flex_row()
-        .flex_wrap()
-        .items_center()
-        .justify_end()
-        .gap_2()
-        .child(
-            text(shown)
-                .text_sm()
-                .text_color(tokens::muted_foreground)
-                .flex_1()
-                .min_w_0(),
-        )
-        .child(
-            button()
-                .variant(Variant::Ghost)
-                .label(move || -> SharedString {
-                    format!("Show {label} in the file manager").into()
-                })
-                .on_press(move || {
-                    let path = reveal.clone();
-                    spawn(async move {
-                        if let Err(error) = reveal_path(path).await {
-                            tracing::warn!(%error, "the file manager did not open");
-                        }
-                    });
-                }),
-        )
-}
-
-type Build = Rc<dyn Fn() -> AnyElement>;
-
-/// The settings screen over `values` and the library's own file. `on_change` is called with the cap
-/// in force after a change; `on_import` and `on_export` run the caller's dialogs.
-pub fn settings(
-    values: Values,
-    library: LibraryInfo,
-    on_change: impl Fn(u32) + Clone + 'static,
-    on_import: impl Fn() + 'static,
-    on_export: impl Fn() + 'static,
-    on_diagnostics: impl Fn() + 'static,
-) -> impl IntoElement {
-    let diagnostics = Rc::new(on_diagnostics);
-    let cap_changed = on_change.clone();
-    let accept = move || {
-        values.accept_cap();
-        cap_changed(values.cap.get_untracked());
-    };
-    let (schema, bytes) = (library.schema, library.bytes);
-    let (import, export) = (Rc::new(on_import), Rc::new(on_export));
-    // Review, Appearance, Library: the order carries the grouping, as there are no headings.
-    let mut list: Vec<(&'static str, Build)> = vec![
-        (
-            "New cards a day",
-            Rc::new(move || cap_control(values, accept.clone()).into_element()),
-        ),
-        (
-            "Theme",
-            Rc::new(move || {
-                let mut group = toggle_group();
-                for theme in Theme::ALL {
-                    // A press on the chosen theme asks to unpress it; a choice of one keeps it.
-                    group = group.child(
-                        toggle()
-                            .variant(ToggleVariant::Segment)
-                            .label(theme.label())
-                            .pressed(move || values.theme.get() == theme)
-                            .on_change(move |_: &bool| values.theme.set(theme)),
-                    );
-                }
-                group.into_element()
-            }),
-        ),
-    ];
-    for (label, path) in [
-        ("Database", library.database.clone()),
-        ("Attachments", library.attachments.clone()),
-        ("Log", library.logs.clone()),
-    ] {
-        list.push((
-            label,
-            Rc::new(move || path_control(label, path.clone()).into_element()),
-        ));
-    }
-    list.push((
-        "Library file",
-        Rc::new(move || {
-            view()
-                .flex_row()
-                .gap_2()
-                .child(badge().label(format!("Schema {schema}")))
-                .child(badge().label(human_size(bytes)))
-                .into_element()
-        }),
-    ));
-    list.push((
-        "Import a library",
-        Rc::new(move || {
-            let import = import.clone();
-            action(Variant::Default, "Import", move || import()).into_element()
-        }),
-    ));
-    list.push((
-        "Export the library",
-        Rc::new(move || {
-            let export = export.clone();
-            action(Variant::Default, "Export", move || export()).into_element()
-        }),
-    ));
-    list.push((
-        "Diagnostics",
-        Rc::new(move || {
-            let diagnostics = diagnostics.clone();
-            action(Variant::Ghost, "Open diagnostics", move || diagnostics()).into_element()
-        }),
-    ));
-    let mut card = rows();
-    for (label, build) in list {
-        card = card.child(setting_row(label, build()));
-    }
-    // Wrapped paths make the rows taller than a short window, so the screen scrolls.
-    scroll()
-        .flex_1()
-        .child(view().gap_4().p_4().child(header()).child(card))
-}
-
 /// Checks a new-card cap typed by the user against the limit the store keeps. The error names the
 /// limit so the user knows what is allowed.
 #[expect(clippy::map_err_ignore, reason = "this is UI copy for the cap field")]
@@ -307,9 +337,900 @@ pub fn check_new_card_cap(text: &str) -> Result<u32, String> {
     Ok(value)
 }
 
+#[expect(
+    clippy::map_err_ignore,
+    reason = "UI validation messages replace parse errors"
+)]
+fn check_u32_range(label: &str, text: &str, min: u32, max: u32, unit: &str) -> Result<u32, String> {
+    let suffix = if unit.is_empty() {
+        String::new()
+    } else {
+        format!(" {unit}")
+    };
+    let value: u32 = text
+        .trim()
+        .parse()
+        .map_err(|_| format!("{label} must be a whole number between {min} and {max}{suffix}"))?;
+    if !(min..=max).contains(&value) {
+        return Err(format!("{label} must be between {min} and {max}{suffix}"));
+    }
+    Ok(value)
+}
+
+/// Validates user-entered text for `key` using `typr-core` bounds and [`SettingKey::validate`].
+pub fn check_setting(key: SettingKey, text: &str) -> Result<SettingValue, String> {
+    let value = match key {
+        SettingKey::NewPerDay => SettingValue::Number(check_new_card_cap(text)?),
+        SettingKey::PreviewFontSize => SettingValue::Number(check_u32_range(
+            "Preview font size",
+            text,
+            MIN_PREVIEW_FONT_SIZE,
+            MAX_PREVIEW_FONT_SIZE,
+            "pt",
+        )?),
+        SettingKey::LearningStepMinutes => SettingValue::Number(check_u32_range(
+            "Learning step (minutes)",
+            text,
+            MIN_LEARNING_STEP_MINUTES,
+            MAX_LEARNING_STEP_MINUTES,
+            "",
+        )?),
+        SettingKey::MaxIntervalDays => SettingValue::Number(check_u32_range(
+            "Max interval (days)",
+            text,
+            MIN_MAX_INTERVAL_DAYS,
+            MAX_MAX_INTERVAL_DAYS,
+            "",
+        )?),
+        SettingKey::Retention => SettingValue::Number(check_u32_range(
+            "Target retention (%)",
+            text,
+            MIN_RETENTION,
+            MAX_RETENTION,
+            "",
+        )?),
+        SettingKey::Weights => {
+            #[expect(clippy::map_err_ignore, reason = "UI validation message explains expected weight list")]
+            let parsed = text
+                .trim()
+                .split(',')
+                .map(|part| part.trim().parse::<f64>())
+                .collect::<Result<Vec<f64>, _>>()
+                .map_err(|_| {
+                    format!(
+                        "FSRS weights must be {WEIGHT_COUNT} positive finite numbers separated by commas"
+                    )
+                })?;
+            let value = SettingValue::Weights(parsed);
+            if key.validate(&value).is_err() {
+                return Err(format!(
+                    "FSRS weights must be {WEIGHT_COUNT} positive finite numbers separated by commas"
+                ));
+            }
+            value
+        }
+        SettingKey::Scheduler | SettingKey::ReverseDefault | SettingKey::Theme => key
+            .parse_value(text.trim())
+            .map_err(|err| err.to_string())?,
+    };
+    key.validate(&value).map_err(|err| err.to_string())?;
+    Ok(value)
+}
+
+/// Renders the two-pane Mochi settings modal content over `values` and `ctx`.
+pub fn settings(
+    values: Values,
+    ctx: SettingsContext,
+    on_setting: impl Fn(SettingKey, SettingValue) + Clone + 'static,
+    on_transfer: impl Fn(TransferAction) + Clone + 'static,
+    on_close: impl Fn() + Clone + 'static,
+) -> impl IntoElement {
+    let active_section = signal(ctx.initial_section);
+    let selected_deck = signal(ctx.decks.with_untracked(|d| d.first().map(|(id, _)| *id)));
+    let effective_deck = computed(move || {
+        let current = selected_deck.get();
+        ctx.decks.with(|decks| {
+            current
+                .filter(|id| decks.iter().any(|(d, _)| d == id))
+                .or_else(|| decks.first().map(|(id, _)| *id))
+        })
+    });
+
+    let mut rail = view()
+        .w(tokens::settings_rail_width())
+        .flex_shrink_0()
+        .bg(tokens::sidebar_bg)
+        .border_r_1()
+        .border_color(tokens::sidebar_border)
+        .p_3()
+        .gap_1()
+        .test_id("settings-rail")
+        .child(
+            view().px_2().py_1().child(
+                text("Settings")
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(tokens::muted_foreground),
+            ),
+        );
+
+    for section in SettingsSection::ALL {
+        rail = rail.child(
+            list_row()
+                .title(section.label())
+                .icon(section.icon())
+                .selected(move || active_section.get() == section)
+                .on_press(move || active_section.set(section)),
+        );
+    }
+
+    let header = view()
+        .px_6()
+        .py_4()
+        .border_b_1()
+        .border_color(tokens::border)
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .child(
+            text(move || active_section.get().label())
+                .text_base()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(tokens::foreground),
+        )
+        .child(
+            icon_button()
+                .icon(Lucide::X)
+                .accessible("Close settings")
+                .variant(Variant::Ghost)
+                .size(Size::Sm)
+                .on_press(on_close.clone()),
+        );
+
+    let body = scroll().flex_1().min_w_0().child(
+        view()
+            .w_full()
+            .max_w(tokens::settings_content_max_width())
+            .p_8()
+            .gap_6()
+            .test_id("settings-content")
+            .child(dynamic(move || match active_section.get() {
+                SettingsSection::Account => account_section().into_element(),
+                SettingsSection::General => {
+                    general_section(values, on_setting.clone()).into_element()
+                }
+                SettingsSection::Review => {
+                    review_section(values, on_setting.clone()).into_element()
+                }
+                SettingsSection::Shortcuts => shortcuts_section(on_close.clone()).into_element(),
+                SettingsSection::ImportExport => import_export_section(
+                    ctx.decks,
+                    selected_deck,
+                    effective_deck,
+                    on_transfer.clone(),
+                )
+                .into_element(),
+                SettingsSection::Library => library_section(&ctx).into_element(),
+            })),
+    );
+
+    let right_pane = view()
+        .flex_1()
+        .min_w_0()
+        .bg(tokens::modal)
+        .child(header)
+        .child(body);
+
+    view()
+        .flex_1()
+        .w_full()
+        .flex_row()
+        .bg(tokens::modal())
+        .test_id("settings-modal")
+        .child(rail)
+        .child(right_pane)
+}
+
+fn editorial_row(
+    title: &'static str,
+    description: impl IntoElement,
+    control: impl IntoElement,
+) -> impl IntoElement {
+    view()
+        .w_full()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .justify_between()
+        .gap_4()
+        .pb_5()
+        .border_b_1()
+        .border_color(tokens::border)
+        .child(
+            view()
+                .flex_1()
+                .min_w_0()
+                .gap_1()
+                .child(
+                    text(title)
+                        .text_sm()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(tokens::foreground),
+                )
+                .child(description),
+        )
+        .child(control)
+}
+
+fn stacked_row(
+    title: &'static str,
+    description: &'static str,
+    control: impl IntoElement,
+) -> impl IntoElement {
+    let header = view().gap_1().child(
+        text(title)
+            .text_sm()
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(tokens::foreground),
+    );
+    let header = if description.is_empty() {
+        header
+    } else {
+        header.child(desc(description))
+    };
+    view()
+        .w_full()
+        .gap_3()
+        .pb_5()
+        .border_b_1()
+        .border_color(tokens::border)
+        .child(header)
+        .child(control)
+}
+
+fn desc(copy: impl IntoReactive<SharedString>) -> Text {
+    text(copy).text_xs().text_color(tokens::muted_foreground)
+}
+
+fn inline_error(error: Signal<Option<SharedString>>) -> impl IntoElement {
+    dynamic(move || match error.get() {
+        Some(reason) => text(reason)
+            .text_xs()
+            .text_color(tokens::destructive)
+            .into_element(),
+        None => view().into_element(),
+    })
+}
+
+fn validated_input(
+    key: SettingKey,
+    label: &'static str,
+    placeholder: &'static str,
+    text_sig: Signal<String>,
+    error_sig: Signal<Option<SharedString>>,
+    values: Values,
+    on_setting: impl Fn(SettingKey, SettingValue) + Clone + 'static,
+) -> impl IntoElement {
+    input()
+        .size(Size::Sm)
+        .placeholder(placeholder)
+        .accessibility_label(label)
+        .invalid(move || error_sig.with(Option::is_some))
+        .value(move || Some(SharedString::from(text_sig.get())))
+        .on_value_change(move |ev: &InputValueChange| {
+            text_sig.set(ev.value.to_string());
+            error_sig.set(None);
+        })
+        .on_submit(move |_: &InputSubmit| {
+            if let Some(value) = values.accept(key) {
+                on_setting(key, value);
+            }
+        })
+}
+
+fn apply_button(
+    key: SettingKey,
+    accessible: &'static str,
+    values: Values,
+    on_setting: impl Fn(SettingKey, SettingValue) + Clone + 'static,
+) -> impl IntoElement {
+    button()
+        .variant(Variant::Default)
+        .size(Size::Sm)
+        .label("Apply")
+        .accessible(accessible)
+        .on_press(move || {
+            if let Some(value) = values.accept(key) {
+                on_setting(key, value);
+            }
+        })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn validated_u32_control(
+    key: SettingKey,
+    label: &'static str,
+    placeholder: &'static str,
+    apply_accessible: &'static str,
+    text_sig: Signal<String>,
+    error_sig: Signal<Option<SharedString>>,
+    values: Values,
+    on_setting: impl Fn(SettingKey, SettingValue) + Clone + 'static,
+) -> impl IntoElement {
+    view()
+        .items_end()
+        .gap_1()
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(view().w_24().child(validated_input(
+                    key,
+                    label,
+                    placeholder,
+                    text_sig,
+                    error_sig,
+                    values,
+                    on_setting.clone(),
+                )))
+                .child(apply_button(key, apply_accessible, values, on_setting)),
+        )
+        .child(inline_error(error_sig))
+}
+
+fn account_section() -> impl IntoElement {
+    view()
+        .w_full()
+        .gap_6()
+        .child(
+            surface().child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap_4()
+                    .child(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap_3()
+                            .min_w_0()
+                            .child(
+                                view()
+                                    .text_color(tokens::muted_foreground)
+                                    .child(icons::icon(Lucide::User, IconSize::Lg)),
+                            )
+                            .child(
+                                view()
+                                    .min_w_0()
+                                    .gap_1()
+                                    .child(
+                                        text("Local library")
+                                            .text_base()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(tokens::foreground),
+                                    )
+                                    .child(desc("Offline SQLite storage on this device")),
+                            ),
+                    )
+                    .child(badge().label("Local")),
+            ),
+        )
+        .child(editorial_row(
+            "Cloud sync",
+            desc("Local SQLite library — cloud sync not enabled yet"),
+            crate::ui::switch::switch()
+                .checked(false)
+                .disabled(true)
+                .accessibility_label(Some(SharedString::from("Cloud sync"))),
+        ))
+}
+
+fn general_section(
+    values: Values,
+    on_setting: impl Fn(SettingKey, SettingValue) + Clone + 'static,
+) -> impl IntoElement {
+    let on_theme = on_setting.clone();
+    let mut theme_group = toggle_group();
+    for chosen in Theme::ALL {
+        let on_theme = on_theme.clone();
+        theme_group = theme_group.child(
+            toggle()
+                .variant(ToggleVariant::Segment)
+                .size(Size::Sm)
+                .label(chosen.label())
+                .pressed(move || values.theme.get() == chosen)
+                .on_change(move |_: &bool| {
+                    values.theme.set(chosen);
+                    on_theme(SettingKey::Theme, SettingValue::Theme(chosen));
+                }),
+        );
+    }
+
+    let font_control = validated_u32_control(
+        SettingKey::PreviewFontSize,
+        "Preview font size",
+        "14",
+        "Apply preview font size",
+        values.preview_font_size_text,
+        values.preview_font_size_error,
+        values,
+        on_setting,
+    );
+
+    let live_preview = surface().test_id("font-size-preview").child(
+        view()
+            .gap_2()
+            .child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(desc("Live preview"))
+                    .child(badge().label(move || format!("{} pt", values.preview_font_size.get()))),
+            )
+            .child(
+                text("The quick brown fox jumps over a flashcard prompt.")
+                    .text_size(move || tokens::points(values.preview_font_size.get() as f32))
+                    .text_color(tokens::foreground),
+            ),
+    );
+
+    view()
+        .w_full()
+        .gap_6()
+        .child(editorial_row(
+            "Theme",
+            desc("Choose light, dark, or match your system appearance."),
+            theme_group,
+        ))
+        .child(stacked_row(
+            "Preview font size",
+            "Body text size in points for card previews and study sessions (10–28 pt).",
+            view()
+                .w_full()
+                .gap_3()
+                .child(font_control)
+                .child(live_preview),
+        ))
+}
+
+fn review_section(
+    values: Values,
+    on_setting: impl Fn(SettingKey, SettingValue) + Clone + 'static,
+) -> impl IntoElement {
+    let mut scheduler_group = toggle_group();
+    for (kind, label) in [
+        (SchedulerKind::Fixed, "Fixed"),
+        (SchedulerKind::Fsrs, "FSRS-5"),
+    ] {
+        let on_sched = on_setting.clone();
+        scheduler_group = scheduler_group.child(
+            toggle()
+                .variant(ToggleVariant::Segment)
+                .size(Size::Sm)
+                .label(label)
+                .pressed(move || values.scheduler.get() == kind)
+                .on_change(move |_: &bool| {
+                    values.scheduler.set(kind);
+                    on_sched(SettingKey::Scheduler, SettingValue::Scheduler(kind));
+                }),
+        );
+    }
+
+    let on_reverse = on_setting.clone();
+    let reverse_switch = crate::ui::switch::switch()
+        .checked(move || values.reverse_default.get())
+        .accessibility_label(Some(SharedString::from("Reverse cards by default")))
+        .on_change(move |next: &bool| {
+            values.reverse_default.set(*next);
+            on_reverse(SettingKey::ReverseDefault, SettingValue::Flag(*next));
+        });
+
+    let fsrs_section = dynamic({
+        let on_setting = on_setting.clone();
+        move || {
+            if values.scheduler.get() != SchedulerKind::Fsrs {
+                return view().into_element();
+            }
+            let on_ret = on_setting.clone();
+            let on_weights = on_setting.clone();
+            let on_apply_weights = on_setting.clone();
+            let on_reset_weights = on_setting.clone();
+            let retention_control = validated_u32_control(
+                SettingKey::Retention,
+                "Target retention (%)",
+                "90",
+                "Apply target retention",
+                values.retention_text,
+                values.retention_error,
+                values,
+                on_ret,
+            );
+            let weights_control = view()
+                .w_full()
+                .gap_2()
+                .child(validated_input(
+                    SettingKey::Weights,
+                    "FSRS weights",
+                    "0.40255,...",
+                    values.weights_text,
+                    values.weights_error,
+                    values,
+                    on_weights,
+                ))
+                .child(
+                    view()
+                        .flex_row()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_2()
+                        .child(apply_button(
+                            SettingKey::Weights,
+                            "Apply FSRS weights",
+                            values,
+                            on_apply_weights,
+                        ))
+                        .child(
+                            button()
+                                .variant(Variant::Ghost)
+                                .size(Size::Sm)
+                                .label("Reset to defaults")
+                                .on_press(move || {
+                                    let value = values.reset_weights();
+                                    on_reset_weights(SettingKey::Weights, value);
+                                }),
+                        ),
+                )
+                .child(inline_error(values.weights_error));
+
+            view()
+                .w_full()
+                .gap_6()
+                .child(
+                    text("FSRS-5")
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(tokens::muted_foreground),
+                )
+                .child(editorial_row(
+                    "Target retention (%)",
+                    desc(format!(
+                        "Desired recall probability when a card comes due ({MIN_RETENTION}–{MAX_RETENTION}%)."
+                    )),
+                    retention_control,
+                ))
+                .child(stacked_row(
+                    "FSRS weights",
+                    "19 comma-separated positive weights used by the FSRS-5 scheduler.",
+                    weights_control,
+                ))
+                .into_element()
+        }
+    });
+
+    view()
+        .w_full()
+        .gap_6()
+        .child(editorial_row(
+            "New cards a day",
+            desc(format!(
+                "Daily limit on new cards introduced across the library ({MIN_NEW_PER_DAY}–{MAX_NEW_PER_DAY})."
+            )),
+            validated_u32_control(
+                SettingKey::NewPerDay,
+                "New cards a day",
+                "20",
+                "Apply new cards a day",
+                values.cap_text,
+                values.refusal,
+                values,
+                on_setting.clone(),
+            ),
+        ))
+        .child(editorial_row(
+            "Scheduler",
+            desc("Choose Fixed interval steps or adaptive FSRS-5 scheduling."),
+            scheduler_group,
+        ))
+        .child(editorial_row(
+            "Learning step (minutes)",
+            desc(format!(
+                "Initial wait after revealing a new or forgotten card ({MIN_LEARNING_STEP_MINUTES}–{MAX_LEARNING_STEP_MINUTES})."
+            )),
+            validated_u32_control(
+                SettingKey::LearningStepMinutes,
+                "Learning step (minutes)",
+                "10",
+                "Apply learning step",
+                values.learning_step_text,
+                values.learning_step_error,
+                values,
+                on_setting.clone(),
+            ),
+        ))
+        .child(editorial_row(
+            "Max interval (days)",
+            desc(format!(
+                "Longest interval allowed between scheduled reviews ({MIN_MAX_INTERVAL_DAYS}–{MAX_MAX_INTERVAL_DAYS})."
+            )),
+            validated_u32_control(
+                SettingKey::MaxIntervalDays,
+                "Max interval (days)",
+                "365",
+                "Apply max interval",
+                values.max_interval_text,
+                values.max_interval_error,
+                values,
+                on_setting,
+            ),
+        ))
+        .child(editorial_row(
+            "Reverse cards by default",
+            desc("Create both forward and reverse prompts unless a deck or card overrides it."),
+            reverse_switch,
+        ))
+        .child(fsrs_section)
+}
+
+fn shortcuts_section(on_close: impl Fn() + Clone + 'static) -> impl IntoElement {
+    view()
+        .w_full()
+        .flex_1()
+        .min_h(tokens::review_card_min_height())
+        .child(panel(Surface::Library, Mode::Panel, |_| {}, on_close))
+}
+
+fn import_export_section(
+    decks: Signal<Vec<(Id, String)>>,
+    selected_deck: Signal<Option<Id>>,
+    effective_deck: Memo<Option<Id>>,
+    on_transfer: impl Fn(TransferAction) + Clone + 'static,
+) -> impl IntoElement {
+    let no_decks = move || effective_deck.get().is_none();
+
+    let deck_select = select()
+        .size(Size::Sm)
+        .items(move || {
+            decks.with(|list| {
+                list.iter()
+                    .map(|(id, name)| SelectItem::new(id.to_string(), name.clone()))
+                    .collect::<Vec<_>>()
+            })
+        })
+        .value(move || {
+            effective_deck
+                .get()
+                .map(|id| SharedString::from(id.to_string()))
+        })
+        .disabled(move || decks.with(Vec::is_empty))
+        .placeholder(Some(SharedString::from("No live decks")))
+        .accessibility_label(Some(SharedString::from("Target deck")))
+        .on_change(move |value: &Option<SharedString>| {
+            if let Some(id) = value.as_deref().and_then(|v| v.parse::<Id>().ok()) {
+                selected_deck.set(Some(id));
+            }
+        });
+
+    let deck_action = |label: &'static str, build: fn(Id) -> TransferAction| {
+        let on_transfer = on_transfer.clone();
+        button()
+            .variant(Variant::Default)
+            .size(Size::Sm)
+            .label(label)
+            .disabled(no_decks)
+            .on_press(move || {
+                if let Some(deck) = effective_deck.get_untracked() {
+                    on_transfer(build(deck));
+                }
+            })
+    };
+
+    let archive_controls = view()
+        .flex_row()
+        .flex_wrap()
+        .gap_2()
+        .child(
+            button()
+                .variant(Variant::Default)
+                .size(Size::Sm)
+                .label("Import archive")
+                .on_press({
+                    let on_transfer = on_transfer.clone();
+                    move || on_transfer(TransferAction::ImportArchive)
+                }),
+        )
+        .child(
+            button()
+                .variant(Variant::Default)
+                .size(Size::Sm)
+                .label("Export library")
+                .on_press({
+                    let on_transfer = on_transfer.clone();
+                    move || on_transfer(TransferAction::ExportLibrary)
+                }),
+        );
+
+    view()
+        .w_full()
+        .gap_6()
+        .child(editorial_row(
+            "Library archive",
+            desc("Import a .mochi archive or export the whole SQLite library."),
+            archive_controls,
+        ))
+        .child(editorial_row(
+            "Target deck",
+            desc("Deck used for CSV and Markdown transfers."),
+            deck_select,
+        ))
+        .child(editorial_row(
+            "CSV",
+            desc("Import or export the target deck as comma-separated values."),
+            view()
+                .flex_row()
+                .flex_wrap()
+                .gap_2()
+                .child(deck_action("Import CSV", TransferAction::ImportCsv))
+                .child(deck_action("Export CSV", TransferAction::ExportCsv)),
+        ))
+        .child(editorial_row(
+            "Markdown",
+            desc("Import or export the target deck as Markdown files."),
+            view()
+                .flex_row()
+                .flex_wrap()
+                .gap_2()
+                .child(deck_action(
+                    "Import Markdown",
+                    TransferAction::ImportMarkdown,
+                ))
+                .child(deck_action(
+                    "Export Markdown",
+                    TransferAction::ExportMarkdown,
+                )),
+        ))
+}
+
+fn path_row(
+    title: &'static str,
+    accessible_button: &'static str,
+    path: PathBuf,
+) -> impl IntoElement {
+    let shown = path.display().to_string();
+    stacked_row(
+        title,
+        "",
+        view()
+            .w_full()
+            .gap_2()
+            .child(
+                text(shown)
+                    .w_full()
+                    .text_sm()
+                    .text_color(tokens::muted_foreground),
+            )
+            .child(
+                view().flex_row().justify_end().child(
+                    button()
+                        .variant(Variant::Ghost)
+                        .size(Size::Sm)
+                        .label("Show in Finder")
+                        .accessible(accessible_button)
+                        .on_press(move || {
+                            let target = path.clone();
+                            spawn(async move {
+                                if let Err(error) = reveal_path(target).await {
+                                    tracing::warn!(%error, "the file manager did not open");
+                                }
+                            });
+                        }),
+                ),
+            ),
+    )
+}
+
+fn library_section(ctx: &SettingsContext) -> impl IntoElement {
+    let schema = ctx.library.schema;
+    let bytes = ctx.library.bytes;
+    let stopped = ctx.stopped;
+    let slow = ctx.slow;
+
+    let slow_list = dynamic(move || {
+        let items = slow.get();
+        if items.is_empty() {
+            return text("No slow commands recorded")
+                .text_sm()
+                .text_color(tokens::muted_foreground)
+                .into_element();
+        }
+        let mut column = view().w_full().gap_2();
+        for cmd in items {
+            column = column.child(
+                surface().child(
+                    text(format!("{} · {} ms", cmd.name, cmd.millis))
+                        .text_sm()
+                        .text_color(tokens::foreground),
+                ),
+            );
+        }
+        column.into_element()
+    });
+
+    view()
+        .w_full()
+        .gap_6()
+        .child(editorial_row(
+            "Library file",
+            desc("SQLite schema version and size on disk."),
+            view()
+                .flex_row()
+                .flex_wrap()
+                .gap_2()
+                .child(badge().label(format!("Schema {schema}")))
+                .child(badge().label(human_size(bytes))),
+        ))
+        .child(path_row(
+            "Database",
+            "Show Database in Finder",
+            ctx.library.database.clone(),
+        ))
+        .child(path_row(
+            "Attachments",
+            "Show Attachments in Finder",
+            ctx.library.attachments.clone(),
+        ))
+        .child(path_row(
+            "Logs",
+            "Show Logs in Finder",
+            ctx.library.logs.clone(),
+        ))
+        .child(separator().orientation(Orientation::Horizontal))
+        .child(editorial_row(
+            "Store health",
+            dynamic(move || match stoppage_message(stopped.get()) {
+                Some(message) => text(message)
+                    .text_xs()
+                    .text_color(tokens::destructive)
+                    .into_element(),
+                None => desc("Background store worker is running normally.").into_element(),
+            }),
+            dynamic(move || {
+                if stopped.get() {
+                    badge()
+                        .label("Stopped")
+                        .tone(BadgeTone::Destructive)
+                        .into_element()
+                } else {
+                    badge()
+                        .label("Healthy")
+                        .tone(BadgeTone::Success)
+                        .into_element()
+                }
+            }),
+        ))
+        .child(
+            view()
+                .w_full()
+                .gap_3()
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(badge().label("Slow commands"))
+                        .child(desc("Commands taking 100 ms or longer")),
+                )
+                .child(slow_list),
+        )
+}
+
 #[cfg(test)]
 mod tests {
-    use super::check_new_card_cap;
+    use super::*;
 
     #[test]
     fn accepts_whole_numbers_within_limit_and_refuses_others() {

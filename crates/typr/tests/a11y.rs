@@ -13,7 +13,7 @@ use typr::pages::dashboard::dashboard;
 use typr::pages::diagnostics::{SlowCommand, diagnostics};
 use typr::pages::editor as card_editor;
 use typr::pages::history::{Record, history};
-use typr::pages::settings::{LibraryInfo, Values, settings};
+use typr::pages::settings::{LibraryInfo, SettingsContext, Values, settings};
 use typr::pages::study::study;
 use typr::ui::toast::Toasts;
 use typr_core::model::{CardSummary, Deck, Snapshot};
@@ -79,7 +79,13 @@ fn HistoryScreen() -> impl IntoElement {
 #[component]
 fn SettingsScreen() -> impl IntoElement {
     typr::ui::tokens::install();
-    settings(Values::new(20), library_info(), |_| {}, || {}, || {}, || {})
+    settings(
+        Values::new(20),
+        SettingsContext::new(library_info()),
+        |_, _| {},
+        |_| {},
+        || {},
+    )
 }
 
 #[component]
