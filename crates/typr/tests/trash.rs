@@ -3,7 +3,7 @@
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
-use typr::pages::trash::{trash, trash_rows};
+use typr::pages::trash::{format_trashed_at, trash, trash_rows, trash_with_dialog};
 use typr_core::model::{CardSummary, Deck, Snapshot};
 
 fn trashed(id: i64, preview: &str, at: i64) -> CardSummary {
@@ -43,6 +43,7 @@ fn Probe() -> impl IntoElement {
     let shown = signal(snapshot(vec![trashed(1, "A", 10), trashed(2, "B", 20)]));
     let log = signal(String::new());
     view()
+        .flex_1()
         .child(trash(
             shown,
             move |id| {
@@ -95,5 +96,90 @@ fn confirming_empties_the_trash_and_says_so() -> Result<(), String> {
     app.wait_for("Trash is empty")?;
     app.wait_for("Deleted cards stay here until you empty the trash")?;
     assert!(!app.screen().shows("Empty trash"));
+    Ok(())
+}
+
+#[test]
+fn format_trashed_at_prefixes_deleted_or_falls_back() {
+    let formatted = format_trashed_at(1_700_000_000_000);
+    assert!(
+        formatted.starts_with("Deleted 2023-11-1"),
+        "expected Deleted YYYY-MM-DD HH:MM, got {formatted}"
+    );
+    assert_eq!(format_trashed_at(1_000_000_000_000_000_000), "Deleted");
+}
+
+#[test]
+fn trash_renders_mochi_header_record_rows_deck_badge_and_deleted_timestamp() -> Result<(), String> {
+    let mut config = EngineConfig::new(Root::of::<Probe>());
+    config.viewport = Size::new(px(1200.0), px(800.0));
+    let mut app = Headless::start(config).unwrap();
+
+    app.wait_for("text:Trash")?;
+    app.wait_for("id:trash-content")?;
+    let content = app
+        .screen()
+        .layout("id:trash-content")?
+        .ok_or("missing id:trash-content")?;
+    assert!(
+        content.bounds.size.width.0 > 0.0
+            && content.bounds.size.width.0 <= typr::ui::tokens::reading_max_width().0,
+        "trash-content width {:?} exceeds reading_max_width",
+        content.bounds.size.width
+    );
+
+    app.wait_for("id:record-row >> nth=0")?;
+    app.wait_for("id:record-row >> nth=1")?;
+    app.wait_for("text:Flashcards")?;
+    app.wait_for("text:/^Deleted /")?;
+    app.wait_for("role:button[Empty trash]")?;
+    Ok(())
+}
+
+#[test]
+fn empty_trash_opens_modal_dialog_and_escape_cancels_without_emptying() -> Result<(), String> {
+    let mut app = start();
+    app.wait_for("text:A")?;
+    app.press("role:button[Empty trash]")?;
+    app.wait_for("id:dialog-backdrop")?;
+    app.wait_for("text:Destroy 2 cards? This cannot be undone.")?;
+    app.back()?;
+    app.wait_for_gone(
+        "text:/Destroy 2 cards\\?/",
+        std::time::Duration::from_secs(2),
+    )?;
+    assert!(app.screen().shows("A") && app.screen().shows("B"));
+    assert!(!app.screen().shows("emptied;"));
+    Ok(())
+}
+
+#[component]
+fn DialogProbe() -> impl IntoElement {
+    typr::ui::tokens::install();
+    let shown = signal(snapshot(vec![trashed(1, "Solo", 10)]));
+    let confirming = signal(false);
+    let log = signal(String::new());
+    view()
+        .flex_1()
+        .child(trash_with_dialog(
+            shown,
+            confirming,
+            move || log.update(|l| l.push_str("cancelled;")),
+            move |id| shown.update(|s| s.cards.retain(|c| c.id != id)),
+            move || shown.update(|s| s.cards.clear()),
+        ))
+        .child(text(move || format!("log={}", log.get())))
+}
+
+#[test]
+fn trash_with_dialog_uses_singular_copy_and_invokes_on_cancel_dialog_on_escape() -> Result<(), String>
+{
+    let mut app = Headless::start(EngineConfig::new(Root::of::<DialogProbe>())).unwrap();
+    app.wait_for("text:Solo")?;
+    app.press("role:button[Empty trash]")?;
+    app.wait_for("text:Destroy 1 card? This cannot be undone.")?;
+    app.back()?;
+    app.wait_for("text:/cancelled;/")?;
+    assert!(app.screen().shows("Solo"));
     Ok(())
 }
