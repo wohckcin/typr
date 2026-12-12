@@ -5,7 +5,7 @@
 use crate::keymap::{Command, Surface};
 use nsh_core::prelude::*;
 use nsh_icon_lucide::Lucide;
-use typr_core::model::{Grade, Id};
+use typr_core::model::{Grade, Id, Settings};
 use typr_core::session::{Mode, Session};
 pub use typr_core::session::{entries_for, entry_for};
 use typr_core::time::{Clock, SystemClock};
@@ -63,6 +63,10 @@ pub struct Review {
     pub can_cram: bool,
     /// The name the session's cram was saved under, once the store accepted it.
     pub saved_view: Signal<Option<SharedString>>,
+    /// Preview font size in points (`0` falls back to [`Settings::DEFAULT_PREVIEW_FONT_SIZE`]).
+    pub preview_font_size: std::rc::Rc<dyn Fn() -> u32>,
+    /// Whether an overlay above the session suppresses study keybindings.
+    pub blocked: std::rc::Rc<dyn Fn() -> bool>,
 }
 
 impl Default for Review {
@@ -74,6 +78,8 @@ impl Default for Review {
             due_now: std::rc::Rc::new(|| 0),
             can_cram: true,
             saved_view: signal(None),
+            preview_font_size: std::rc::Rc::new(|| Settings::DEFAULT_PREVIEW_FONT_SIZE),
+            blocked: std::rc::Rc::new(|| false),
         }
     }
 }
@@ -301,20 +307,43 @@ fn study_view(
     };
     let grade_forgot = grade.clone();
     let grade_remembered = grade;
+    let blocked = review.blocked.clone();
     // The keys come from the keymap table, so a rebinding moves them here too.
     if let Some(key) = keystroke_of(Surface::Session, Command::Reveal) {
-        on_key(&key, move |_| reveal());
+        let blocked = blocked.clone();
+        on_key(&key, move |_| {
+            if blocked() {
+                return;
+            }
+            reveal();
+        });
     }
     if let Some(key) = keystroke_of(Surface::Session, Command::GradeForgot) {
         let forgot = grade_forgot.clone();
-        on_key(&key, move |_| forgot(Grade::Forgot));
+        let blocked = blocked.clone();
+        on_key(&key, move |_| {
+            if blocked() {
+                return;
+            }
+            forgot(Grade::Forgot);
+        });
     }
     if let Some(key) = keystroke_of(Surface::Session, Command::GradeRemembered) {
         let remembered = grade_remembered.clone();
-        on_key(&key, move |_| remembered(Grade::Remembered));
+        let blocked = blocked.clone();
+        on_key(&key, move |_| {
+            if blocked() {
+                return;
+            }
+            remembered(Grade::Remembered);
+        });
     }
     if let Some(key) = keystroke_of(Surface::Session, Command::Back) {
+        let blocked = blocked.clone();
         on_key(&key, move |_| {
+            if blocked() {
+                return;
+            }
             session.with(|s| s.borrow_mut().backward());
             version.update(|v| *v += 1);
         });
@@ -325,15 +354,40 @@ fn study_view(
         version.update(|v| *v += 1);
     };
     if let Some(key) = keystroke_of(Surface::Session, Command::Shuffle) {
-        on_key(&key, move |_| shuffle());
+        let blocked = blocked.clone();
+        on_key(&key, move |_| {
+            if blocked() {
+                return;
+            }
+            shuffle();
+        });
     }
     if let Some(key) = keystroke_of(Surface::Session, Command::Leave) {
         let leave = on_leave.clone();
-        on_key(&key, move |_| leave());
+        let blocked = blocked.clone();
+        // Pass through so an Escape over an active modal dialog still reaches `dialog.on_cancel`.
+        on_key_with(
+            &key,
+            KeyOptions {
+                pass_through: true,
+                ..KeyOptions::default()
+            },
+            move |_| {
+                if blocked() {
+                    return;
+                }
+                leave();
+            },
+        );
     }
     if let Some(key) = keystroke_of(Surface::Session, Command::Settings) {
         let open = on_settings.clone();
-        on_key(&key, move |_| open());
+        on_key(&key, move |_| {
+            if blocked() {
+                return;
+            }
+            open();
+        });
     }
     let on_action = review.on_action.clone();
     let current =
@@ -444,6 +498,7 @@ fn study_view(
         .child(progress_row)
         .child(menu);
     let attachments = review.attachments.clone();
+    let preview_font_size = review.preview_font_size.clone();
     let body = view()
         .gap_4()
         .child(dynamic(move || {
@@ -538,8 +593,16 @@ fn study_view(
                 if i > 0 {
                     card = card.child(separator());
                 }
+                let preview_font_size = preview_font_size.clone();
                 card = card.child(
                     text_view()
+                        .text_size(move || {
+                            let size = match (preview_font_size)() {
+                                0 => Settings::DEFAULT_PREVIEW_FONT_SIZE,
+                                chosen => chosen,
+                            };
+                            tokens::points(size as f32)
+                        })
                         .text_color(tokens::foreground)
                         .source(move || SharedString::from(line.clone())),
                 );

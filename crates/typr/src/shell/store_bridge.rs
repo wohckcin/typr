@@ -307,7 +307,6 @@ impl StoreBridge {
     }
 
     /// Opens the file picker and imports cards into one deck from CSV or Markdown.
-    #[allow(dead_code)] // Wired by Settings Import & Export callbacks.
     pub(super) fn spawn_deck_import(&self, deck: Id, markdown: bool, results: Toasts) {
         let bridge = self.clone();
         spawn(async move {

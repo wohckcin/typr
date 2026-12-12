@@ -44,12 +44,18 @@ fn start() -> Headless {
 #[test]
 fn the_app_renders_twice_without_panicking() -> Result<(), String> {
     let mut app = start();
+    app.set_viewport(typr::ui::tokens::window_size())?;
     app.wait_for("Reviewed today")?;
     // A route change disposes the work area's last screen and draws another; the dashboard comes
     // back with a fresh render, which is the frame that used to read a disposed prop.
-    app.press("Settings")?;
-    app.wait_for("New cards a day")?;
+    app.press("Trash")?;
+    app.wait_for("Trash is empty")?;
     app.press_key("escape")?;
+    app.wait_for("Reviewed today")?;
+    app.press("Settings")?;
+    app.wait_for("id:settings-modal")?;
+    app.press_key("escape")?;
+    app.wait_for_gone("id:settings-modal", std::time::Duration::from_secs(5))?;
     app.wait_for("Reviewed today")?;
     Ok(())
 }

@@ -131,11 +131,14 @@ fn a_tag_draws_a_sidebar_row() -> Result<(), String> {
 #[test]
 fn the_settings_row_opens_settings_and_escape_returns() -> Result<(), String> {
     let mut app = start();
+    in_the_real_window(&mut app)?;
     app.wait_for("Settings")?;
     app.press("Settings")?;
-    app.wait_for("New cards a day")?;
+    app.wait_for("id:settings-modal")?;
+    app.wait_for("Theme")?;
     app.press_key("escape")?;
-    app.wait_for_gone("New cards a day", std::time::Duration::from_secs(5))?;
+    app.wait_for_gone("id:settings-modal", std::time::Duration::from_secs(5))?;
+    app.wait_for("Reviewed today")?;
     app.wait_for("role:treeitem[Spanish]")?;
     Ok(())
 }
@@ -474,24 +477,19 @@ fn the_diagnostics_row_opens_the_screen_with_both_transfer_entry_points() -> Res
     let root = library_on_disk("diagnostics");
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    in_the_real_window(&mut app)?;
     app.wait_for("Settings")?;
     app.press("Settings")?;
-    // The last settings row sits below the fold of the default window.
-    app.set_viewport(Size {
-        width: px(1000.0),
-        height: px(1600.0),
-    })?;
-    app.wait_for("role:button[Open diagnostics]")?;
-    app.press("role:button[Open diagnostics]")?;
+    app.wait_for("id:settings-modal")?;
+    app.press("role:button[Library & Diagnostics]")?;
     app.wait_for("Slow commands")?;
     app.wait_for("No slow commands recorded")?;
-    app.wait_for("Import")?;
-    app.wait_for("Export")?;
+    app.wait_for("Healthy")?;
+    app.press("role:button[Import & Export]")?;
+    app.wait_for("role:button[Import archive]")?;
+    app.wait_for("role:button[Export library]")?;
     app.press_key("escape")?;
-    app.wait_for_gone(
-        "No slow commands recorded",
-        std::time::Duration::from_secs(5),
-    )?;
+    app.wait_for_gone("id:settings-modal", std::time::Duration::from_secs(5))?;
     Ok(())
 }
 
@@ -648,6 +646,7 @@ fn a_slow_grade_is_recorded_on_the_diagnostics_screen() -> Result<(), String> {
         .unwrap();
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    in_the_real_window(&mut app)?;
     open_all_cards(&mut app)?;
     app.wait_for("role:button[gato]")?;
     app.press_key("s")?;
@@ -657,13 +656,8 @@ fn a_slow_grade_is_recorded_on_the_diagnostics_screen() -> Result<(), String> {
     app.wait_for("text:You're done!")?;
     app.press("Back to library")?;
     app.press("Settings")?;
-    // The last settings row sits below the fold of the default window.
-    app.set_viewport(Size {
-        width: px(1000.0),
-        height: px(1600.0),
-    })?;
-    app.wait_for("role:button[Open diagnostics]")?;
-    app.press("role:button[Open diagnostics]")?;
+    app.wait_for("id:settings-modal")?;
+    app.press("role:button[Library & Diagnostics]")?;
     app.wait_for("text:/Grade · \\d+ ms/")?;
     Ok(())
 }
@@ -887,15 +881,23 @@ fn the_library_opens_on_home_and_escape_returns_to_it() -> Result<(), String> {
     let root = two_decks_on_disk("home-default");
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    in_the_real_window(&mut app)?;
     app.wait_for("Reviewed today")?;
     assert!(app.screen().shows("Activity"), "Home opened the Dashboard");
     app.press("role:treeitem[Biology]")?;
     app.wait_for_gone("Reviewed today", std::time::Duration::from_secs(5))?;
     app.wait_for("perro")?;
     app.press("Settings")?;
-    app.wait_for("New cards a day")?;
+    app.wait_for("id:settings-modal")?;
+    app.wait_for("Theme")?;
     app.press_key("escape")?;
-    app.wait_for_gone("New cards a day", std::time::Duration::from_secs(5))?;
+    app.wait_for_gone("id:settings-modal", std::time::Duration::from_secs(5))?;
+    app.wait_for("perro")?;
+    assert!(
+        !app.screen().shows("Reviewed today"),
+        "Escape from Settings returns to Biology, not Home"
+    );
+    app.press_key("escape")?;
     app.wait_for("Reviewed today")?;
     assert!(app.screen().shows("Activity"), "Escape went back to Home");
     Ok(())
@@ -904,11 +906,11 @@ fn the_library_opens_on_home_and_escape_returns_to_it() -> Result<(), String> {
 #[test]
 fn the_home_row_shows_the_library_from_another_screen() -> Result<(), String> {
     let mut app = start();
-    app.wait_for("Settings")?;
-    app.press("Settings")?;
-    app.wait_for("New cards a day")?;
+    app.wait_for("Trash")?;
+    app.press("Trash")?;
+    app.wait_for("Trash is empty")?;
     app.press("role:treeitem[Home]")?;
-    app.wait_for_gone("New cards a day", std::time::Duration::from_secs(5))?;
+    app.wait_for_gone("Trash is empty", std::time::Duration::from_secs(5))?;
     app.wait_for("Reviewed today")?;
     app.wait_for("Activity")?;
     // The search field names its chord on All cards, now that no sidebar row does.
@@ -1170,13 +1172,10 @@ fn a_refused_command_does_not_stop_the_library() -> Result<(), String> {
     let mut app = name_a_duplicate_deck("refused")?;
     app.wait_for("Settings")?;
     app.press("Settings")?;
-    app.set_viewport(Size {
-        width: px(1000.0),
-        height: px(1600.0),
-    })?;
-    app.wait_for("role:button[Open diagnostics]")?;
-    app.press("role:button[Open diagnostics]")?;
+    app.wait_for("id:settings-modal")?;
+    app.press("role:button[Library & Diagnostics]")?;
     app.wait_for("Slow commands")?;
+    app.wait_for("Healthy")?;
     let stopped = app
         .screen()
         .texts()
@@ -1204,8 +1203,10 @@ fn a_snapshot_that_cannot_be_re_read_is_toasted_and_does_not_stop_the_library() 
     app.type_text("text:Deck name", " Maths ")?;
     app.press_key("enter")?;
     app.press("Settings")?;
-    app.press("role:button[Open diagnostics]")?;
+    app.wait_for("id:settings-modal")?;
+    app.press("role:button[Library & Diagnostics]")?;
     app.wait_for("text:/The library could not be re-read/")?;
+    app.wait_for("Healthy")?;
     let stopped = "The library work stopped";
     assert!(
         app.wait_for(&format!("text:{stopped}")).is_err(),
@@ -1405,6 +1406,16 @@ fn open_library(root: &std::path::Path) -> Headless {
     app
 }
 
+fn open_desktop_library(root: &std::path::Path) -> Headless {
+    unsafe { std::env::set_var("TYPR_DATA_DIR", root) };
+    let mut config = EngineConfig::new(Root::of::<typr::shell::App>());
+    config.environment.os = nsh_core::platform::Os::MacOs;
+    config.environment.idiom = nsh_core::platform::Idiom::Desktop;
+    let mut app = Headless::start(config).unwrap();
+    in_the_real_window(&mut app).unwrap();
+    app
+}
+
 #[test]
 fn hiding_the_sidebar_offers_show_sidebar() -> Result<(), String> {
     let mut app = start();
@@ -1420,9 +1431,9 @@ fn hiding_the_sidebar_offers_show_sidebar() -> Result<(), String> {
 #[test]
 fn command_backslash_toggles_the_sidebar_on_any_screen() -> Result<(), String> {
     let mut app = start();
-    app.wait_for("Settings")?;
-    app.press("Settings")?;
-    app.wait_for("New cards a day")?;
+    app.wait_for("Trash")?;
+    app.press("Trash")?;
+    app.wait_for("Trash is empty")?;
     app.press_key("cmd+\\")?;
     app.wait_for_gone("Jump to…", FIVE)?;
     app.press_key("cmd+\\")?;
@@ -1510,14 +1521,14 @@ fn an_archived_deck_is_restored_from_the_archived_view() -> Result<(), String> {
 #[test]
 fn a_jump_to_command_from_another_screen_lands_in_the_library() -> Result<(), String> {
     let mut app = start();
-    app.wait_for("Settings")?;
-    app.press("Settings")?;
-    app.wait_for("New cards a day")?;
+    app.wait_for("Trash")?;
+    app.press("Trash")?;
+    app.wait_for("Trash is empty")?;
     app.press("Jump to…")?;
     app.wait_for(JUMP)?;
     app.type_text(JUMP, "Focus the search field")?;
     app.press_key("enter")?;
-    app.wait_for_gone("New cards a day", FIVE)?;
+    app.wait_for_gone("Trash is empty", FIVE)?;
     app.wait_for("role:treeitem[Spanish]")?;
     Ok(())
 }
@@ -1958,11 +1969,19 @@ fn leaving_a_session_for_settings_restores_the_sidebar() -> Result<(), String> {
     app.wait_for("role:button[Review due 1]")?;
     app.press("role:button[Review due 1]")?;
     app.wait_for("id:faux-unhide-sidebar")?;
-    // No exit of the session's own restores the sidebar: the shell does, whatever the next screen.
+    // Opening Settings from a Study session overlays it without leaving the session; closing
+    // Settings returns to the session, and leaving the session restores the sidebar.
     app.press("id:review-menu")?;
     app.press("text:Settings")?;
-    app.wait_for("New cards a day")?;
+    app.wait_for("id:settings-modal")?;
+    app.wait_for("Theme")?;
+    app.wait_for("id:faux-unhide-sidebar")?;
+    app.press("role:button[Close settings]")?;
+    app.wait_for_gone("id:settings-modal", FIVE)?;
+    app.wait_for("role:button[Show answer]")?;
+    app.press_key("escape")?;
     app.wait_for_gone("id:faux-unhide-sidebar", FIVE)?;
+    app.wait_for("role:button[gato]")?;
     Ok(())
 }
 
@@ -4340,5 +4359,158 @@ fn cramming_after_a_dashboard_deck_session_stays_in_that_deck() -> Result<(), St
     app.press("Spanish cram")?;
     app.wait_for("role:button[gato]")?;
     assert!(!app.screen().shows("mitosis"));
+    Ok(())
+}
+
+#[test]
+fn settings_modal_overlays_previous_screen_and_returns_on_escape_close_and_backdrop()
+-> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = two_decks_on_disk("settings-modal-return");
+    let mut app = open_library(&root);
+    app.wait_for("role:treeitem[Biology]")?;
+    app.press("role:treeitem[Biology]")?;
+    app.wait_for("perro")?;
+
+    // 1. Open via sidebar "Settings" -> Escape closes modal and returns to Biology (not Home).
+    app.press("Settings")?;
+    app.wait_for("id:settings-modal")?;
+    app.wait_for("Theme")?;
+    app.press_key("escape")?;
+    app.wait_for_gone("id:settings-modal", FIVE)?;
+    app.wait_for("perro")?;
+    assert!(
+        !app.screen().shows("Reviewed today"),
+        "Escape from Settings must stay on Biology"
+    );
+    wait_selected(&mut app, "role:treeitem[Biology]")?;
+
+    // 2. Open via `,` -> Close settings button closes modal and returns to Biology.
+    app.press_key(",")?;
+    app.wait_for("id:settings-modal")?;
+    app.press("role:button[Close settings]")?;
+    app.wait_for_gone("id:settings-modal", FIVE)?;
+    app.wait_for("perro")?;
+    assert!(
+        !app.screen().shows("Reviewed today"),
+        "Close button from Settings must stay on Biology"
+    );
+
+    // 3. Open again -> backdrop click closes modal and returns to Biology.
+    app.press("Settings")?;
+    app.wait_for("id:settings-modal")?;
+    app.press_at("id:dialog-backdrop", point(px(4.0), px(4.0)))?;
+    app.wait_for_gone("id:settings-modal", FIVE)?;
+    app.wait_for("perro")?;
+    assert!(
+        !app.screen().shows("Reviewed today"),
+        "Backdrop click from Settings must stay on Biology"
+    );
+    Ok(())
+}
+
+#[test]
+fn settings_modal_from_study_session_blocks_session_keys_and_returns_to_same_card()
+-> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = due_library_on_disk("settings-study-guard");
+    let mut app = open_desktop_library(&root);
+    open_all_cards(&mut app)?;
+    app.wait_for("role:button[Review due 1]")?;
+    app.press("role:button[Review due 1]")?;
+    app.wait_for("role:button[Show answer]")?;
+    app.wait_for("gato")?;
+
+    // Open Settings via `,` while the card is unrevealed.
+    app.press_key(",")?;
+    app.wait_for("id:settings-modal")?;
+    app.wait_for("Theme")?;
+
+    // Study single-key bindings must be suppressed while Settings is open (no input focused).
+    app.press_key("space")?;
+    app.press_key("j")?;
+    app.press_key("f")?;
+    app.press_key(",")?;
+
+    // Switch to Review & FSRS, type into New cards a day, apply (blurs the input on desktop),
+    // and press space / j / f again with no input focused.
+    app.press("role:button[Review & FSRS]")?;
+    app.wait_for("label:New cards a day")?;
+    app.clear("label:New cards a day")?;
+    app.type_text("label:New cards a day", "25")?;
+    app.press("role:button[Apply new cards a day]")?;
+    app.press_key("space")?;
+    app.press_key("j")?;
+    app.press_key("f")?;
+
+    // Escape closes only the Settings modal; the exact same unrevealed card remains active.
+    app.press_key("escape")?;
+    app.wait_for_gone("id:settings-modal", FIVE)?;
+    app.wait_for("role:button[Show answer]")?;
+    app.wait_for("gato")?;
+    assert!(
+        !app.screen().shows("Remembered"),
+        "card must not have been revealed while Settings was open"
+    );
+    Ok(())
+}
+
+#[test]
+fn escape_cancels_empty_trash_dialog_without_leaving_trash() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = library_on_disk("trash-dialog-escape");
+    {
+        let db = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();
+        let card = db.snapshot().unwrap().cards[0].id;
+        db.apply(&typr_core::store::Command::TrashCard { id: card }, 1)
+            .unwrap();
+    }
+    let mut app = open_library(&root);
+    app.wait_for("Trash")?;
+    app.press("Trash")?;
+    app.wait_for("gato")?;
+    app.wait_for("role:button[Empty trash]")?;
+
+    app.press("role:button[Empty trash]")?;
+    app.wait_for("Destroy 1 card? This cannot be undone.")?;
+    app.press_key("escape")?;
+    app.wait_for_gone("Destroy 1 card? This cannot be undone.", FIVE)?;
+
+    // Must remain on Trash with the trashed card still intact, not navigate to Dashboard.
+    app.wait_for("gato")?;
+    app.wait_for("role:button[Empty trash]")?;
+    assert!(
+        !app.screen().shows("Reviewed today"),
+        "Escape from Empty trash dialog must stay on Trash"
+    );
+    Ok(())
+}
+
+#[test]
+fn study_card_uses_preview_font_size_and_updates_live() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = due_library_on_disk("study-font-size");
+    let mut app = open_desktop_library(&root);
+    open_all_cards(&mut app)?;
+    app.wait_for("role:button[Review due 1]")?;
+    app.press("role:button[Review due 1]")?;
+    app.wait_for("role:button[Show answer]")?;
+    app.wait_for("gato")?;
+
+    let initial = app.screen().span_style("text:gato")?.font_size;
+    assert_eq!(initial, px(14.0), "default preview font size is 14pt");
+
+    app.press_key(",")?;
+    app.wait_for("id:settings-modal")?;
+    app.clear("label:Preview font size")?;
+    app.type_text("label:Preview font size", "20")?;
+    app.press("role:button[Apply preview font size]")?;
+    app.wait_for("id:font-size-preview >> text:/20 pt/")?;
+
+    app.press_key("escape")?;
+    app.wait_for_gone("id:settings-modal", FIVE)?;
+    app.wait_for("gato")?;
+    let updated = app.screen().span_style("text:gato")?.font_size;
+    assert_eq!(updated, px(20.0), "study card text should update live to 20pt");
     Ok(())
 }

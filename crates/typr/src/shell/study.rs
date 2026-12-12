@@ -47,9 +47,14 @@ pub(super) struct StudyController {
     sidebar_open: Signal<bool>,
     /// Whether the sidebar was open when the session began; `None` outside a session.
     sidebar_before: Signal<Option<bool>>,
+    /// The shell's Settings modal visibility.
+    settings_open: Signal<bool>,
+    /// Whether an overlay above the session suppresses study keybindings.
+    blocked: Rc<dyn Fn() -> bool>,
 }
 
 impl StudyController {
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn new(
         bridge: StoreBridge,
         snapshot_signal: Signal<Snapshot>,
@@ -57,6 +62,8 @@ impl StudyController {
         sidebar: Sidebar,
         attachments: std::path::PathBuf,
         sidebar_open: Signal<bool>,
+        settings_open: Signal<bool>,
+        blocked: Rc<dyn Fn() -> bool>,
     ) -> Self {
         let version = signal(0_u32);
         let refused = signal(false);
@@ -83,6 +90,8 @@ impl StudyController {
             attachments,
             sidebar_open,
             sidebar_before: signal(None),
+            settings_open,
+            blocked,
         }
     }
 
@@ -264,6 +273,11 @@ impl StudyController {
                 })
             },
             attachments: self.attachments.clone(),
+            preview_font_size: {
+                let snapshot = self.snapshot_signal;
+                Rc::new(move || snapshot.with(|s| s.settings.preview_font_size))
+            },
+            blocked: Rc::clone(&self.blocked),
         };
         let bridge = self.bridge.clone();
         let bridge_leave = self.bridge.clone();
@@ -273,6 +287,7 @@ impl StudyController {
         let refused = self.refused;
         let screen = self.screen;
         let sidebar = self.sidebar;
+        let settings_open = self.settings_open;
         study_async(
             session,
             version,
@@ -327,7 +342,7 @@ impl StudyController {
                 screen.set(screen_for_key(sidebar.selected_key().as_ref()));
                 bridge_leave.reopen_if_stale();
             },
-            move || screen.set(Screen::Settings),
+            move || settings_open.set(true),
         )
     }
 }

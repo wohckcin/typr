@@ -17,10 +17,6 @@ pub(super) enum Screen {
     Library,
     /// One card's editor.
     Editor(Id),
-    /// The library's paths and defaults.
-    Settings,
-    /// What the store and the slow commands have done since launch.
-    Diagnostics,
     /// The cards that were deleted and can still be restored.
     Trash,
     /// A session, shared rather than taken, so a rebuild keeps the session it is showing.
@@ -34,8 +30,6 @@ impl PartialEq for Screen {
         match (self, other) {
             (Screen::Dashboard, Screen::Dashboard)
             | (Screen::Library, Screen::Library)
-            | (Screen::Settings, Screen::Settings)
-            | (Screen::Diagnostics, Screen::Diagnostics)
             | (Screen::Trash, Screen::Trash) => true,
             (Screen::Editor(one), Screen::Editor(two)) => one == two,
             (Screen::Study(one), Screen::Study(two)) => Rc::ptr_eq(one, two),
@@ -44,12 +38,11 @@ impl PartialEq for Screen {
     }
 }
 
-/// The screen a sidebar row opens: Home opens the Dashboard, Settings and Trash open their own
-/// screens, and every other row filters the library grid.
+/// The screen a sidebar row opens: Home opens the Dashboard, Trash opens its own screen, and
+/// every other row filters the library grid (Settings is a modal overlay, not a screen).
 pub(super) fn screen_for(key: &SharedString) -> Screen {
     match key.as_ref() {
         "home" => Screen::Dashboard,
-        "settings" => Screen::Settings,
         "trash" => Screen::Trash,
         _ => Screen::Library,
     }

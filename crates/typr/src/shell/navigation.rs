@@ -1,6 +1,9 @@
 //! Library grid selection, keyboard stepping, trashing, and Escape handling.
 
+use std::cell::Cell;
 use std::collections::BTreeSet;
+use std::rc::Rc;
+use std::time::Instant;
 
 use nsh_core::keymap::When;
 use nsh_core::prelude::*;
@@ -29,6 +32,9 @@ pub(super) struct LibraryNav {
     search_handle: ComponentRef<crate::ui::input::Input>,
     title_edit: Signal<bool>,
     bridge: StoreBridge,
+    overlay_open: Memo<bool>,
+    overlay_dismissed_at: Rc<Cell<Option<Instant>>>,
+    escape_suppressed: Rc<Cell<bool>>,
 }
 
 impl LibraryNav {
@@ -44,6 +50,9 @@ impl LibraryNav {
         search_handle: ComponentRef<crate::ui::input::Input>,
         title_edit: Signal<bool>,
         bridge: StoreBridge,
+        overlay_open: Memo<bool>,
+        overlay_dismissed_at: Rc<Cell<Option<Instant>>>,
+        escape_suppressed: Rc<Cell<bool>>,
     ) -> Self {
         let nav = Self {
             snapshot_signal,
@@ -56,6 +65,9 @@ impl LibraryNav {
             search_handle,
             title_edit,
             bridge,
+            overlay_open,
+            overlay_dismissed_at,
+            escape_suppressed,
         };
         nav.install_selection_pruner();
         nav.install_picked_pruner();
@@ -264,6 +276,9 @@ impl LibraryNav {
         let state = self.state;
         let title_edit = self.title_edit;
         let picked = self.picked;
+        let overlay_open = self.overlay_open;
+        let overlay_dismissed_at = Rc::clone(&self.overlay_dismissed_at);
+        let escape_suppressed = Rc::clone(&self.escape_suppressed);
         on_key_with(
             "escape",
             KeyOptions {
@@ -271,29 +286,36 @@ impl LibraryNav {
                 when: When::Always,
                 ..KeyOptions::default()
             },
-            move |_| match screen.get() {
-                // Escape cancels a deck being named before it does anything else.
-                Screen::Dashboard
-                | Screen::Library
-                | Screen::Settings
-                | Screen::Diagnostics
-                | Screen::Trash
-                    if state.is_naming() =>
+            move |_| {
+                if overlay_open.get_untracked() {
+                    escape_suppressed.set(true);
+                    return;
+                }
+                if overlay_dismissed_at
+                    .get()
+                    .is_some_and(|at| at.elapsed() < crate::pages::editor::ESCAPE_ONCE)
                 {
-                    state.stop_naming()
+                    overlay_dismissed_at.set(None);
+                    return;
                 }
-                // So does one being renamed in the header.
-                Screen::Library if title_edit.get_untracked() => title_edit.set(false),
-                // Picked cards are let go before the scope is left.
-                Screen::Library if picked.with_untracked(|p| !p.is_empty()) => {
-                    picked.set(BTreeSet::new())
+                match screen.get() {
+                    // Escape cancels a deck being named before it does anything else.
+                    Screen::Dashboard | Screen::Library | Screen::Trash if state.is_naming() => {
+                        state.stop_naming()
+                    }
+                    // So does one being renamed in the header.
+                    Screen::Library if title_edit.get_untracked() => title_edit.set(false),
+                    // Picked cards are let go before the scope is left.
+                    Screen::Library if picked.with_untracked(|p| !p.is_empty()) => {
+                        picked.set(BTreeSet::new())
+                    }
+                    // Escape returns to Home (the Dashboard); the editor and the session bind their own Leave.
+                    Screen::Library | Screen::Trash => {
+                        state.select(&"home".into());
+                        screen.set(Screen::Dashboard);
+                    }
+                    Screen::Dashboard | Screen::Editor(_) | Screen::Study(_) => {}
                 }
-                // Escape returns to Home (the Dashboard); the editor and the session bind their own Leave.
-                Screen::Library | Screen::Settings | Screen::Diagnostics | Screen::Trash => {
-                    state.select(&"home".into());
-                    screen.set(Screen::Dashboard);
-                }
-                Screen::Dashboard | Screen::Editor(_) | Screen::Study(_) => {}
             },
         );
     }

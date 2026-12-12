@@ -1,7 +1,7 @@
 //! The NSH app's root and its shell: the sidebar beside the work area.
 //!
-//! Home opens the Dashboard (`Screen::Dashboard`); Settings and Trash open their own screens,
-//! other sidebar selections open the library, and Escape returns to Home.
+//! Home opens the Dashboard (`Screen::Dashboard`); Trash opens its own screen, Settings opens as
+//! a floating modal overlay, other sidebar selections open the library, and Escape returns to Home.
 
 mod dashboard;
 mod editor;
@@ -32,7 +32,7 @@ use crate::components::sidebar::{
 };
 use crate::pages::column::column as column_page;
 use crate::pages::dashboard::DashboardAction;
-use crate::pages::diagnostics::{SlowCommand, diagnostics};
+use crate::pages::diagnostics::SlowCommand;
 use crate::pages::editor::EditorPresentation;
 use crate::pages::grid::{Tile, both_ways, grid, tile_of};
 use crate::pages::library::{
@@ -127,6 +127,57 @@ pub fn shell_over(
     // The cards ticked for a batch action; the grid, list and table draw them, the bar acts on them.
     let picked = signal(BTreeSet::<Id>::new());
 
+    let settings_open = signal(false);
+    let palette_open = signal(false);
+    let panel_open = signal(false);
+    let reset_open = signal(false);
+    let trash_confirm_open = signal(false);
+    let overlay_dismissed_at: Rc<Cell<Option<std::time::Instant>>> = Rc::new(Cell::new(None));
+    let escape_suppressed: Rc<Cell<bool>> = Rc::new(Cell::new(false));
+    let overlay_open = computed(move || {
+        settings_open.get()
+            || palette_open.get()
+            || panel_open.get()
+            || reset_open.get()
+            || trash_confirm_open.get()
+    });
+    let is_overlay_active: Rc<dyn Fn() -> bool> = {
+        let overlay_dismissed_at = Rc::clone(&overlay_dismissed_at);
+        Rc::new(move || {
+            overlay_open.get_untracked()
+                || overlay_dismissed_at
+                    .get()
+                    .is_some_and(|at| at.elapsed() < crate::pages::editor::ESCAPE_ONCE)
+        })
+    };
+    let record_dismissal = {
+        let overlay_dismissed_at = Rc::clone(&overlay_dismissed_at);
+        let escape_suppressed = Rc::clone(&escape_suppressed);
+        move || {
+            if escape_suppressed.replace(false) {
+                overlay_dismissed_at.set(None);
+            } else {
+                overlay_dismissed_at.set(Some(std::time::Instant::now()));
+            }
+        }
+    };
+    let dismiss_overlay = |target: Signal<bool>| {
+        let record = record_dismissal.clone();
+        move || {
+            target.set(false);
+            record();
+        }
+    };
+    let close_overlay = |target: Signal<bool>| {
+        let overlay_dismissed_at = Rc::clone(&overlay_dismissed_at);
+        let escape_suppressed = Rc::clone(&escape_suppressed);
+        move || {
+            target.set(false);
+            escape_suppressed.set(false);
+            overlay_dismissed_at.set(None);
+        }
+    };
+
     let nav = LibraryNav::new(
         snapshot_signal,
         state,
@@ -138,6 +189,9 @@ pub fn shell_over(
         search_handle,
         title_edit,
         bridge.clone(),
+        overlay_open,
+        Rc::clone(&overlay_dismissed_at),
+        Rc::clone(&escape_suppressed),
     );
     let dashboard_ctl = DashboardController::new(bridge.clone(), snapshot_signal, screen);
     let editor_ctl = EditorController::new(
@@ -155,6 +209,8 @@ pub fn shell_over(
         state,
         library.attachments.clone(),
         sidebar_open,
+        settings_open,
+        Rc::clone(&is_overlay_active),
     );
 
     // Every way out of a session (Esc, Edit card, Settings, a jump) restores the sidebar; Study to
@@ -191,25 +247,6 @@ pub fn shell_over(
     // draws it; at mount it only applies, which puts the stored theme on the first frame.
     let theme = signal(snapshot_signal.with(|s| s.settings.theme));
     bind_theme(theme, bridge.clone());
-
-    let export = {
-        let bridge = bridge.clone();
-        move || bridge.spawn_export(results)
-    };
-    let import = {
-        let bridge = bridge.clone();
-        let attachments = library.attachments.clone();
-        move || bridge.spawn_import(attachments.clone(), results)
-    };
-
-    // The command list: one element for the palette and the shortcut panel. Each opens on its
-    // chord and closes on the same chord or Escape.
-    let palette_open = signal(false);
-    let panel_open = signal(false);
-    let close = Rc::new(move || {
-        palette_open.set(false);
-        panel_open.set(false);
-    });
 
     let sidebar_width = signal(tokens::sidebar_width());
 
@@ -254,14 +291,14 @@ pub fn shell_over(
         study_ctl.clone(),
         state,
         selection,
-        screen,
+        settings_open,
         palette_open,
         panel_open,
         sidebar_open,
         cram.clone(),
         insert_card.clone(),
     );
-    bind_library_keys(screen, run.clone());
+    bind_library_keys(screen, run.clone(), Rc::clone(&is_overlay_active));
 
     let act = sidebar_actions(
         bridge.clone(),
@@ -269,6 +306,7 @@ pub fn shell_over(
         screen,
         snapshot_signal,
         filter,
+        settings_open,
         palette_open,
         sidebar_open,
     );
@@ -583,13 +621,14 @@ pub fn shell_over(
     let editor_jump = editor_ctl.clone();
     // The card whose history `Reset history` is asking about.
     let reset_pending: Signal<Option<(Id, String)>> = signal(None);
-    let reset_open = signal(false);
     let reset_bridge = bridge.clone();
+    let trash_cancel = record_dismissal.clone();
+    let screens_bridge = bridge.clone();
     let screens = dynamic(move || {
         match screen.get() {
             Screen::Dashboard => untracked(&dashboard_view),
             Screen::Study(session) => {
-                let (cram, saved, bridge) = (cram.clone(), study_ctl.clone(), bridge.clone());
+                let (cram, saved, bridge) = (cram.clone(), study_ctl.clone(), screens_bridge.clone());
                 let cramming = study_ctl.session_deck().is_some()
                     || can_cram(state.selected_key().as_deref());
                 let editor = editor_ctl.clone();
@@ -635,87 +674,18 @@ pub fn shell_over(
                     .render(session, on_action, cramming)
                     .into_element()
             }
-            Screen::Settings => {
-                let current_settings = snapshot_signal.with_untracked(|s| s.settings.clone());
-                let mut values = Values::from_settings(&current_settings);
-                values.theme = theme;
-                let mut ctx = SettingsContext::new(library.clone());
-                ctx.decks.set(live_decks.get_untracked());
-                let ctx_decks = ctx.decks;
-                effect(move || {
-                    let next = live_decks.get();
-                    if ctx_decks.with_untracked(|current| *current != next) {
-                        ctx_decks.set(next);
-                    }
-                });
-                ctx.stopped = stopped;
-                ctx.slow = slow;
-                let bridge_setting = bridge.clone();
-                let bridge_transfer = bridge.clone();
-                let attachments = library.attachments.clone();
-                settings(
-                    values,
-                    ctx,
-                    move |key, value| {
-                        // `bind_theme` writes and applies `SettingKey::Theme` from `theme`.
-                        if key != SettingKey::Theme {
-                            bridge_setting.apply(Command::SetSetting { key, value });
-                        }
-                    },
-                    move |action| match action {
-                        TransferAction::ImportArchive => {
-                            bridge_transfer.spawn_import(attachments.clone(), results)
-                        }
-                        TransferAction::ExportLibrary => bridge_transfer.spawn_export(results),
-                        TransferAction::ImportCsv(deck) => {
-                            bridge_transfer.spawn_deck_import(deck, false, results)
-                        }
-                        TransferAction::ExportCsv(deck) => {
-                            let name = snapshot_signal
-                                .with_untracked(|s| {
-                                    s.decks
-                                        .iter()
-                                        .find(|d| d.id == deck)
-                                        .map(|d| d.name.clone())
-                                })
-                                .unwrap_or_default();
-                            bridge_transfer.spawn_deck_export(deck, name, false, results);
-                        }
-                        TransferAction::ImportMarkdown(deck) => {
-                            bridge_transfer.spawn_deck_import(deck, true, results)
-                        }
-                        TransferAction::ExportMarkdown(deck) => {
-                            let name = snapshot_signal
-                                .with_untracked(|s| {
-                                    s.decks
-                                        .iter()
-                                        .find(|d| d.id == deck)
-                                        .map(|d| d.name.clone())
-                                })
-                                .unwrap_or_default();
-                            bridge_transfer.spawn_deck_export(deck, name, true, results);
-                        }
-                    },
-                    move || {
-                        state.select(&"home".into());
-                        screen.set(Screen::Dashboard);
-                    },
-                )
-                .into_element()
-            }
             Screen::Trash => {
-                let restore = bridge.clone();
-                let empty = bridge.clone();
-                crate::pages::trash::trash(
+                let restore = screens_bridge.clone();
+                let empty = screens_bridge.clone();
+                let on_cancel_dialog = trash_cancel.clone();
+                crate::pages::trash::trash_with_dialog(
                     snapshot_signal,
+                    trash_confirm_open,
+                    on_cancel_dialog,
                     move |id: Id| restore.apply(Command::RestoreCard { id }),
                     move || empty.apply(Command::EmptyTrash),
                 )
                 .into_element()
-            }
-            Screen::Diagnostics => {
-                diagnostics(stopped, slow.get(), results, import.clone(), export.clone())
-                    .into_element()
             }
             Screen::Editor(id) => match editor_ctl.presentation().get() {
                 // The dashboard or library stays drawn under the dialog. The editor inside it is
@@ -821,18 +791,80 @@ pub fn shell_over(
                     )
             })
         }))
-        .child(dialog::dialog_flush(
+        .child(dialog::dialog_modal(
+            settings_open,
+            tokens::settings_modal_width(),
+            tokens::settings_modal_min_height(),
+            dismiss_overlay(settings_open),
+            {
+                let bridge = bridge.clone();
+                let library = library.clone();
+                let on_close = close_overlay(settings_open);
+                move || {
+                    let current_settings = snapshot_signal.with_untracked(|s| s.settings.clone());
+                    let mut values = Values::from_settings(&current_settings);
+                    values.theme = theme;
+                    let mut ctx = SettingsContext::new(library.clone());
+                    ctx.decks.set(live_decks.get_untracked());
+                    let ctx_decks = ctx.decks;
+                    effect(move || {
+                        let next = live_decks.get();
+                        if ctx_decks.with_untracked(|current| *current != next) {
+                            ctx_decks.set(next);
+                        }
+                    });
+                    ctx.stopped = stopped;
+                    ctx.slow = slow;
+                    let bridge_setting = bridge.clone();
+                    let bridge_transfer = bridge.clone();
+                    let attachments = library.attachments.clone();
+                    settings(
+                        values,
+                        ctx,
+                        move |key, value| {
+                            // `bind_theme` writes and applies `SettingKey::Theme` from `theme`.
+                            if key != SettingKey::Theme {
+                                bridge_setting.apply(Command::SetSetting { key, value });
+                            }
+                        },
+                        move |action| match action {
+                            TransferAction::ImportArchive => {
+                                bridge_transfer.spawn_import(attachments.clone(), results)
+                            }
+                            TransferAction::ExportLibrary => bridge_transfer.spawn_export(results),
+                            TransferAction::ImportCsv(deck) => {
+                                bridge_transfer.spawn_deck_import(deck, false, results)
+                            }
+                            TransferAction::ExportCsv(deck) => {
+                                let name = deck_name(&snapshot_signal, deck);
+                                bridge_transfer.spawn_deck_export(deck, name, false, results);
+                            }
+                            TransferAction::ImportMarkdown(deck) => {
+                                bridge_transfer.spawn_deck_import(deck, true, results)
+                            }
+                            TransferAction::ExportMarkdown(deck) => {
+                                let name = deck_name(&snapshot_signal, deck);
+                                bridge_transfer.spawn_deck_export(deck, name, true, results);
+                            }
+                        },
+                        on_close.clone(),
+                    )
+                }
+            },
+        ))
+        .child(dialog::dialog_guarded(
             palette_open,
             tokens::jump_to_max_width(),
+            dismiss_overlay(palette_open),
             {
                 let run = run.clone();
-                let close = close.clone();
+                let close_palette = close_overlay(palette_open);
                 move || {
                     use crate::pages::keymap::{Jump, jump_items, jump_of, jump_to_page};
                     let run = run.clone();
                     let editor_ctl = editor_jump.clone();
-                    let dismiss = close.clone();
-                    let cancel = close.clone();
+                    let dismiss = close_palette.clone();
+                    let cancel = close_palette.clone();
                     let items = jump_items(&snapshot_signal.get_untracked(), Surface::Library);
                     jump_to_page(
                         items,
@@ -848,7 +880,7 @@ pub fn shell_over(
                                     {
                                         if matches!(
                                             state.selected_key().as_deref(),
-                                            None | Some("home" | "settings" | "trash")
+                                            None | Some("home" | "trash")
                                         ) {
                                             state.select(&"all".into());
                                         }
@@ -864,65 +896,76 @@ pub fn shell_over(
                                 None => {}
                             }
                         },
-                        move || cancel(),
+                        cancel,
                     )
                 }
             },
         ))
-        // The one stack for every screen but Diagnostics, which draws its own.
-        .child(dynamic(move || {
-            (!matches!(screen.get(), Screen::Diagnostics))
-                .then(|| crate::ui::toast::toast_stack(&results).into_element())
-        }))
-        .child(dialog::dialog(reset_open, {
-            move || {
-                let bridge = reset_bridge.clone();
-                view()
-                    .gap_3()
-                    .child(
-                        text("Reset this card's history?")
-                            .text_sm()
-                            .text_color(tokens::foreground),
+        .child(dialog::dialog_dismissed(
+            reset_open,
+            dismiss_overlay(reset_open),
+            {
+                let close_reset = close_overlay(reset_open);
+                move || {
+                    let bridge = reset_bridge.clone();
+                    let confirm_close = close_reset.clone();
+                    let cancel_close = close_reset.clone();
+                    view()
+                        .gap_3()
+                        .child(
+                            text("Reset this card's history?")
+                                .text_sm()
+                                .text_color(tokens::foreground),
+                        )
+                        .child(
+                            view()
+                                .flex_row()
+                                .gap_2()
+                                .child(action(Variant::Destructive, "Reset", move || {
+                                    confirm_close();
+                                    let Some((card, key)) = reset_pending.get_untracked() else {
+                                        return;
+                                    };
+                                    let command = Command::ResetHistory { card, key };
+                                    bridge.submit(
+                                        command,
+                                        true,
+                                        Some(Box::new(move |result| {
+                                            if result.is_err() {
+                                                results.push("The history was not reset.".into());
+                                            }
+                                        })),
+                                    );
+                                }))
+                                .child(action(Variant::Ghost, "Cancel", cancel_close)),
+                        )
+                }
+            },
+        ))
+        .child(dialog::dialog_dismissed(
+            panel_open,
+            dismiss_overlay(panel_open),
+            {
+                let close_panel = close_overlay(panel_open);
+                move || {
+                    let dismiss = close_panel.clone();
+                    let cancel = close_panel.clone();
+                    crate::pages::keymap::panel(
+                        Surface::Library,
+                        crate::pages::keymap::Mode::Panel,
+                        move |_: &SharedString| dismiss(),
+                        cancel,
                     )
-                    .child(
-                        view()
-                            .flex_row()
-                            .gap_2()
-                            .child(action(Variant::Destructive, "Reset", move || {
-                                reset_open.set(false);
-                                let Some((card, key)) = reset_pending.get_untracked() else {
-                                    return;
-                                };
-                                let command = Command::ResetHistory { card, key };
-                                bridge.submit(
-                                    command,
-                                    true,
-                                    Some(Box::new(move |result| {
-                                        if result.is_err() {
-                                            results.push("The history was not reset.".into());
-                                        }
-                                    })),
-                                );
-                            }))
-                            .child(action(Variant::Ghost, "Cancel", move || {
-                                reset_open.set(false)
-                            })),
-                    )
-            }
-        }))
-        .child(dialog::dialog(panel_open, {
-            let close = close.clone();
-            move || {
-                let dismiss = close.clone();
-                let cancel = close.clone();
-                crate::pages::keymap::panel(
-                    Surface::Library,
-                    crate::pages::keymap::Mode::Panel,
-                    move |_: &SharedString| dismiss(),
-                    move || cancel(),
-                )
-            }
-        }))
+                }
+            },
+        ))
+        .child(crate::ui::toast::toast_stack(&results))
+}
+
+fn deck_name(snapshot_signal: &Signal<Snapshot>, id: Id) -> String {
+    snapshot_signal
+        .with_untracked(|s| s.decks.iter().find(|d| d.id == id).map(|d| d.name.clone()))
+        .unwrap_or_default()
 }
 
 /// The deck the sidebar has selected, if it is a deck.
@@ -967,9 +1010,7 @@ fn header_actions(
             submit_then(&bridge, state, command, |_| {});
         }
         HeaderAction::Export { id, markdown } => {
-            let name = snapshot_signal
-                .with_untracked(|s| s.decks.iter().find(|d| d.id == id).map(|d| d.name.clone()))
-                .unwrap_or_default();
+            let name = deck_name(&snapshot_signal, id);
             bridge.spawn_deck_export(id, name, markdown, results);
         }
         HeaderAction::Archive(id) => act(&Action::ArchiveDeck(id)),
@@ -1004,7 +1045,7 @@ fn command_runner(
     study: StudyController,
     state: Sidebar,
     selection: Signal<Option<Id>>,
-    screen: Signal<Screen>,
+    settings_open: Signal<bool>,
     palette_open: Signal<bool>,
     panel_open: Signal<bool>,
     sidebar_open: Signal<bool>,
@@ -1039,10 +1080,7 @@ fn command_runner(
             Key::SelectionPrevious => nav.step(-1),
             Key::SelectionFirst => nav.select_end(true),
             Key::SelectionLast => nav.select_end(false),
-            Key::Settings => {
-                state.select(&"settings".into());
-                screen.set(Screen::Settings);
-            }
+            Key::Settings => settings_open.set(true),
             Key::ShowPalette => palette_open.update(|open| *open = !*open),
             Key::ShowShortcuts => panel_open.update(|open| *open = !*open),
             Key::ToggleSidebar => sidebar_open.update(|open| *open = !*open),
@@ -1064,12 +1102,16 @@ fn runs_on_dashboard(command: Key) -> bool {
     )
 }
 
-fn bind_library_keys(screen: Signal<Screen>, run: Rc<dyn Fn(Key)>) {
+fn bind_library_keys(screen: Signal<Screen>, run: Rc<dyn Fn(Key)>, blocked: Rc<dyn Fn() -> bool>) {
     for binding in bindings_of(Surface::Library) {
         let stroke = crate::pages::keymap::keystroke_of_chord(binding.chord);
         let run = run.clone();
+        let blocked = Rc::clone(&blocked);
         let command = binding.command;
         on_key(&stroke, move |_| {
+            if blocked() {
+                return;
+            }
             let current = screen.get();
             let allowed = command == Key::ToggleSidebar
                 || matches!(current, Screen::Library)
@@ -1267,18 +1309,24 @@ fn within(snapshot: &Snapshot, mut deck: Id, ancestor: Id) -> bool {
 }
 
 /// What the sidebar's actions do: rows choose a screen, the rest write through the store.
+#[allow(clippy::too_many_arguments)]
 fn sidebar_actions(
     bridge: StoreBridge,
     state: Sidebar,
     screen: Signal<Screen>,
     snapshot_signal: Signal<Snapshot>,
     filter: Signal<Filter>,
+    settings_open: Signal<bool>,
     palette_open: Signal<bool>,
     sidebar_open: Signal<bool>,
 ) -> impl Fn(&Action) + Clone + 'static {
     move |action: &Action| {
         let snapshot = snapshot_signal.get_untracked();
         match action {
+            Action::Select(key) if key.as_ref() == "settings" => {
+                tracing::debug!("opening settings modal");
+                settings_open.set(true);
+            }
             Action::Select(key) => {
                 tracing::debug!(key = %key, "sidebar selected");
                 state.select(key);
@@ -1384,6 +1432,7 @@ pub fn App() -> impl IntoElement {
     bar.height = Some(tokens::title_bar_height());
     let mut attributes = nsh_core::desktop::WindowAttributes::default();
     attributes.title_bar = Some(bar);
+    attributes.min_size = Some(Some(tokens::min_window_size()));
     nsh_core::element::desktop::window()
         .id("main")
         .title("typr")
