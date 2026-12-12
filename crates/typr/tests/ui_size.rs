@@ -7,6 +7,7 @@ use nsh_icon_lucide::Lucide;
 use nsh_testing::Headless;
 use typr::ui::{
     button::{Variant, button},
+    dialog::dialog_modal,
     elevation,
     icons::{self, IconSize},
     size::Size,
@@ -256,4 +257,70 @@ fn dashboard_geometry_tokens_hold_their_values() {
     assert_eq!(tokens::heatmap_month_height(), tokens::points(16.0));
     assert_eq!(tokens::heatmap_column_offset(5), tokens::points(70.0));
     assert_eq!(tokens::deck_card_min_width(), tokens::points(280.0));
+}
+
+#[test]
+fn settings_and_min_window_geometry_tokens_hold_their_values() {
+    assert_eq!(tokens::settings_modal_width(), tokens::points(820.0));
+    assert_eq!(tokens::settings_modal_min_height(), tokens::points(540.0));
+    assert_eq!(tokens::settings_rail_width(), tokens::points(200.0));
+    assert_eq!(tokens::settings_content_max_width(), tokens::points(550.0));
+    assert_eq!(
+        tokens::min_window_size(),
+        size(tokens::points(720.0), tokens::points(520.0))
+    );
+}
+
+#[component]
+fn SettingsModalProbe() -> impl IntoElement {
+    tokens::install();
+    view().flex_1().child(dialog_modal(
+        signal(true),
+        tokens::settings_modal_width(),
+        tokens::settings_modal_min_height(),
+        || {},
+        || {
+            view()
+                .test_id("modal-body")
+                .flex_1()
+                .child(text("Settings"))
+        },
+    ))
+}
+
+#[test]
+fn settings_modal_clamps_min_height_on_short_viewports() -> Result<(), String> {
+    let mut short_cfg = EngineConfig::new(Root::of::<SettingsModalProbe>());
+    short_cfg.viewport = size(tokens::points(720.0), tokens::points(520.0));
+    let mut short_app = Headless::start(short_cfg).unwrap();
+    short_app.wait_for("Settings")?;
+    let short_card = short_app
+        .screen()
+        .layout("id:dialog-card")?
+        .ok_or("dialog-card missing layout at 720x520")?;
+    assert!(
+        short_card.bounds.size.height.0 <= 520.0,
+        "modal card clipped on 720x520 viewport: height={}",
+        short_card.bounds.size.height.0
+    );
+    assert!(
+        !short_card.clipped,
+        "modal card reported clipped on 720x520 viewport: {:?}",
+        short_card
+    );
+
+    let mut tall_cfg = EngineConfig::new(Root::of::<SettingsModalProbe>());
+    tall_cfg.viewport = size(tokens::points(1200.0), tokens::points(900.0));
+    let mut tall_app = Headless::start(tall_cfg).unwrap();
+    tall_app.wait_for("Settings")?;
+    let tall_card = tall_app
+        .screen()
+        .layout("id:dialog-card")?
+        .ok_or("dialog-card missing layout at 1200x900")?;
+    assert!(
+        tall_card.bounds.size.height.0 >= 539.0,
+        "modal card did not hold 540pt min height on 1200x900 viewport: height={}",
+        tall_card.bounds.size.height.0
+    );
+    Ok(())
 }

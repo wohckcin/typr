@@ -306,6 +306,36 @@ impl StoreBridge {
         });
     }
 
+    /// Opens the file picker and imports cards into one deck from CSV or Markdown.
+    #[allow(dead_code)] // Wired by Settings Import & Export callbacks.
+    pub(super) fn spawn_deck_import(&self, deck: Id, markdown: bool, results: Toasts) {
+        let bridge = self.clone();
+        spawn(async move {
+            match pick_paths(OpenDialog::files()).await {
+                Ok(Some(paths)) => {
+                    let Some(source) = paths.into_iter().next() else {
+                        return;
+                    };
+                    let shown = source.clone();
+                    let command = if markdown {
+                        Command::ImportMarkdown { deck, source }
+                    } else {
+                        Command::ImportCsv { deck, source }
+                    };
+                    bridge.submit(
+                        command,
+                        true,
+                        Some(Box::new(move |result| {
+                            results.push(import_line(result, &shown).into());
+                        })),
+                    );
+                }
+                Ok(None) => {}
+                Err(why) => results.push(why.into()),
+            }
+        });
+    }
+
     /// Opens the file picker and imports a Mochi archive on the store worker.
     pub(super) fn spawn_import(&self, attachments: PathBuf, results: Toasts) {
         let bridge = self.clone();

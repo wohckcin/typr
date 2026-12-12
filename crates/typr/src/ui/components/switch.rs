@@ -12,10 +12,17 @@ use crate::ui::{motion, tokens};
 #[non_exhaustive]
 pub struct SwitchProps {
     /// The words beside it.
+    #[prop(default)]
     pub label: Prop<SharedString>,
     /// Whether it is on.
     #[prop(default)]
     pub checked: Prop<bool>,
+    /// Refuses presses and dims the switch.
+    #[prop(default)]
+    pub disabled: Prop<bool>,
+    /// Accessible name for screen readers when no visible label is shown.
+    #[prop(default)]
+    pub accessibility_label: Prop<Option<SharedString>>,
 }
 
 /// What a switch reports.
@@ -31,10 +38,19 @@ pub enum SwitchEvent {
 pub fn Switch(props: SwitchProps, cx: Scope<SwitchEvent>) -> impl IntoElement {
     base_switch()
         .checked(props.checked)
+        .disabled(props.disabled)
+        .accessibility_label(props.accessibility_label)
         .on_change(move |next: &bool| cx.emit(SwitchEvent::Change(*next)))
         .flex_row()
         .items_center()
         .gap_3()
+        .opacity(move || {
+            if props.disabled.get() {
+                0.5_f32
+            } else {
+                1.0_f32
+            }
+        })
         .focus_visible(tokens::focus_ring)
         .track_style(|s| {
             s.w(px(28.0))
@@ -57,5 +73,8 @@ pub fn Switch(props: SwitchProps, cx: Scope<SwitchEvent>) -> impl IntoElement {
             };
             s.checked(|s| s.translate_x(px(12.0)))
         })
-        .child(text(props.label).text_sm().text_color(tokens::foreground))
+        .child(dynamic(move || {
+            (!props.label.with(|l| l.is_empty()))
+                .then(|| text(props.label).text_sm().text_color(tokens::foreground))
+        }))
 }

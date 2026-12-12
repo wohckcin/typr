@@ -658,3 +658,28 @@ pub fn heatmap_column_offset(col: usize) -> Points {
 pub fn deck_card_min_width() -> Points {
     px(280.0)
 }
+
+/// Maximum width of the Settings modal (`820pt`).
+pub fn settings_modal_width() -> Points {
+    px(820.0)
+}
+
+/// Minimum height of the Settings modal on desktop viewports (`540pt`).
+pub fn settings_modal_min_height() -> Points {
+    px(540.0)
+}
+
+/// Width of the Settings modal's left navigation rail (`200pt`).
+pub fn settings_rail_width() -> Points {
+    px(200.0)
+}
+
+/// Maximum width of the Settings modal's right content column (`550pt`).
+pub fn settings_content_max_width() -> Points {
+    px(550.0)
+}
+
+/// Minimum size of the main desktop window (`720×520`).
+pub fn min_window_size() -> nsh_core::prelude::Size<Points> {
+    nsh_core::prelude::size(px(720.0), px(520.0))
+}

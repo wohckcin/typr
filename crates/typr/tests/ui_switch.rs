@@ -128,3 +128,47 @@ fn switch_preserves_role_and_toggles_under_reduced_motion() -> Result<(), String
     );
     Ok(())
 }
+
+#[test]
+fn disabled_switch_refuses_presses_and_uses_accessibility_label() -> Result<(), String> {
+    #[component]
+    fn DisabledProbe() -> impl IntoElement {
+        typr::ui::tokens::install();
+        let on = signal(false);
+        view()
+            .p_4()
+            .gap_2()
+            .child(
+                switch()
+                    .checked(move || on.get())
+                    .disabled(true)
+                    .accessibility_label(Some("Cloud sync".into()))
+                    .on_change(move |next: &bool| on.set(*next)),
+            )
+            .child(text(move || format!("on={}", on.get())))
+    }
+
+    let mut app = Headless::start(EngineConfig::new(Root::of::<DisabledProbe>())).unwrap();
+    app.wait_for("text:on=false")?;
+    let a11y = app
+        .screen()
+        .accessibility(Some("role:switch[Cloud sync]"))?
+        .ok_or("disabled switch missing from accessibility tree")?;
+    assert_eq!(a11y.role, Some(AccessibilityRole::Switch));
+    assert_eq!(a11y.checked, Some(Checked::False));
+    assert!(
+        app.screen()
+            .accessibility_state("role:switch[Cloud sync]")?
+            .disabled
+    );
+
+    let _ = app.press("role:switch[Cloud sync]");
+    app.wait_for("text:on=false")?;
+    assert_eq!(
+        app.screen()
+            .accessibility_state("role:switch[Cloud sync]")?
+            .checked,
+        Some(Checked::False)
+    );
+    Ok(())
+}

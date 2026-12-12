@@ -89,3 +89,35 @@ fn focus_handle_lets_return_submit_the_text() -> Result<(), String> {
     app.wait_for("submitted=start")?;
     Ok(())
 }
+
+#[test]
+fn invalid_input_sets_accessibility_invalid_state() -> Result<(), String> {
+    #[component]
+    fn InvalidProbe() -> impl IntoElement {
+        typr::ui::tokens::install();
+        let value = signal(SharedString::from("0"));
+        view()
+            .flex_1()
+            .gap_3()
+            .p_4()
+            .child(text(move || format!("val={}", value.get())))
+            .child(
+                input()
+                    .invalid(true)
+                    .accessibility_label(Some("Cap".into()))
+                    .value(move || Some(value.get()))
+                    .on_value_change(move |ev: &InputValueChange| value.set(ev.value.clone())),
+            )
+    }
+
+    let mut app = start::<InvalidProbe>();
+    app.wait_for("val=0")?;
+    assert!(
+        app.screen().accessibility_state("label:Cap")?.invalid,
+        "invalid input should expose accessibility invalid state"
+    );
+
+    app.type_text("label:Cap", "5")?;
+    app.wait_for("val=05")?;
+    Ok(())
+}

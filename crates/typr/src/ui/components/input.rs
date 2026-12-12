@@ -70,6 +70,9 @@ pub struct InputProps {
     /// Focuses the field automatically when mounted.
     #[prop(default)]
     pub auto_focus: Prop<bool>,
+    /// Marks the field invalid and draws the destructive border.
+    #[prop(default)]
+    pub invalid: Prop<bool>,
 }
 
 /// A text field in the app's frame.
@@ -95,6 +98,10 @@ pub fn Input(props: InputProps, cx: Scope<InputEvent>) -> impl IntoElement {
         .placeholder(move || props.placeholder.get().to_string())
         .auto_focus(move || props.auto_focus.get())
         .optional_label(move || props.accessibility_label.get())
+        .accessibility_state(move || AccessibilityState {
+            invalid: props.invalid.get(),
+            ..AccessibilityState::default()
+        })
         .focus_visible(tokens::focus_ring)
         .on_focus(move || focused.set(true))
         .on_blur(move || {
@@ -132,7 +139,9 @@ pub fn Input(props: InputProps, cx: Scope<InputEvent>) -> impl IntoElement {
         .bg(tokens::input)
         .border_1()
         .border_color(move || {
-            if focused.get() {
+            if props.invalid.get() {
+                tokens::destructive()
+            } else if focused.get() {
                 tokens::input_border_active()
             } else {
                 tokens::border()
