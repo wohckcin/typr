@@ -98,6 +98,8 @@ pub struct SettingsContext {
     pub stopped: Signal<bool>,
     pub slow: Signal<Vec<SlowCommand>>,
     pub initial_section: SettingsSection,
+    /// Escape-cancel callback for inner searchable views (such as `Shortcuts`); defaults to `on_close`.
+    pub on_cancel: Option<std::rc::Rc<dyn Fn()>>,
 }
 
 impl SettingsContext {
@@ -109,6 +111,7 @@ impl SettingsContext {
             stopped: signal(false),
             slow: signal(Vec::new()),
             initial_section: SettingsSection::default(),
+            on_cancel: None,
         }
     }
 }
@@ -487,6 +490,11 @@ pub fn settings(
                 .on_press(on_close.clone()),
         );
 
+    let on_cancel: std::rc::Rc<dyn Fn()> = ctx
+        .on_cancel
+        .clone()
+        .unwrap_or_else(|| std::rc::Rc::new(on_close));
+
     let body = scroll().flex_1().min_w_0().child(
         view()
             .w_full()
@@ -502,7 +510,10 @@ pub fn settings(
                 SettingsSection::Review => {
                     review_section(values, on_setting.clone()).into_element()
                 }
-                SettingsSection::Shortcuts => shortcuts_section(on_close.clone()).into_element(),
+                SettingsSection::Shortcuts => {
+                    let cancel = on_cancel.clone();
+                    shortcuts_section(move || cancel()).into_element()
+                }
                 SettingsSection::ImportExport => import_export_section(
                     ctx.decks,
                     selected_deck,

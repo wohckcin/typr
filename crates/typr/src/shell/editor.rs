@@ -62,6 +62,10 @@ pub(super) struct EditorController {
     inline_asked: Rc<Cell<Option<Id>>>,
     /// The card whose stored draft has arrived for the inline editor.
     inline_ready: Signal<Option<Id>>,
+    /// Whether a shell modal overlay is currently open above the editor.
+    overlay_open: Memo<bool>,
+    /// Monotonic timestamp (ms) when a shell overlay was last dismissed by Escape or backdrop.
+    overlay_dismissed_ms: Signal<Option<i64>>,
 }
 
 impl EditorController {
@@ -80,6 +84,8 @@ impl EditorController {
         screen: Signal<Screen>,
         sidebar: Sidebar,
         attachments: PathBuf,
+        overlay_open: Memo<bool>,
+        overlay_dismissed_ms: Signal<Option<i64>>,
     ) -> Self {
         let controller = Self {
             bridge,
@@ -99,6 +105,8 @@ impl EditorController {
             leave_request: signal(0),
             inline_asked: Rc::new(Cell::new(None)),
             inline_ready: signal(None),
+            overlay_open,
+            overlay_dismissed_ms,
         };
         // A card can vanish under the open editor (trashed elsewhere, or gone from a refreshed
         // snapshot). The route follows the snapshot rather than the render that noticed.
@@ -429,6 +437,8 @@ impl EditorController {
             .preview_font_size(preview_font_size)
             .fields_draft(fields_draft)
             .leave_request(move || leave_request.get())
+            .blocked(self.overlay_open)
+            .overlay_dismissed_ms(self.overlay_dismissed_ms)
             .on_mode(move |chosen: &EditorMode| mode.set(*chosen))
             .on_toggle_expand(move || {
                 if inline {

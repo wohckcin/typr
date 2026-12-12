@@ -40,8 +40,8 @@ mod inspector;
 
 pub use diagram::{cover_box, diagram_pane, rect_from_corners};
 pub use dialogs::{
-    Answer, ESCAPE_ONCE, Escape, Leaving, clear_question, escape_outcome, leave_decision,
-    leave_decision_with_cancel, leaving_choice,
+    Answer, ESCAPE_ONCE, Escape, Leaving, clear_question, escape_outcome, escape_suppressed_ms,
+    leave_decision, leave_decision_with_cancel, leaving_choice, monotonic_ms,
 };
 pub use events::{
     CardText, Cover, DeckChoice, Diagram, DiagramStart, EditorEvent, EditorMode,
@@ -227,6 +227,12 @@ pub struct EditorProps {
     /// Bumped by the caller to ask the editor to leave: it asks first when dirty, as Close does.
     #[prop(default)]
     pub leave_request: Prop<u32>,
+    /// Whether an outer overlay currently suppresses editor keybindings.
+    #[prop(default)]
+    pub blocked: Prop<bool>,
+    /// Monotonic timestamp (ms) when an outer overlay was last dismissed by Escape or backdrop.
+    #[prop(default)]
+    pub overlay_dismissed_ms: Prop<Option<i64>>,
 }
 
 /// The whole editor: the source or the diagram pane, the preview (from the template when one is in
@@ -365,28 +371,48 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
     });
     // When the ask last closed by its own Escape: the same key press must not also leave.
     let cancelled_at = std::rc::Rc::new(std::cell::Cell::new(None::<std::time::Instant>));
+    let prop_blocked = props.blocked;
+    let overlay_dismissed_ms = props.overlay_dismissed_ms;
+    let overlay_active = move || {
+        prop_blocked.get_untracked()
+            || escape_suppressed_ms(overlay_dismissed_ms.get_untracked(), monotonic_ms())
+    };
     // Inline has no leave guard (R7), so its Escape does nothing.
     if props.presentation.get_untracked() != EditorPresentation::Inline
         && let Some(key) = keystroke_of(Surface::Editor, Command::Leave)
     {
         // Escape on an open ask answers it with Stay, as the ask's own Escape does.
+        // Pass through so an Escape over an active shell modal still reaches `dialog.on_cancel`.
         let cancelled_at = cancelled_at.clone();
-        on_key(&key, move |_| {
-            let since = cancelled_at.get().map(|at| at.elapsed());
-            match escape_outcome(asking.get_untracked() || resetting.get_untracked(), since) {
-                Escape::CloseAsk => {
-                    asking.set(false);
-                    resetting.set(false);
+        on_key_with(
+            &key,
+            KeyOptions {
+                pass_through: true,
+                ..KeyOptions::default()
+            },
+            move |_| {
+                if overlay_active() {
+                    return;
                 }
-                Escape::Ignore => {}
-                Escape::Leave => request_leave(),
-            }
-        });
+                let since = cancelled_at.get().map(|at| at.elapsed());
+                match escape_outcome(asking.get_untracked() || resetting.get_untracked(), since) {
+                    Escape::CloseAsk => {
+                        asking.set(false);
+                        resetting.set(false);
+                    }
+                    Escape::Ignore => {}
+                    Escape::Leave => request_leave(),
+                }
+            },
+        );
     }
     // h and the command-I chord show or hide the card's info. A plain letter is not heard while the
     // source holds the keyboard, so typing an h there never opens it.
     for binding in bindings_of(Surface::Editor).filter(|b| b.command == Command::ToggleHistory) {
         on_key(&keystroke_of_chord(binding.chord), move |_| {
+            if overlay_active() {
+                return;
+            }
             cx.emit(EditorEvent::ToggleInfo)
         });
     }

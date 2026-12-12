@@ -12,6 +12,19 @@ use crate::ui::{
 /// How long after the ask's own cancel an Escape still counts as the same key press.
 pub const ESCAPE_ONCE: std::time::Duration = std::time::Duration::from_millis(100);
 
+/// Monotonic millisecond timestamp relative to the first call in this process.
+pub fn monotonic_ms() -> i64 {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    let elapsed = START.get_or_init(std::time::Instant::now).elapsed();
+    i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX)
+}
+
+/// Whether an overlay dismissed at `dismissed_at_ms` is still within [`ESCAPE_ONCE`] at `now_ms`.
+pub fn escape_suppressed_ms(dismissed_at_ms: Option<i64>, now_ms: i64) -> bool {
+    let limit = i64::try_from(ESCAPE_ONCE.as_millis()).unwrap_or(i64::MAX);
+    dismissed_at_ms.is_some_and(|at| now_ms.saturating_sub(at) < limit)
+}
+
 /// What the editor's Escape key does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Escape {
@@ -140,7 +153,7 @@ pub fn leave_decision_with_cancel(
 
 #[cfg(test)]
 mod tests {
-    use super::{ESCAPE_ONCE, Escape, escape_outcome};
+    use super::{ESCAPE_ONCE, Escape, escape_outcome, escape_suppressed_ms};
     use std::time::Duration;
 
     #[test]
@@ -155,5 +168,14 @@ mod tests {
     fn a_later_escape_leaves() {
         assert_eq!(escape_outcome(false, None), Escape::Leave);
         assert_eq!(escape_outcome(false, Some(ESCAPE_ONCE)), Escape::Leave);
+    }
+
+    #[test]
+    fn overlay_escape_suppression_tracks_escape_once_window() {
+        let limit = i64::try_from(ESCAPE_ONCE.as_millis()).unwrap();
+        assert!(!escape_suppressed_ms(None, 500));
+        assert!(escape_suppressed_ms(Some(100), 100));
+        assert!(escape_suppressed_ms(Some(100), 100 + limit - 1));
+        assert!(!escape_suppressed_ms(Some(100), 100 + limit));
     }
 }

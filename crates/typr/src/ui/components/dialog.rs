@@ -27,6 +27,7 @@ pub fn dialog_dismissed<V: IntoElement + 'static>(
         tokens::modal_max_width(),
         None,
         true,
+        true,
         1.0,
         on_dismiss,
         content,
@@ -44,6 +45,7 @@ pub fn dialog_sized<V: IntoElement + 'static>(
         open,
         max_width,
         None,
+        true,
         true,
         1.0,
         move || open.set(false),
@@ -63,6 +65,7 @@ pub fn dialog_flush<V: IntoElement + 'static>(
         max_width,
         None,
         false,
+        true,
         1.0,
         move || open.set(false),
         content,
@@ -78,7 +81,16 @@ pub fn dialog_guarded<V: IntoElement + 'static>(
     content: impl Fn() -> V + 'static,
 ) -> impl IntoElement {
     // Tall content scrolls inside 85% of the overlay, which leaves the backdrop to press.
-    dialog_card(open, max_width, None, false, 0.85, on_dismiss, content)
+    dialog_card(
+        open,
+        max_width,
+        None,
+        false,
+        false,
+        0.85,
+        on_dismiss,
+        content,
+    )
 }
 
 /// A two-pane or tall floating modal with an unpadded, clipped surface, `85vh` height cap, and a
@@ -95,17 +107,20 @@ pub fn dialog_modal<V: IntoElement + 'static>(
         max_width,
         Some(min_height),
         false,
+        true,
         0.85,
         on_dismiss,
         content,
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn dialog_card<V: IntoElement + 'static>(
     open: Signal<bool>,
     max_width: Points,
     min_height: Option<Points>,
     padded: bool,
+    close_on_escape: bool,
     max_height: f32,
     dismiss: impl Fn() + Clone + 'static,
     content: impl Fn() -> V + 'static,
@@ -115,6 +130,7 @@ fn dialog_card<V: IntoElement + 'static>(
         move || {
             let (cancel, press) = (dismiss.clone(), dismiss.clone());
             base_dialog()
+                .close_on_escape(close_on_escape)
                 .on_cancel(cancel)
                 .animation(move || {
                     if reduce_motion() {

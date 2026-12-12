@@ -897,6 +897,7 @@ fn the_library_opens_on_home_and_escape_returns_to_it() -> Result<(), String> {
         !app.screen().shows("Reviewed today"),
         "Escape from Settings returns to Biology, not Home"
     );
+    std::thread::sleep(typr::pages::editor::ESCAPE_ONCE);
     app.press_key("escape")?;
     app.wait_for("Reviewed today")?;
     assert!(app.screen().shows("Activity"), "Escape went back to Home");
@@ -4512,5 +4513,186 @@ fn study_card_uses_preview_font_size_and_updates_live() -> Result<(), String> {
     app.wait_for("gato")?;
     let updated = app.screen().span_style("text:gato")?.font_size;
     assert_eq!(updated, px(20.0), "study card text should update live to 20pt");
+    Ok(())
+}
+
+#[test]
+fn settings_shortcuts_section_escape_does_not_leave_underlying_screen() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = two_decks_on_disk("settings-shortcuts-escape");
+    let mut app = open_desktop_library(&root);
+    app.wait_for("role:treeitem[Biology]")?;
+    app.press("role:treeitem[Biology]")?;
+    app.wait_for("perro")?;
+
+    // 1. Escape in Settings -> Shortcuts must record dismissal (not clear overlay_dismissed_ms)
+    //    so a rapid second Escape within ESCAPE_ONCE stays on Biology.
+    app.press("Settings")?;
+    app.wait_for("id:settings-modal")?;
+    app.press("role:button[Shortcuts]")?;
+    app.wait_for("Keyboard shortcuts")?;
+    app.press_keys(&["escape", "escape"])?;
+    app.wait_for_gone("id:settings-modal", FIVE)?;
+    app.wait_for("perro")?;
+    assert!(
+        !app.screen().shows("Reviewed today"),
+        "Escape in Settings -> Shortcuts must arm ESCAPE_ONCE so an immediate Escape stays on Biology"
+    );
+
+    // 2. Same for Jump to… (`cmd+k`) Escape over Biology.
+    app.press_key("cmd+k")?;
+    app.wait_for(JUMP)?;
+    app.press_keys(&["escape", "escape"])?;
+    app.wait_for_gone(JUMP, FIVE)?;
+    app.wait_for("perro")?;
+    assert!(
+        !app.screen().shows("Reviewed today"),
+        "Escape in Jump to... must arm ESCAPE_ONCE so an immediate Escape stays on Biology"
+    );
+
+    // 3. Same for Shortcuts modal (`shift+/`) Escape over Biology.
+    app.press_key("shift+/")?;
+    app.wait_for("Keyboard shortcuts")?;
+    app.press_keys(&["escape", "escape"])?;
+    app.wait_for_gone("Keyboard shortcuts", FIVE)?;
+    app.wait_for("perro")?;
+    assert!(
+        !app.screen().shows("Reviewed today"),
+        "Escape in Shortcuts modal must arm ESCAPE_ONCE so an immediate Escape stays on Biology"
+    );
+
+    // 4. Explicit Close button (`close_overlay`) clears ESCAPE_ONCE immediately, and Settings -> Shortcuts
+    //    Escape over a Study session does not leave the session.
+    app.press("Settings")?;
+    app.wait_for("id:settings-modal")?;
+    app.press("role:button[Close settings]")?;
+    app.press_key("escape")?;
+    app.wait_for_gone("id:settings-modal", FIVE)?;
+    app.wait_for("Reviewed today")?;
+
+    drop(app);
+    let root = due_library_on_disk("settings-shortcuts-study-escape");
+    let mut app = open_desktop_library(&root);
+    open_all_cards(&mut app)?;
+    app.wait_for("role:button[Review due 1]")?;
+    app.press("role:button[Review due 1]")?;
+    app.wait_for("role:button[Show answer]")?;
+    app.wait_for("gato")?;
+    app.press_key(",")?;
+    app.wait_for("id:settings-modal")?;
+    app.press("role:button[Shortcuts]")?;
+    app.wait_for("Keyboard shortcuts")?;
+    app.press_keys(&["escape", "escape"])?;
+    app.wait_for_gone("id:settings-modal", FIVE)?;
+    app.wait_for("role:button[Show answer]")?;
+    app.wait_for("gato")?;
+    assert!(
+        app.screen().shows("gato") && app.screen().matches("role:button[Show answer]")?,
+        "Escape in Settings -> Shortcuts over Study must arm ESCAPE_ONCE and keep the session open"
+    );
+    Ok(())
+}
+
+#[test]
+fn inner_select_escape_then_modal_escape_preserves_underlying_screen() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = two_decks_on_disk("select-escape-guard");
+    let mut app = open_desktop_library(&root);
+    app.wait_for("role:treeitem[Biology]")?;
+    app.press("role:treeitem[Biology]")?;
+    app.wait_for("perro")?;
+
+    app.press("Settings")?;
+    app.wait_for("id:settings-modal")?;
+    app.press("role:button[Import & Export]")?;
+    app.wait_for("label:Target deck")?;
+    app.press("label:Target deck")?;
+    app.wait_for("role:option[Biology]")?;
+
+    // First Escape closes only the inner Target deck dropdown; Settings stays open.
+    app.press_key("escape")?;
+    app.wait_for_gone("role:option[Biology]", FIVE)?;
+    app.wait_for("id:settings-modal")?;
+
+    // Second Escape closes Settings and stays on Biology, with ESCAPE_ONCE armed for rapid Escape.
+    app.press_keys(&["escape", "escape"])?;
+    app.wait_for_gone("id:settings-modal", FIVE)?;
+    app.wait_for("perro")?;
+    assert!(
+        !app.screen().shows("Reviewed today"),
+        "inner select Escape must not leave a stale flag that disables ESCAPE_ONCE on modal close"
+    );
+
+    // Repeat over a Study session so a stale flag or premature clear cannot leak into Study Leave.
+    drop(app);
+    let root = due_library_on_disk("select-escape-study-guard");
+    let mut app = open_desktop_library(&root);
+    open_all_cards(&mut app)?;
+    app.wait_for("role:button[Review due 1]")?;
+    app.press("role:button[Review due 1]")?;
+    app.wait_for("role:button[Show answer]")?;
+    app.wait_for("gato")?;
+    app.press_key(",")?;
+    app.wait_for("id:settings-modal")?;
+    app.press("role:button[Import & Export]")?;
+    app.wait_for("label:Target deck")?;
+    app.press("label:Target deck")?;
+    app.wait_for("role:option[Spanish]")?;
+    app.press_key("escape")?;
+    app.wait_for_gone("role:option[Spanish]", FIVE)?;
+    app.wait_for("id:settings-modal")?;
+    app.press_key("escape")?;
+    app.wait_for_gone("id:settings-modal", FIVE)?;
+    app.wait_for("role:button[Show answer]")?;
+    app.wait_for("gato")?;
+    Ok(())
+}
+
+#[test]
+fn fullscreen_editor_settings_and_jump_escape_and_history_blocked() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = library_on_disk("fullscreen-editor-overlay");
+    let mut app = open_desktop_library(&root);
+    open_all_cards(&mut app)?;
+    app.wait_for("role:button[gato]")?;
+    app.press("role:button[gato]")?;
+    app.wait_for("role:button[Expand]")?;
+    app.press("role:button[Expand]")?;
+    app.wait_for("role:button[Shrink]")?;
+
+    // Open Settings over FullScreen Editor: ToggleHistory (`h` / `cmd+i`) must be blocked and Escape
+    // must close Settings cleanly without closing the FullScreen Editor.
+    app.press("Settings")?;
+    app.wait_for("id:settings-modal")?;
+    app.press_key("h")?;
+    app.press_key("cmd+i")?;
+    assert!(
+        !app.screen().matches("id:inspector")? && !app.screen().shows("Review history"),
+        "ToggleHistory must be blocked while Settings is open over FullScreen Editor"
+    );
+    app.press_key("escape")?;
+    app.wait_for_gone("id:settings-modal", FIVE)?;
+    app.wait_for("role:button[Shrink]")?;
+    app.wait_for("label:Card source")?;
+    assert!(!app.screen().shows("Save this card before leaving?"));
+
+    // Dirty FullScreen Editor: Escape over Settings must not open "Save this card before leaving?".
+    app.type_text("label:Card source", "!")?;
+    app.wait_for("Unsaved")?;
+    app.press("Settings")?;
+    app.wait_for("id:settings-modal")?;
+    app.press_key("escape")?;
+    app.wait_for_gone("id:settings-modal", FIVE)?;
+    app.wait_for("Unsaved")?;
+    app.wait_for("role:button[Shrink]")?;
+    assert!(!app.screen().shows("Save this card before leaving?"));
+
+    // Jump to… over FullScreen Editor: Escape closes only Jump to….
+    app.press("Jump to…")?;
+    app.wait_for(JUMP)?;
+    app.press_key("escape")?;
+    app.wait_for_gone(JUMP, FIVE)?;
+    app.wait_for("role:button[Shrink]")?;
+    assert!(!app.screen().shows("Save this card before leaving?"));
     Ok(())
 }

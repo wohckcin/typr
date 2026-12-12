@@ -132,8 +132,7 @@ pub fn shell_over(
     let panel_open = signal(false);
     let reset_open = signal(false);
     let trash_confirm_open = signal(false);
-    let overlay_dismissed_at: Rc<Cell<Option<std::time::Instant>>> = Rc::new(Cell::new(None));
-    let escape_suppressed: Rc<Cell<bool>> = Rc::new(Cell::new(false));
+    let overlay_dismissed_ms: Signal<Option<i64>> = signal(None);
     let overlay_open = computed(move || {
         settings_open.get()
             || palette_open.get()
@@ -141,40 +140,26 @@ pub fn shell_over(
             || reset_open.get()
             || trash_confirm_open.get()
     });
-    let is_overlay_active: Rc<dyn Fn() -> bool> = {
-        let overlay_dismissed_at = Rc::clone(&overlay_dismissed_at);
-        Rc::new(move || {
-            overlay_open.get_untracked()
-                || overlay_dismissed_at
-                    .get()
-                    .is_some_and(|at| at.elapsed() < crate::pages::editor::ESCAPE_ONCE)
-        })
-    };
-    let record_dismissal = {
-        let overlay_dismissed_at = Rc::clone(&overlay_dismissed_at);
-        let escape_suppressed = Rc::clone(&escape_suppressed);
-        move || {
-            if escape_suppressed.replace(false) {
-                overlay_dismissed_at.set(None);
-            } else {
-                overlay_dismissed_at.set(Some(std::time::Instant::now()));
-            }
-        }
+    let is_overlay_active: Rc<dyn Fn() -> bool> = Rc::new(move || {
+        overlay_open.get_untracked()
+            || crate::pages::editor::escape_suppressed_ms(
+                overlay_dismissed_ms.get_untracked(),
+                crate::pages::editor::monotonic_ms(),
+            )
+    });
+    let record_dismissal = move || {
+        overlay_dismissed_ms.set(Some(crate::pages::editor::monotonic_ms()));
     };
     let dismiss_overlay = |target: Signal<bool>| {
-        let record = record_dismissal.clone();
         move || {
             target.set(false);
-            record();
+            record_dismissal();
         }
     };
     let close_overlay = |target: Signal<bool>| {
-        let overlay_dismissed_at = Rc::clone(&overlay_dismissed_at);
-        let escape_suppressed = Rc::clone(&escape_suppressed);
         move || {
             target.set(false);
-            escape_suppressed.set(false);
-            overlay_dismissed_at.set(None);
+            overlay_dismissed_ms.set(None);
         }
     };
 
@@ -189,9 +174,7 @@ pub fn shell_over(
         search_handle,
         title_edit,
         bridge.clone(),
-        overlay_open,
-        Rc::clone(&overlay_dismissed_at),
-        Rc::clone(&escape_suppressed),
+        Rc::clone(&is_overlay_active),
     );
     let dashboard_ctl = DashboardController::new(bridge.clone(), snapshot_signal, screen);
     let editor_ctl = EditorController::new(
@@ -200,6 +183,8 @@ pub fn shell_over(
         screen,
         state,
         library.attachments.clone(),
+        overlay_open,
+        overlay_dismissed_ms,
     );
     let sidebar_open = signal(true);
     let study_ctl = StudyController::new(
@@ -622,7 +607,7 @@ pub fn shell_over(
     // The card whose history `Reset history` is asking about.
     let reset_pending: Signal<Option<(Id, String)>> = signal(None);
     let reset_bridge = bridge.clone();
-    let trash_cancel = record_dismissal.clone();
+    let trash_cancel = record_dismissal;
     let screens_bridge = bridge.clone();
     let screens = dynamic(move || {
         match screen.get() {
@@ -677,7 +662,7 @@ pub fn shell_over(
             Screen::Trash => {
                 let restore = screens_bridge.clone();
                 let empty = screens_bridge.clone();
-                let on_cancel_dialog = trash_cancel.clone();
+                let on_cancel_dialog = trash_cancel;
                 crate::pages::trash::trash_with_dialog(
                     snapshot_signal,
                     trash_confirm_open,
@@ -800,6 +785,7 @@ pub fn shell_over(
                 let bridge = bridge.clone();
                 let library = library.clone();
                 let on_close = close_overlay(settings_open);
+                let on_cancel: Rc<dyn Fn()> = Rc::new(dismiss_overlay(settings_open));
                 move || {
                     let current_settings = snapshot_signal.with_untracked(|s| s.settings.clone());
                     let mut values = Values::from_settings(&current_settings);
@@ -815,6 +801,7 @@ pub fn shell_over(
                     });
                     ctx.stopped = stopped;
                     ctx.slow = slow;
+                    ctx.on_cancel = Some(Rc::clone(&on_cancel));
                     let bridge_setting = bridge.clone();
                     let bridge_transfer = bridge.clone();
                     let attachments = library.attachments.clone();
@@ -847,7 +834,7 @@ pub fn shell_over(
                                 bridge_transfer.spawn_deck_export(deck, name, true, results);
                             }
                         },
-                        on_close.clone(),
+                        on_close,
                     )
                 }
             },
@@ -859,12 +846,13 @@ pub fn shell_over(
             {
                 let run = run.clone();
                 let close_palette = close_overlay(palette_open);
+                let cancel_palette = dismiss_overlay(palette_open);
                 move || {
                     use crate::pages::keymap::{Jump, jump_items, jump_of, jump_to_page};
                     let run = run.clone();
                     let editor_ctl = editor_jump.clone();
-                    let dismiss = close_palette.clone();
-                    let cancel = close_palette.clone();
+                    let dismiss = close_palette;
+                    let cancel = cancel_palette;
                     let items = jump_items(&snapshot_signal.get_untracked(), Surface::Library);
                     jump_to_page(
                         items,
@@ -908,8 +896,8 @@ pub fn shell_over(
                 let close_reset = close_overlay(reset_open);
                 move || {
                     let bridge = reset_bridge.clone();
-                    let confirm_close = close_reset.clone();
-                    let cancel_close = close_reset.clone();
+                    let confirm_close = close_reset;
+                    let cancel_close = close_reset;
                     view()
                         .gap_3()
                         .child(
@@ -947,9 +935,10 @@ pub fn shell_over(
             dismiss_overlay(panel_open),
             {
                 let close_panel = close_overlay(panel_open);
+                let cancel_panel = dismiss_overlay(panel_open);
                 move || {
-                    let dismiss = close_panel.clone();
-                    let cancel = close_panel.clone();
+                    let dismiss = close_panel;
+                    let cancel = cancel_panel;
                     crate::pages::keymap::panel(
                         Surface::Library,
                         crate::pages::keymap::Mode::Panel,

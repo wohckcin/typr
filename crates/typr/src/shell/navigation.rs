@@ -1,9 +1,7 @@
 //! Library grid selection, keyboard stepping, trashing, and Escape handling.
 
-use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
-use std::time::Instant;
 
 use nsh_core::keymap::When;
 use nsh_core::prelude::*;
@@ -32,9 +30,7 @@ pub(super) struct LibraryNav {
     search_handle: ComponentRef<crate::ui::input::Input>,
     title_edit: Signal<bool>,
     bridge: StoreBridge,
-    overlay_open: Memo<bool>,
-    overlay_dismissed_at: Rc<Cell<Option<Instant>>>,
-    escape_suppressed: Rc<Cell<bool>>,
+    blocked: Rc<dyn Fn() -> bool>,
 }
 
 impl LibraryNav {
@@ -50,9 +46,7 @@ impl LibraryNav {
         search_handle: ComponentRef<crate::ui::input::Input>,
         title_edit: Signal<bool>,
         bridge: StoreBridge,
-        overlay_open: Memo<bool>,
-        overlay_dismissed_at: Rc<Cell<Option<Instant>>>,
-        escape_suppressed: Rc<Cell<bool>>,
+        blocked: Rc<dyn Fn() -> bool>,
     ) -> Self {
         let nav = Self {
             snapshot_signal,
@@ -65,9 +59,7 @@ impl LibraryNav {
             search_handle,
             title_edit,
             bridge,
-            overlay_open,
-            overlay_dismissed_at,
-            escape_suppressed,
+            blocked,
         };
         nav.install_selection_pruner();
         nav.install_picked_pruner();
@@ -276,9 +268,7 @@ impl LibraryNav {
         let state = self.state;
         let title_edit = self.title_edit;
         let picked = self.picked;
-        let overlay_open = self.overlay_open;
-        let overlay_dismissed_at = Rc::clone(&self.overlay_dismissed_at);
-        let escape_suppressed = Rc::clone(&self.escape_suppressed);
+        let blocked = Rc::clone(&self.blocked);
         on_key_with(
             "escape",
             KeyOptions {
@@ -287,15 +277,7 @@ impl LibraryNav {
                 ..KeyOptions::default()
             },
             move |_| {
-                if overlay_open.get_untracked() {
-                    escape_suppressed.set(true);
-                    return;
-                }
-                if overlay_dismissed_at
-                    .get()
-                    .is_some_and(|at| at.elapsed() < crate::pages::editor::ESCAPE_ONCE)
-                {
-                    overlay_dismissed_at.set(None);
+                if blocked() {
                     return;
                 }
                 match screen.get() {
