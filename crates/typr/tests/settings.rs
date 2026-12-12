@@ -602,6 +602,94 @@ fn import_export_disables_deck_transfers_when_no_live_decks_exist() -> Result<()
 }
 
 #[test]
+fn validation_error_renders_full_width_below_row_without_shifting_label() -> Result<(), String> {
+    let mut app = start_probe::<DefaultProbe>()?;
+    app.press("role:button[Review & FSRS]")?;
+    app.wait_for("New cards a day")?;
+
+    let label_before = app
+        .screen()
+        .layout("text:New cards a day")?
+        .ok_or("missing label before error")?;
+    let apply_before = app
+        .screen()
+        .layout("role:button[Apply new cards a day]")?
+        .ok_or("missing apply button before error")?;
+
+    app.clear("label:New cards a day")?;
+    app.type_text("label:New cards a day", "1001")?;
+    app.press("role:button[Apply new cards a day]")?;
+    app.wait_for("text:/1000 or less/")?;
+
+    let label_after = app
+        .screen()
+        .layout("text:New cards a day")?
+        .ok_or("missing label after error")?;
+    let apply_after = app
+        .screen()
+        .layout("role:button[Apply new cards a day]")?
+        .ok_or("missing apply button after error")?;
+    let error_layout = app
+        .screen()
+        .layout("text:/1000 or less/")?
+        .ok_or("missing error layout")?;
+
+    assert!(
+        (label_after.bounds.origin.x.0 - label_before.bounds.origin.x.0).abs() < 0.5
+            && (label_after.bounds.origin.y.0 - label_before.bounds.origin.y.0).abs() < 0.5
+            && (label_after.bounds.size.width.0 - label_before.bounds.size.width.0).abs() < 0.5,
+        "label column shifted when error appeared: before={:?}, after={:?}",
+        label_before.bounds,
+        label_after.bounds
+    );
+    assert!(
+        (apply_after.bounds.origin.x.0 - apply_before.bounds.origin.x.0).abs() < 0.5
+            && (apply_after.bounds.origin.y.0 - apply_before.bounds.origin.y.0).abs() < 0.5,
+        "apply button shifted when error appeared: before={:?}, after={:?}",
+        apply_before.bounds,
+        apply_after.bounds
+    );
+    assert!(
+        (error_layout.bounds.origin.x.0 - label_before.bounds.origin.x.0).abs() < 1.0,
+        "error should align at leading edge of row, not under right control: error={:?}, label={:?}",
+        error_layout.bounds,
+        label_before.bounds
+    );
+    assert!(
+        error_layout.bounds.origin.y.0
+            >= apply_before.bounds.origin.y.0 + apply_before.bounds.size.height.0 - 0.5,
+        "error should sit below the title/control line: error={:?}, apply={:?}",
+        error_layout.bounds,
+        apply_before.bounds
+    );
+    Ok(())
+}
+
+#[test]
+fn importing_archive_while_settings_is_open_refreshes_target_deck_live() -> Result<(), String> {
+    let root = library_with_theme("live-decks", None);
+    unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
+    let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    app.set_viewport(typr::ui::tokens::window_size())?;
+    app.on_pick_paths(vec![
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/mochi-import.mochi"),
+    ])?;
+
+    app.wait_for("Settings")?;
+    app.press("Settings")?;
+    app.press("role:button[Import & Export]")?;
+    app.wait_for("label:Target deck")?;
+    assert!(!app.screen().shows("Imported"));
+
+    app.press("role:button[Import archive]")?;
+    app.wait_for("role:treeitem[Imported]")?;
+
+    app.press("label:Target deck")?;
+    app.wait_for("Imported")?;
+    Ok(())
+}
+
+#[test]
 fn long_library_paths_remain_complete_and_untruncated() -> Result<(), String> {
     let mut app = start_probe::<LongPathProbe>()?;
     app.press("role:button[Library & Diagnostics]")?;

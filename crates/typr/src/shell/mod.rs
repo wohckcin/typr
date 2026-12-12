@@ -641,6 +641,13 @@ pub fn shell_over(
                 values.theme = theme;
                 let mut ctx = SettingsContext::new(library.clone());
                 ctx.decks.set(live_decks.get_untracked());
+                let ctx_decks = ctx.decks;
+                effect(move || {
+                    let next = live_decks.get();
+                    if ctx_decks.with_untracked(|current| *current != next) {
+                        ctx_decks.set(next);
+                    }
+                });
                 ctx.stopped = stopped;
                 ctx.slow = slow;
                 let bridge_setting = bridge.clone();

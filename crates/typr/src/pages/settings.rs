@@ -536,16 +536,31 @@ fn editorial_row(
     description: impl IntoElement,
     control: impl IntoElement,
 ) -> impl IntoElement {
-    view()
+    editorial_row_inner(title, description, control, None)
+}
+
+fn editorial_row_with_error(
+    title: &'static str,
+    description: impl IntoElement,
+    control: impl IntoElement,
+    error: Signal<Option<SharedString>>,
+) -> impl IntoElement {
+    editorial_row_inner(title, description, control, Some(error))
+}
+
+fn editorial_row_inner(
+    title: &'static str,
+    description: impl IntoElement,
+    control: impl IntoElement,
+    error: Option<Signal<Option<SharedString>>>,
+) -> impl IntoElement {
+    let header_row = view()
         .w_full()
         .flex_row()
         .flex_wrap()
         .items_center()
         .justify_between()
         .gap_4()
-        .pb_5()
-        .border_b_1()
-        .border_color(tokens::border)
         .child(
             view()
                 .flex_1()
@@ -559,7 +574,19 @@ fn editorial_row(
                 )
                 .child(description),
         )
-        .child(control)
+        .child(control);
+
+    let row = view()
+        .w_full()
+        .pb_5()
+        .border_b_1()
+        .border_color(tokens::border)
+        .child(header_row);
+
+    match error {
+        Some(error_sig) => row.child(inline_error(error_sig)),
+        None => row,
+    }
 }
 
 fn stacked_row(
@@ -594,9 +621,15 @@ fn desc(copy: impl IntoReactive<SharedString>) -> Text {
 
 fn inline_error(error: Signal<Option<SharedString>>) -> impl IntoElement {
     dynamic(move || match error.get() {
-        Some(reason) => text(reason)
-            .text_xs()
-            .text_color(tokens::destructive)
+        Some(reason) => view()
+            .w_full()
+            .pt_2()
+            .child(
+                text(reason)
+                    .w_full()
+                    .text_xs()
+                    .text_color(tokens::destructive),
+            )
             .into_element(),
         None => view().into_element(),
     })
@@ -658,25 +691,19 @@ fn validated_u32_control(
     on_setting: impl Fn(SettingKey, SettingValue) + Clone + 'static,
 ) -> impl IntoElement {
     view()
-        .items_end()
-        .gap_1()
-        .child(
-            view()
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .child(view().w_24().child(validated_input(
-                    key,
-                    label,
-                    placeholder,
-                    text_sig,
-                    error_sig,
-                    values,
-                    on_setting.clone(),
-                )))
-                .child(apply_button(key, apply_accessible, values, on_setting)),
-        )
-        .child(inline_error(error_sig))
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .child(view().w_24().child(validated_input(
+            key,
+            label,
+            placeholder,
+            text_sig,
+            error_sig,
+            values,
+            on_setting.clone(),
+        )))
+        .child(apply_button(key, apply_accessible, values, on_setting))
 }
 
 fn account_section() -> impl IntoElement {
@@ -742,8 +769,10 @@ fn general_section(
                 .label(chosen.label())
                 .pressed(move || values.theme.get() == chosen)
                 .on_change(move |_: &bool| {
-                    values.theme.set(chosen);
-                    on_theme(SettingKey::Theme, SettingValue::Theme(chosen));
+                    if values.theme.get_untracked() != chosen {
+                        values.theme.set(chosen);
+                        on_theme(SettingKey::Theme, SettingValue::Theme(chosen));
+                    }
                 }),
         );
     }
@@ -792,7 +821,12 @@ fn general_section(
             view()
                 .w_full()
                 .gap_3()
-                .child(font_control)
+                .child(
+                    view()
+                        .w_full()
+                        .child(font_control)
+                        .child(inline_error(values.preview_font_size_error)),
+                )
                 .child(live_preview),
         ))
 }
@@ -814,8 +848,10 @@ fn review_section(
                 .label(label)
                 .pressed(move || values.scheduler.get() == kind)
                 .on_change(move |_: &bool| {
-                    values.scheduler.set(kind);
-                    on_sched(SettingKey::Scheduler, SettingValue::Scheduler(kind));
+                    if values.scheduler.get_untracked() != kind {
+                        values.scheduler.set(kind);
+                        on_sched(SettingKey::Scheduler, SettingValue::Scheduler(kind));
+                    }
                 }),
         );
     }
@@ -851,37 +887,41 @@ fn review_section(
             );
             let weights_control = view()
                 .w_full()
-                .gap_2()
-                .child(validated_input(
-                    SettingKey::Weights,
-                    "FSRS weights",
-                    "0.40255,...",
-                    values.weights_text,
-                    values.weights_error,
-                    values,
-                    on_weights,
-                ))
                 .child(
                     view()
-                        .flex_row()
-                        .flex_wrap()
-                        .items_center()
+                        .w_full()
                         .gap_2()
-                        .child(apply_button(
+                        .child(validated_input(
                             SettingKey::Weights,
-                            "Apply FSRS weights",
+                            "FSRS weights",
+                            "0.40255,...",
+                            values.weights_text,
+                            values.weights_error,
                             values,
-                            on_apply_weights,
+                            on_weights,
                         ))
                         .child(
-                            button()
-                                .variant(Variant::Ghost)
-                                .size(Size::Sm)
-                                .label("Reset to defaults")
-                                .on_press(move || {
-                                    let value = values.reset_weights();
-                                    on_reset_weights(SettingKey::Weights, value);
-                                }),
+                            view()
+                                .flex_row()
+                                .flex_wrap()
+                                .items_center()
+                                .gap_2()
+                                .child(apply_button(
+                                    SettingKey::Weights,
+                                    "Apply FSRS weights",
+                                    values,
+                                    on_apply_weights,
+                                ))
+                                .child(
+                                    button()
+                                        .variant(Variant::Ghost)
+                                        .size(Size::Sm)
+                                        .label("Reset to defaults")
+                                        .on_press(move || {
+                                            let value = values.reset_weights();
+                                            on_reset_weights(SettingKey::Weights, value);
+                                        }),
+                                ),
                         ),
                 )
                 .child(inline_error(values.weights_error));
@@ -895,12 +935,13 @@ fn review_section(
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(tokens::muted_foreground),
                 )
-                .child(editorial_row(
+                .child(editorial_row_with_error(
                     "Target retention (%)",
                     desc(format!(
                         "Desired recall probability when a card comes due ({MIN_RETENTION}–{MAX_RETENTION}%)."
                     )),
                     retention_control,
+                    values.retention_error,
                 ))
                 .child(stacked_row(
                     "FSRS weights",
@@ -914,7 +955,7 @@ fn review_section(
     view()
         .w_full()
         .gap_6()
-        .child(editorial_row(
+        .child(editorial_row_with_error(
             "New cards a day",
             desc(format!(
                 "Daily limit on new cards introduced across the library ({MIN_NEW_PER_DAY}–{MAX_NEW_PER_DAY})."
@@ -929,13 +970,14 @@ fn review_section(
                 values,
                 on_setting.clone(),
             ),
+            values.refusal,
         ))
         .child(editorial_row(
             "Scheduler",
             desc("Choose Fixed interval steps or adaptive FSRS-5 scheduling."),
             scheduler_group,
         ))
-        .child(editorial_row(
+        .child(editorial_row_with_error(
             "Learning step (minutes)",
             desc(format!(
                 "Initial wait after revealing a new or forgotten card ({MIN_LEARNING_STEP_MINUTES}–{MAX_LEARNING_STEP_MINUTES})."
@@ -950,8 +992,9 @@ fn review_section(
                 values,
                 on_setting.clone(),
             ),
+            values.learning_step_error,
         ))
-        .child(editorial_row(
+        .child(editorial_row_with_error(
             "Max interval (days)",
             desc(format!(
                 "Longest interval allowed between scheduled reviews ({MIN_MAX_INTERVAL_DAYS}–{MAX_MAX_INTERVAL_DAYS})."
@@ -966,6 +1009,7 @@ fn review_section(
                 values,
                 on_setting,
             ),
+            values.max_interval_error,
         ))
         .child(editorial_row(
             "Reverse cards by default",
