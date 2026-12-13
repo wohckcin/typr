@@ -36,8 +36,8 @@ use crate::pages::diagnostics::SlowCommand;
 use crate::pages::editor::EditorPresentation;
 use crate::pages::grid::{Tile, both_ways, grid, tile_of};
 use crate::pages::library::{
-    Filter, child_decks, empty_message, offers_new_card, spec_for_new_view, view_of,
-    workspace_cards, workspace_spec,
+    Filter, child_decks, empty_message, offers_new_card, review_counts, spec_for_new_view,
+    view_of, workspace_cards, workspace_spec,
 };
 use crate::pages::list::list;
 use crate::pages::notebook::notebook;
@@ -49,7 +49,7 @@ use crate::ui::{
     dialog,
     input::Input,
     resizable::sidebar_split,
-    status,
+    status::{self, EmptyAlign},
     toast::Toasts,
     tokens,
 };
@@ -387,6 +387,7 @@ pub fn shell_over(
         let nav_delete = nav.clone();
         let archive_bridge = bridge.clone();
         let bar_nav = nav.clone();
+        let library_study = study_ctl.clone();
         move || {
             let bar_nav = bar_nav.clone();
             let insert_card = insert_card.clone();
@@ -394,6 +395,7 @@ pub fn shell_over(
             let editor_new = editor_new.clone();
             let nav_delete = nav_delete.clone();
             let archive_bridge = archive_bridge.clone();
+            let review_study = library_study.clone();
             let open_deck = move |id: Id| state.select(&format!("deck:{id}").into());
             let restore_deck = {
                 let bridge = archive_bridge.clone();
@@ -429,13 +431,21 @@ pub fn shell_over(
                 let decks_shown = archived_scope.get() && !nothing_archived.get();
                 if tiles_empty.get() && !decks_shown {
                     let new_card = editor_new.clone();
+                    let review_study = review_study.clone();
+                    let new_count = snapshot_signal.with(|s| {
+                        let (_, new) =
+                            review_counts(s, state.selected_key().as_deref(), SystemClock.now_ms());
+                        new.min(s.settings.new_per_day as usize)
+                    });
                     return column
                         .child(workspace_empty(
                             snapshot_signal,
                             state,
                             filter,
+                            new_count,
                             reset_filter,
                             move || new_card.new_card(state),
+                            move || review_study.start(Queue::New, None),
                         ))
                         .into_element();
                 }
@@ -1205,13 +1215,16 @@ pub(crate) fn view_switch(
 }
 
 /// What fills the workspace when no card is drawn: a filter that hides everything offers its reset,
-/// an empty deck offers its first card, and any other scope says why.
+/// an empty deck or empty library offers its first card, an empty Due today offers new cards when
+/// available, and any other scope says why.
 fn workspace_empty(
     snapshot: Signal<Snapshot>,
     state: Sidebar,
     filter: Signal<Filter>,
+    new_count: usize,
     reset: impl Fn() + 'static,
     new_card: impl Fn() + 'static,
+    review_new: impl Fn() + 'static,
 ) -> impl IntoElement {
     let key = state.selected_key();
     let (changed, query) = filter.with(|f| {
@@ -1220,14 +1233,49 @@ fn workspace_empty(
             f.query.clone(),
         )
     });
+    let has_active_cards = snapshot.with(|s| {
+        s.cards
+            .iter()
+            .any(|c| !c.archived && c.trashed_at.is_none())
+    });
     let deck = key.as_deref().is_some_and(|k| k.starts_with("deck:"));
     if changed {
         status::empty()
+            .align(EmptyAlign::Start)
             .message("No cards match this filter")
             .child(action(Variant::Default, "Reset filter", reset))
             .into_element()
     } else if deck {
-        let empty = status::empty().message("This deck is empty");
+        let empty = status::empty()
+            .align(EmptyAlign::Start)
+            .message("This deck is empty");
+        if offers_new_card(key.as_deref(), &query) {
+            empty
+                .child(action(Variant::Default, "New card", new_card))
+                .into_element()
+        } else {
+            empty.into_element()
+        }
+    } else if key.as_deref() == Some("inbox:due") {
+        let empty = status::empty()
+            .align(EmptyAlign::Start)
+            .message(empty_message(key.as_deref(), &query));
+        if new_count > 0 {
+            empty
+                .child(
+                    button()
+                        .variant(Variant::Inverted)
+                        .label(format!("Review new {new_count}"))
+                        .on_press(review_new),
+                )
+                .into_element()
+        } else {
+            empty.into_element()
+        }
+    } else if key.as_deref() == Some("all") && !has_active_cards {
+        let empty = status::empty()
+            .align(EmptyAlign::Start)
+            .message(empty_message(key.as_deref(), &query));
         if offers_new_card(key.as_deref(), &query) {
             empty
                 .child(action(Variant::Default, "New card", new_card))
@@ -1237,6 +1285,7 @@ fn workspace_empty(
         }
     } else {
         status::empty()
+            .align(EmptyAlign::Start)
             .message(empty_message(key.as_deref(), &query))
             .into_element()
     }

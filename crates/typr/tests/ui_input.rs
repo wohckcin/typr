@@ -121,3 +121,50 @@ fn invalid_input_sets_accessibility_invalid_state() -> Result<(), String> {
     app.wait_for("val=05")?;
     Ok(())
 }
+
+#[test]
+fn input_renders_trailing_keycap_when_empty_and_hides_when_typed() -> Result<(), String> {
+    #[component]
+    fn KeycapProbe() -> impl IntoElement {
+        typr::ui::tokens::install();
+        let controlled = signal(SharedString::default());
+        view()
+            .flex_1()
+            .gap_3()
+            .p_4()
+            .child(
+                input()
+                    .accessibility_label("Controlled keycap")
+                    .placeholder("Search cards")
+                    .trailing_keycap(Some(SharedString::from("/")))
+                    .value(move || Some(controlled.get()))
+                    .on_value_change(move |ev: &InputValueChange| {
+                        controlled.set(ev.value.clone());
+                    }),
+            )
+            .child(
+                input()
+                    .accessibility_label("Uncontrolled keycap")
+                    .placeholder("Filter")
+                    .trailing_keycap(Some(SharedString::from("⌘F"))),
+            )
+            .child(button().label("Clear controlled").on_press(move || {
+                controlled.set(SharedString::default());
+            }))
+    }
+
+    let mut app = start::<KeycapProbe>();
+    app.wait_for("text:/")?;
+    app.wait_for("text:⌘F")?;
+
+    app.type_text("label:Controlled keycap", "a")?;
+    app.wait_for_gone("text:/", std::time::Duration::from_secs(2))?;
+    assert!(app.screen().shows("⌘F"));
+
+    app.press("role:button[Clear controlled]")?;
+    app.wait_for("text:/")?;
+
+    app.type_text("label:Uncontrolled keycap", "x")?;
+    app.wait_for_gone("text:⌘F", std::time::Duration::from_secs(2))?;
+    Ok(())
+}

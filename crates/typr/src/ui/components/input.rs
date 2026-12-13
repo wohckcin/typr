@@ -6,7 +6,7 @@ use nsh_base::input as base_input;
 use nsh_core::element::{JsObject, Prop};
 use nsh_core::prelude::*;
 
-use crate::ui::{motion, size::Size, tokens};
+use crate::ui::{motion, size::Size, status::keycap, tokens};
 
 /// Payload for [`InputEvent::ValueChange`].
 #[derive(Clone, Debug, Default, PartialEq, Eq, JsObject)]
@@ -73,6 +73,9 @@ pub struct InputProps {
     /// Marks the field invalid and draws the destructive border.
     #[prop(default)]
     pub invalid: Prop<bool>,
+    /// Optional shortcut keycap shown at the trailing edge while the input is empty.
+    #[prop(default)]
+    pub trailing_keycap: Prop<Option<SharedString>>,
 }
 
 /// A text field in the app's frame.
@@ -80,6 +83,7 @@ pub struct InputProps {
 pub fn Input(props: InputProps, cx: Scope<InputEvent>) -> impl IntoElement {
     let sized = props.size.get_untracked();
     let focused = signal(false);
+    let has_text = signal(props.default_value.with_untracked(|v| !v.is_empty()));
     let field_ref = element_ref();
 
     cx.methods(InputApi {
@@ -109,6 +113,7 @@ pub fn Input(props: InputProps, cx: Scope<InputEvent>) -> impl IntoElement {
             cx.emit(InputEvent::Blur);
         })
         .on_change(move |text: &str| {
+            has_text.set(!text.is_empty());
             cx.emit(InputEvent::ValueChange(InputValueChange {
                 value: SharedString::from(text.to_owned()),
             }));
@@ -128,6 +133,15 @@ pub fn Input(props: InputProps, cx: Scope<InputEvent>) -> impl IntoElement {
     if props.value.with_untracked(Option::is_some) {
         field = field.value(move || props.value.get().unwrap_or_default().to_string());
     }
+
+    let keycap_slot = dynamic(move || {
+        let chord = props.trailing_keycap.get().filter(|c| !c.is_empty())?;
+        let is_empty = match props.value.get() {
+            Some(value) => value.is_empty(),
+            None => !has_text.get(),
+        };
+        is_empty.then(|| view().pl_2().flex_shrink_0().child(keycap().chord(chord)))
+    });
 
     view()
         .flex_row()
@@ -150,4 +164,5 @@ pub fn Input(props: InputProps, cx: Scope<InputEvent>) -> impl IntoElement {
         .transition_colors()
         .duration(motion::INSTANT)
         .child(field)
+        .child(keycap_slot)
 }

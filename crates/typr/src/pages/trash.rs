@@ -9,7 +9,7 @@ use crate::ui::{
     button::{Variant, action, button},
     dialog::dialog_dismissed,
     size::Size,
-    status::{badge, empty},
+    status::{EmptyAlign, badge, empty},
     tokens,
 };
 
@@ -111,11 +111,14 @@ pub fn trash_with_dialog(
                             .gap_4()
                             .child(header)
                             .child(
-                                empty().message("Trash is empty").child(
-                                    text("Deleted cards stay here until you empty the trash")
-                                        .text_xs()
-                                        .text_color(tokens::muted_foreground),
-                                ),
+                                empty()
+                                    .align(EmptyAlign::Start)
+                                    .message("Trash is empty")
+                                    .child(
+                                        text("Deleted cards stay here until you empty the trash")
+                                            .text_xs()
+                                            .text_color(tokens::muted_foreground),
+                                    ),
                             )
                             .into_element();
                     }

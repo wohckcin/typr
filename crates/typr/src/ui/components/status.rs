@@ -52,12 +52,25 @@ pub fn Badge(props: BadgeProps) -> impl IntoElement {
         )
 }
 
+/// Horizontal alignment for an [`Empty`] state.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PropEnum)]
+pub enum EmptyAlign {
+    /// Centered within its container.
+    #[default]
+    Center,
+    /// Aligned to the container's leading content spine.
+    Start,
+}
+
 /// An empty state's props.
 #[derive(Clone, PartialEq, Props)]
 #[non_exhaustive]
 pub struct EmptyProps {
     /// What is missing.
     pub message: Prop<SharedString>,
+    /// Horizontal alignment within the surrounding layout.
+    #[prop(default)]
+    pub align: Prop<EmptyAlign>,
     /// The action that fills it.
     pub children: Children,
 }
@@ -65,10 +78,11 @@ pub struct EmptyProps {
 /// What a screen shows when it has nothing: what is missing, and the action that fills it.
 #[component]
 pub fn Empty(props: EmptyProps) -> impl IntoElement {
-    view()
-        .p_6()
-        .gap_3()
-        .items_center()
+    let container = match props.align.get_untracked() {
+        EmptyAlign::Center => view().px_6().py_12().gap_3().items_center(),
+        EmptyAlign::Start => view().py_12().gap_3().items_start(),
+    };
+    container
         .child(text(props.message).text_color(tokens::muted_foreground))
         .child(props.children)
 }

@@ -183,3 +183,54 @@ fn trash_with_dialog_uses_singular_copy_and_invokes_on_cancel_dialog_on_escape()
     assert!(app.screen().shows("Solo"));
     Ok(())
 }
+
+#[test]
+fn empty_trash_shares_content_spine_with_heading() -> Result<(), String> {
+    #[component]
+    fn EmptyProbe() -> impl IntoElement {
+        typr::ui::tokens::install();
+        let shown = signal(snapshot(vec![]));
+        view().flex_1().child(trash(shown, |_| {}, || {}))
+    }
+
+    let mut config = EngineConfig::new(Root::of::<EmptyProbe>());
+    config.viewport = Size::new(px(1200.0), px(800.0));
+    let mut app = Headless::start(config).unwrap();
+
+    app.wait_for("text:Trash")?;
+    app.wait_for("text:Trash is empty")?;
+    app.wait_for("text:Deleted cards stay here until you empty the trash")?;
+
+    let heading = app
+        .screen()
+        .layout("text:Trash")?
+        .ok_or("missing Trash heading")?;
+    let empty_msg = app
+        .screen()
+        .layout("text:Trash is empty")?
+        .ok_or("missing Trash is empty")?;
+    let empty_sub = app
+        .screen()
+        .layout("text:Deleted cards stay here until you empty the trash")?
+        .ok_or("missing Trash empty subtitle")?;
+
+    assert!(
+        (empty_msg.bounds.origin.x.0 - heading.bounds.origin.x.0).abs() < 1.0,
+        "Trash empty message x ({}) must align with Trash heading x ({})",
+        empty_msg.bounds.origin.x.0,
+        heading.bounds.origin.x.0
+    );
+    assert!(
+        (empty_sub.bounds.origin.x.0 - heading.bounds.origin.x.0).abs() < 1.0,
+        "Trash empty subtitle x ({}) must align with Trash heading x ({})",
+        empty_sub.bounds.origin.x.0,
+        heading.bounds.origin.x.0
+    );
+    assert!(
+        empty_msg.bounds.origin.y.0 >= heading.bounds.origin.y.0 + heading.bounds.size.height.0 + 32.0,
+        "Trash empty message should settle vertically below header: heading={:?}, empty={:?}",
+        heading.bounds,
+        empty_msg.bounds
+    );
+    Ok(())
+}

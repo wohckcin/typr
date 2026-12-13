@@ -17,6 +17,7 @@ use crate::components::sidebar::{deck_of_key, search_chord};
 use crate::pages::library::{Crumb, Filter, crumbs, offers_new_card, review_counts, title_of};
 use crate::ui::{
     button::{Variant, button, icon_button, tile},
+    icons::{self, IconSize},
     input::{Input, InputSubmit, InputValueChange, input},
     menu::{Entry, menu_of},
     size::Size,
@@ -102,7 +103,10 @@ pub fn deck_header(
             let mut row = view().flex_row().items_center().gap_1();
             for (at, crumb) in list.into_iter().enumerate() {
                 if at > 0 {
-                    row = row.child(text("›").text_sm().text_color(tokens::muted_foreground));
+                    row = row.child(
+                        icons::icon(Lucide::ChevronRight, IconSize::Sm)
+                            .text_color(tokens::muted_foreground),
+                    );
                 }
                 if at == last {
                     row = row.child(
@@ -240,16 +244,17 @@ pub fn deck_header(
         group
     };
 
-    let placeholder = match search_chord() {
-        chord if chord.is_empty() => "Search cards".to_owned(),
-        chord => format!("Search cards  {chord}"),
+    let search_keycap = {
+        let chord = search_chord();
+        (!chord.is_empty()).then(|| SharedString::from(chord))
     };
     // It takes the toolbar's spare width, so Filter & Sort and the menu stay on the row.
     let search_field = input()
         .component_ref(&search)
         .flex_1()
         .min_w(tokens::search_min_width())
-        .placeholder(placeholder)
+        .placeholder("Search cards")
+        .trailing_keycap(search_keycap)
         .value(move || Some(SharedString::from(filter.with(|f| f.query.clone()))))
         .on_value_change(move |ev: &InputValueChange| {
             filter.update(|f| f.query = ev.value.to_string())

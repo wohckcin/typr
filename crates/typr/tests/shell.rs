@@ -867,7 +867,7 @@ fn an_empty_deck_offers_a_new_card_that_opens_its_editor() -> Result<(), String>
     // All cards says why it is empty and still offers the first card.
     open_all_cards(&mut app)?;
     app.wait_for("No cards yet")?;
-    app.press("role:button[New card]")?;
+    app.press("role:button[New card] >> nth=1")?;
     app.wait_for("Attach image…")?;
     // The card is in the library, not only on the screen: the button writes through the store.
     let reader = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();
@@ -918,7 +918,8 @@ fn the_home_row_shows_the_library_from_another_screen() -> Result<(), String> {
     open_all_cards(&mut app)?;
     let chord = typr::components::sidebar::search_chord();
     assert!(!chord.is_empty(), "the library binds no search chord");
-    app.wait_for(&format!("text:Search cards  {chord}"))?;
+    app.wait_for("text:Search cards")?;
+    app.wait_for(&format!("text:{chord}"))?;
     Ok(())
 }
 
@@ -1677,7 +1678,7 @@ fn the_header_shows_the_deck_path() -> Result<(), String> {
     app.press("role:treeitem[Verbs]")?;
     app.wait_for("role:button[Home]")?;
     app.wait_for("role:button[Spanish]")?;
-    assert_eq!(app.screen().count("text:›")?, 2);
+    assert_eq!(app.screen().count("text:›")?, 0);
     app.press("role:button[Home]")?;
     wait_selected(&mut app, "role:treeitem[Home]")?;
     Ok(())
@@ -2372,7 +2373,9 @@ fn child_decks_open_on_press() -> Result<(), String> {
     // Verbs is empty, and Spanish's own card is no longer shown.
     app.wait_for("This deck is empty")?;
     app.wait_for_gone("gato", FIVE)?;
-    assert_eq!(app.screen().count("text:›")?, 2);
+    app.wait_for("role:button[Home]")?;
+    app.wait_for("role:button[Spanish]")?;
+    assert_eq!(app.screen().count("text:›")?, 0);
     Ok(())
 }
 
@@ -5110,5 +5113,127 @@ fn window_title_syncs_with_active_screen_and_scope() -> Result<(), String> {
         ],
         "expected OS window title to track active object: {recorded:?}"
     );
+    Ok(())
+}
+
+#[test]
+fn deck_header_uses_icon_breadcrumb_and_keycap_search() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let mut app = open_desktop_library(&nested_on_disk("header-icon-keycap"));
+    app.wait_for("role:treeitem[Spanish]")?;
+    app.press("role:treeitem[Spanish]")?;
+    app.press("role:treeitem[Spanish]")?;
+    app.wait_for("role:treeitem[Verbs]")?;
+    app.press("role:treeitem[Verbs]")?;
+    app.wait_for("role:button[Home]")?;
+    app.wait_for("role:button[Spanish]")?;
+    app.wait_for("text:Search cards")?;
+
+    assert_eq!(
+        app.screen().count("text:›")?,
+        0,
+        "breadcrumbs must use ChevronRight icon, not typographic ›"
+    );
+    let chord = typr::components::sidebar::search_chord();
+    assert!(!chord.is_empty(), "expected non-empty search chord");
+    assert_eq!(
+        app.screen().count(&format!("text:Search cards  {chord}"))?,
+        0,
+        "search placeholder must not concatenate chord"
+    );
+    let search = app
+        .screen()
+        .layout("text:Search cards")?
+        .ok_or("missing Search cards placeholder")?;
+    let keycap = app
+        .screen()
+        .layout(&format!("text:{chord}"))?
+        .ok_or("missing search keycap")?;
+    assert!(
+        keycap.bounds.origin.x.0 > search.bounds.origin.x.0,
+        "keycap {keycap:?} should sit at trailing edge beside {search:?}"
+    );
+
+    app.type_text("text:/^Search cards/", "zzz")?;
+    app.wait_for_gone(&format!("text:{chord}"), FIVE)?;
+    Ok(())
+}
+
+#[test]
+fn empty_due_today_offers_review_new_when_new_cards_exist_and_omits_when_zero() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root_with_new = empty_library_on_disk("due-zero-three-new");
+    {
+        let db = typr_core::store::Db::open(&root_with_new.join("typr.sqlite3")).unwrap();
+        let deck = db.snapshot().unwrap().decks[0].id;
+        for front in ["uno", "dos", "tres"] {
+            db.apply(
+                &typr_core::store::Command::CreateCard {
+                    deck,
+                    markdown: format!("{front}\n---\nnumber"),
+                },
+                0,
+            )
+            .unwrap();
+        }
+    }
+    let mut app = open_desktop_library(&root_with_new);
+    app.wait_for("role:treeitem[Due today]")?;
+    app.press("role:treeitem[Due today]")?;
+    app.wait_for("Nothing is due. You're done for today")?;
+    assert_eq!(
+        app.screen().count("role:button[Review new 3]")?,
+        2,
+        "Review new 3 should appear in both header and empty state"
+    );
+    let due_heading = app
+        .screen()
+        .layout("text:Due today >> nth=2")?
+        .ok_or("missing Due today heading")?;
+    let empty_msg = app
+        .screen()
+        .layout("text:Nothing is due. You're done for today")?
+        .ok_or("missing empty Due today message")?;
+    assert!(
+        (empty_msg.bounds.origin.x.0 - due_heading.bounds.origin.x.0).abs() < 1.0,
+        "empty Due today message x ({}) should align with heading x ({})",
+        empty_msg.bounds.origin.x.0,
+        due_heading.bounds.origin.x.0
+    );
+    app.press("role:button[Review new 3] >> nth=1")?;
+    app.wait_for("role:button[Show answer]")?;
+    drop(app);
+
+    let root_zero = empty_library_on_disk("due-zero-zero");
+    let mut app_zero = open_desktop_library(&root_zero);
+    app_zero.wait_for("role:treeitem[Due today]")?;
+    app_zero.press("role:treeitem[Due today]")?;
+    app_zero.wait_for("Nothing is due. You're done for today")?;
+    assert_eq!(
+        app_zero.screen().count("text:/^Review new/")?,
+        0,
+        "no Review new CTA when new == 0"
+    );
+    assert!(
+        !app_zero.screen().enabled("role:button[Cram]")?,
+        "no enabled review CTA when both due and new are zero"
+    );
+    Ok(())
+}
+
+#[test]
+fn empty_library_offers_new_card_action() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = empty_library_on_disk("empty-all-action");
+    let mut app = open_desktop_library(&root);
+    open_all_cards(&mut app)?;
+    app.wait_for("No cards yet")?;
+    assert_eq!(
+        app.screen().count("role:button[New card]")?,
+        2,
+        "New card should appear in both header and empty state"
+    );
+    app.press("role:button[New card] >> nth=1")?;
+    app.wait_for("Attach image…")?;
     Ok(())
 }
