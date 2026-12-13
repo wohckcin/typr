@@ -15,6 +15,8 @@ test("a library that cannot open says so and still shows the app", async () => {
 
 test("an empty deck offers the one action and says what is missing", async () => {
   const app = await open("..");
+  await app.waitFor("text:No decks yet");
+  await app.press("role:treeitem[All cards]");
   await app.waitFor("text:No cards yet");
   expect(app.texts()).toContain("New card");
   // The action is a control, not a badge: the badge above the sentence is the wrong element for it.

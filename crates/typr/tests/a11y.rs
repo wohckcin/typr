@@ -15,6 +15,7 @@ use typr::pages::editor as card_editor;
 use typr::pages::history::{Record, history};
 use typr::pages::settings::{LibraryInfo, SettingsContext, Values, settings};
 use typr::pages::study::study;
+use typr::pages::trash::trash;
 use typr::ui::toast::Toasts;
 use typr_core::model::{CardSummary, Deck, Snapshot};
 use typr_core::session::{Entry, Queue, Session};
@@ -126,6 +127,14 @@ fn DashboardScreen() -> impl IntoElement {
     )
 }
 
+#[component]
+fn TrashScreen() -> impl IntoElement {
+    typr::ui::tokens::install();
+    let mut snap = snapshot();
+    snap.cards[0].trashed_at = Some(1);
+    trash(signal(snap), |_| {}, || {})
+}
+
 /// Moves the keyboard around a screen and confirms it still shows what it showed: a stop that
 /// throws or tears the screen down fails here.
 fn keyboard_pass(app: &mut Headless, landmark: &str) -> Result<(), String> {
@@ -178,18 +187,82 @@ fn the_history_screen_survives_the_keyboard() -> Result<(), String> {
 #[test]
 fn the_settings_screen_names_its_controls_and_survives_the_keyboard() -> Result<(), String> {
     let mut app = Headless::start(EngineConfig::new(Root::of::<SettingsScreen>())).unwrap();
+    app.set_viewport(typr::ui::tokens::window_size())?;
     for control in [
-        "Apply",
+        "Account",
+        "General",
+        "Review & FSRS",
+        "Shortcuts",
+        "Import & Export",
+        "Library & Diagnostics",
+        "Close settings",
         "System",
         "Light",
         "Dark",
-        "Show Database in the file manager",
-        "Show Attachments in the file manager",
-        "Show Log in the file manager",
+        "Apply preview font size",
     ] {
         app.wait_for(&format!("role:button[{control}]"))?;
     }
-    keyboard_pass(&mut app, "Schema 12")
+    app.wait_for("label:Preview font size")?;
+
+    app.press("role:button[Account]")?;
+    app.wait_for("role:switch[Cloud sync]")?;
+
+    app.press("role:button[Review & FSRS]")?;
+    app.wait_for("role:switch[Reverse cards by default]")?;
+    app.wait_for("role:button[Fixed]")?;
+    app.wait_for("role:button[FSRS-5]")?;
+    app.wait_for("label:New cards a day")?;
+    app.wait_for("role:button[Apply new cards a day]")?;
+    app.wait_for("label:Learning step (minutes)")?;
+    app.wait_for("role:button[Apply learning step]")?;
+    app.wait_for("label:Max interval (days)")?;
+    app.wait_for("role:button[Apply max interval]")?;
+    app.press("role:button[FSRS-5]")?;
+    app.wait_for("label:Target retention (%)")?;
+    app.wait_for("role:button[Apply target retention]")?;
+    app.wait_for("label:FSRS weights")?;
+    app.wait_for("role:button[Apply FSRS weights]")?;
+    app.wait_for("role:button[Reset to defaults]")?;
+
+    app.press("role:button[Shortcuts]")?;
+    app.wait_for("Filter shortcuts")?;
+    app.wait_for("Review cards that are due")?;
+
+    app.press("role:button[Import & Export]")?;
+    app.wait_for("role:button[Import archive]")?;
+    app.wait_for("role:button[Export library]")?;
+    app.wait_for("label:Target deck")?;
+
+    app.press("role:button[Library & Diagnostics]")?;
+    for control in [
+        "Show Database in Finder",
+        "Show Attachments in Finder",
+        "Show Logs in Finder",
+    ] {
+        app.wait_for(&format!("role:button[{control}]"))?;
+    }
+    app.wait_for("Schema 12")?;
+
+    keyboard_pass(&mut app, "Settings")
+}
+
+#[test]
+fn the_trash_screen_names_its_controls_and_survives_the_keyboard() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<TrashScreen>())).unwrap();
+    app.set_viewport(typr::ui::tokens::window_size())?;
+    app.wait_for("role:button[Empty trash]")?;
+    app.wait_for("role:button[Restore]")?;
+    app.press("role:button[Empty trash]")?;
+    app.wait_for("Destroy 1 card? This cannot be undone.")?;
+    app.wait_for("role:button[Cancel]")?;
+    app.wait_for("role:button[Destroy]")?;
+    app.back()?;
+    app.wait_for_gone(
+        "Destroy 1 card? This cannot be undone.",
+        std::time::Duration::from_secs(5),
+    )?;
+    keyboard_pass(&mut app, "Trash")
 }
 
 #[test]

@@ -19,7 +19,7 @@ use typr_core::store::Db;
 
 use crate::keymap::Surface;
 use crate::pages::diagnostics::{SlowCommand, stoppage_message};
-use crate::pages::keymap::{Mode, panel};
+use crate::pages::keymap::shortcuts_panel;
 use crate::ui::{
     button::{Variant, button, icon_button},
     icons::{self, IconSize, Lucide},
@@ -536,7 +536,7 @@ pub fn settings(
         .flex_1()
         .w_full()
         .flex_row()
-        .bg(tokens::modal())
+        .bg(tokens::modal)
         .test_id("settings-modal")
         .child(rail)
         .child(right_pane)
@@ -1035,7 +1035,7 @@ fn shortcuts_section(on_close: impl Fn() + Clone + 'static) -> impl IntoElement 
         .w_full()
         .flex_1()
         .min_h(tokens::review_card_min_height())
-        .child(panel(Surface::Library, Mode::Panel, |_| {}, on_close))
+        .child(shortcuts_panel(Surface::Library, on_close))
 }
 
 fn import_export_section(

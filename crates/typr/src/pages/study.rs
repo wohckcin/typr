@@ -584,7 +584,7 @@ fn study_view(
             let mut card = surface()
                 .p_8()
                 .gap_6()
-                .min_h(tokens::review_card_min_height)
+                .min_h(move || tokens::review_card_min_height_for(window().height))
                 .test_id("review-card");
             if let Some((image, caption, masks, shown)) = picture {
                 card = card.child(diagram_face(&attachments, &image, caption, masks, shown));
@@ -708,7 +708,8 @@ fn study_view(
                 .test_id("review-canvas")
                 .flex_1()
                 .items_center()
-                .pt(tokens::review_top_buffer)
+                .pt(move || tokens::review_top_buffer_for(window().height))
+                .pb_6()
                 .px_4()
                 .bg(tokens::review_backdrop)
                 .child(view().w_full().max_w(tokens::reading_max_width).child(body)),

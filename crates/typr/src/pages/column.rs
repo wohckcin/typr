@@ -39,12 +39,14 @@ pub fn column(
     .flex_1();
     let list = view()
         .flex_1()
+        .min_w_0()
+        .min_h_0()
         .child(follow_chosen(rows, move || chosen_index(tiles, chosen)));
-    column_split(
-        signal(tokens::column_list_width()),
+    view().flex_1().min_w_0().min_h_0().child(column_split(
+        signal(tokens::column_list_width_for(window().width)),
         list,
         reading(tiles, cards, chosen, inline, Rc::new(on_reverse)),
-    )
+    ))
 }
 
 /// A row of the list. It keeps no state: every binding reads the tile at its current index.
@@ -109,17 +111,46 @@ fn reading(
         tiles.with(|t| t.iter().find(|t| Some(t.id) == held).cloned())
     });
     let body = dynamic(move || chosen.get().map(&inline));
-    view().flex_1().items_center().child(
+    let bar = dynamic(move || info(card, tile_of, on_reverse.clone()).into_element());
+    let content = if tokens::column_reading_scrolls_info(window().height) {
+        scroll()
+            .flex_1()
+            .w_full()
+            .min_w_0()
+            .min_h_0()
+            .child(
+                view()
+                    .w_full()
+                    .min_w_0()
+                    .max_w(tokens::reading_width())
+                    .child(body)
+                    .child(separator())
+                    .child(bar),
+            )
+            .into_element()
+    } else {
+        let body_pane = scroll()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .child(body);
         view()
             .flex_1()
             .w_full()
+            .min_w_0()
+            .min_h_0()
             .max_w(tokens::reading_width())
-            .child(view().flex_1().child(body))
+            .child(body_pane)
             .child(separator())
-            .child(dynamic(move || {
-                info(card, tile_of, on_reverse.clone()).into_element()
-            })),
-    )
+            .child(bar)
+            .into_element()
+    };
+    view()
+        .flex_1()
+        .min_w_0()
+        .min_h_0()
+        .items_center()
+        .child(content)
 }
 
 /// The bar under the card: its tags, due date, schedule, the cards that link to it and the

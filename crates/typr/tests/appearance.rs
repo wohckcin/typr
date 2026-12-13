@@ -294,6 +294,8 @@ fn SettingsScreen() -> impl IntoElement {
         SettingsContext::new({
             let mut info = LibraryInfo::default();
             info.database = PathBuf::from("/tmp/typr/typr.sqlite3");
+            info.attachments = PathBuf::from("/tmp/typr/attachments");
+            info.logs = PathBuf::from("/tmp/typr/logs");
             info
         }),
         |_, _| {},
@@ -539,6 +541,24 @@ check!(
     "text:/^review$/",
     Token::Foreground
 );
+#[component]
+fn SidebarBgRef() -> impl IntoElement {
+    typr::ui::tokens::install();
+    view()
+        .test_id("ref")
+        .bg(typr::ui::tokens::sidebar_bg)
+        .child(text("ref"))
+}
+
+#[component]
+fn ModalBgRef() -> impl IntoElement {
+    typr::ui::tokens::install();
+    view()
+        .test_id("ref")
+        .bg(typr::ui::tokens::modal)
+        .child(text("ref"))
+}
+
 check!(
     appearance_settings,
     "settings",
@@ -546,6 +566,45 @@ check!(
     "text:Theme",
     Token::Foreground
 );
+
+#[test]
+fn appearance_settings_rail() {
+    for scheme in [ColorScheme::Light, ColorScheme::Dark] {
+        let rail = fill::<SettingsScreen>(scheme, "id:settings-rail");
+        assert!(rail.is_some(), "the settings rail has no fill in {scheme:?}");
+        assert_eq!(
+            rail,
+            fill::<SidebarBgRef>(scheme, "id:ref"),
+            "settings rail fill in {scheme:?}"
+        );
+    }
+    assert_ne!(
+        fill::<SettingsScreen>(ColorScheme::Light, "id:settings-rail"),
+        fill::<SettingsScreen>(ColorScheme::Dark, "id:settings-rail"),
+        "settings rail resolved one colour in both appearances"
+    );
+}
+
+#[test]
+fn appearance_settings_content() {
+    for scheme in [ColorScheme::Light, ColorScheme::Dark] {
+        let modal = fill::<SettingsScreen>(scheme, "id:settings-modal");
+        assert!(
+            modal.is_some(),
+            "the settings modal has no fill in {scheme:?}"
+        );
+        assert_eq!(
+            modal,
+            fill::<ModalBgRef>(scheme, "id:ref"),
+            "settings modal fill in {scheme:?}"
+        );
+    }
+    assert_ne!(
+        fill::<SettingsScreen>(ColorScheme::Light, "id:settings-modal"),
+        fill::<SettingsScreen>(ColorScheme::Dark, "id:settings-modal"),
+        "settings modal resolved one colour in both appearances"
+    );
+}
 check!(
     appearance_keymap,
     "keymap",
@@ -633,9 +692,11 @@ fn TrashScreen() -> impl IntoElement {
     typr::ui::tokens::install();
     let mut card = typr_core::model::CardSummary::default();
     card.id = 1;
+    card.deck = 1;
     card.preview = "Front".into();
     card.trashed_at = Some(1);
     let mut snapshot = typr_core::model::Snapshot::default();
+    snapshot.decks = vec![typr_core::model::Deck::new(1, "Spanish")];
     snapshot.cards = vec![card];
     typr::pages::trash::trash(signal(snapshot), |_| {}, || {})
 }
@@ -646,6 +707,27 @@ check!(
     TrashScreen,
     "text:Front",
     Token::Foreground
+);
+check!(
+    appearance_trash_header,
+    "trash header",
+    TrashScreen,
+    "text:Trash",
+    Token::Foreground
+);
+check!(
+    appearance_trash_row_badge,
+    "trash row badge",
+    TrashScreen,
+    "id:record-row >> text:Spanish",
+    Token::Tag
+);
+check!(
+    appearance_trash_row_timestamp,
+    "trash row timestamp",
+    TrashScreen,
+    "id:record-row >> text:/^Deleted/",
+    Token::MutedForeground
 );
 
 #[component]

@@ -419,7 +419,7 @@ pub fn shell_over(
                 )
             };
             let body = dynamic(move || {
-                let mut column = view().flex_1().gap_3();
+                let mut column = view().flex_1().min_w_0().min_h_0().gap_3();
                 if has_children.get() {
                     column = column.child(child_decks_strip(children, open_deck));
                 }
@@ -558,6 +558,8 @@ pub fn shell_over(
             });
             view()
                 .flex_1()
+                .min_w_0()
+                .min_h_0()
                 .relative()
                 .p_4()
                 .gap_3()
@@ -730,7 +732,7 @@ pub fn shell_over(
             Screen::Library => untracked(&library_view),
         }
     });
-    let work_area = view().flex_1().child(screens);
+    let work_area = view().flex_1().min_w_0().min_h_0().child(screens);
 
     // The system title bar is hidden (`App`'s window): the shell starts below the window buttons, and a
     // strip over that space moves the window.

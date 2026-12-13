@@ -162,7 +162,7 @@ fn disabled_switch_refuses_presses_and_uses_accessibility_label() -> Result<(), 
             .disabled
     );
 
-    let _ = app.press("role:switch[Cloud sync]");
+    assert!(app.press("role:switch[Cloud sync]").is_err());
     app.wait_for("text:on=false")?;
     assert_eq!(
         app.screen()

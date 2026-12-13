@@ -431,9 +431,28 @@ pub fn review_card_min_height() -> Points {
     px(320.0)
 }
 
+/// Minimum height of the review card adapted for short (`< 600pt`) windows such as `720×520`,
+/// keeping the card, action buttons, and keycap hints visible above the fold.
+pub fn review_card_min_height_for(viewport_height: Points) -> Points {
+    if viewport_height.0 < 600.0 {
+        px(220.0)
+    } else {
+        review_card_min_height()
+    }
+}
+
 /// Space above the review card on the canvas (`48pt`).
 pub fn review_top_buffer() -> Points {
     px(48.0)
+}
+
+/// Top canvas buffer adapted for short (`< 600pt`) windows such as `720×520`.
+pub fn review_top_buffer_for(viewport_height: Points) -> Points {
+    if viewport_height.0 < 600.0 {
+        px(16.0)
+    } else {
+        review_top_buffer()
+    }
 }
 
 /// Minimum resizable width of the sidebar (`180pt`).
@@ -511,9 +530,31 @@ pub fn list_row_min_height() -> Points {
     px(44.0)
 }
 
+/// Minimum height of the source editor when stacked vertically inside a narrow (`< 320pt`)
+/// Column pane (`120pt`).
+pub fn editor_narrow_source_min_height() -> Points {
+    px(120.0)
+}
+
 /// The Column view's list pane at first (`280pt`).
 pub fn column_list_width() -> Points {
     px(280.0)
+}
+
+/// Initial Column list width adapted for narrow (`< 900pt`) windows so the inline card editor
+/// keeps at least `260pt` at the `720×520` minimum window size instead of squeezing to `200pt`.
+pub fn column_list_width_for(viewport_width: Points) -> Points {
+    if viewport_width.0 < 900.0 {
+        column_list_min_width()
+    } else {
+        column_list_width()
+    }
+}
+
+/// Whether Column's reading pane scrolls the info bar with the card editor because the viewport
+/// height (`< 600pt`, including `720×520`) would otherwise crush the editor above a pinned bar.
+pub fn column_reading_scrolls_info(viewport_height: Points) -> bool {
+    viewport_height.0 < 600.0
 }
 
 /// The narrowest the toolbar's search field gets as it gives the row's width to its neighbours

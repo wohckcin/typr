@@ -27,10 +27,10 @@ test("typing narrows the palette and Return runs the row it is on", async () => 
   await app.keyboard.press("meta+k");
   await app.waitFor(ROW);
   // Settings is bound to `,`, and choosing it writes nothing.
-  await app.type("text:Run a command", "settings");
+  await app.type("text:Jump to a deck, card, or command…", "settings");
   await app.waitFor("Settings");
   await app.keyboard.press("enter");
-  await app.waitFor("text:Review");
+  await app.waitFor("text:Theme");
   expect(app.texts()).toContain("Apply");
 });
 

@@ -146,4 +146,34 @@ fn a_component_setting_a_role_is_refused() {
 fn the_review_card_tokens_hold_their_values() {
     assert_eq!(typr::ui::tokens::review_card_min_height().0, 320.0);
     assert_eq!(typr::ui::tokens::review_top_buffer().0, 48.0);
+    assert_eq!(
+        typr::ui::tokens::review_card_min_height_for(nsh_core::prelude::px(520.0)).0,
+        220.0
+    );
+    assert_eq!(
+        typr::ui::tokens::review_card_min_height_for(nsh_core::prelude::px(640.0)).0,
+        320.0
+    );
+    assert_eq!(
+        typr::ui::tokens::review_top_buffer_for(nsh_core::prelude::px(520.0)).0,
+        16.0
+    );
+    assert_eq!(
+        typr::ui::tokens::review_top_buffer_for(nsh_core::prelude::px(640.0)).0,
+        48.0
+    );
+    assert_eq!(
+        typr::ui::tokens::column_list_width_for(nsh_core::prelude::px(720.0)).0,
+        220.0
+    );
+    assert_eq!(
+        typr::ui::tokens::column_list_width_for(nsh_core::prelude::px(960.0)).0,
+        280.0
+    );
+    assert!(typr::ui::tokens::column_reading_scrolls_info(
+        nsh_core::prelude::px(520.0)
+    ));
+    assert!(!typr::ui::tokens::column_reading_scrolls_info(
+        nsh_core::prelude::px(640.0)
+    ));
 }

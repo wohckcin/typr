@@ -529,9 +529,9 @@ fn shortcuts_section_embeds_filterable_keymap_with_keycaps() -> Result<(), Strin
     let mut app = start_probe::<DefaultProbe>()?;
     app.press("role:button[Shortcuts]")?;
     app.wait_for("Review cards that are due")?;
-    app.wait_for("Keyboard shortcuts")?;
+    app.wait_for("Filter shortcuts")?;
 
-    app.type_text("Run a command", "sett")?;
+    app.type_text("Filter shortcuts", "sett")?;
     app.wait_for("Settings")?;
     assert!(
         !app.screen().shows("Review cards that are due"),

@@ -145,10 +145,46 @@ pub fn panel(
         Mode::Palette => "Commands",
         Mode::Panel => "Keyboard shortcuts",
     };
+    panel_with_options(
+        surface,
+        runnable,
+        mode == Mode::Panel,
+        "Run a command",
+        label,
+        on_run,
+        on_cancel,
+    )
+}
+
+/// Embedded read-only shortcuts list for Settings -> Shortcuts without a duplicate section heading.
+pub fn shortcuts_panel(
+    surface: Surface,
+    on_cancel: impl Fn() + Clone + 'static,
+) -> impl IntoElement {
+    panel_with_options(
+        surface,
+        false,
+        false,
+        "Filter shortcuts",
+        "Keyboard shortcuts",
+        |_| {},
+        on_cancel,
+    )
+}
+
+fn panel_with_options(
+    surface: Surface,
+    runnable: bool,
+    show_header: bool,
+    placeholder: &'static str,
+    label: &'static str,
+    on_run: impl Fn(&SharedString) + Clone + 'static,
+    on_cancel: impl Fn() + Clone + 'static,
+) -> impl IntoElement {
     let mut palette = command()
         .items(items(surface))
         .auto_focus(true)
-        .placeholder("Run a command")
+        .placeholder(placeholder)
         .accessibility_label(label)
         .on_action(move |action: &CommandAction| {
             if runnable {
@@ -156,9 +192,9 @@ pub fn panel(
             }
         })
         .on_cancel(on_cancel);
-    // The panel and the palette are one list; the panel says which it is, because the rows look
-    // alike and only the palette runs anything on Return.
-    if mode == Mode::Panel {
+    // The standalone panel needs its own heading because it opens without a modal section header;
+    // embedded inside Settings -> Shortcuts, the pane header already reads "Shortcuts".
+    if show_header {
         palette = palette.header(
             view().child(
                 text("Keyboard shortcuts")

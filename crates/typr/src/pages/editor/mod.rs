@@ -527,10 +527,34 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
                 .child(refused())
         }
     };
-    let source_pane = move |padded: bool| {
-        let pane = view().test_id("source-pane").flex_1().gap_2();
+    let narrow = signal(false);
+    let source_pane = move |padded: bool, stacked: bool| {
+        let pane = view().test_id("source-pane").min_w_0().gap_2();
+        let pane = if stacked {
+            pane.w_full()
+        } else {
+            pane.flex_1()
+        };
         let pane = if padded { pane.px_8() } else { pane };
         let table_template = table_template.clone();
+        let source = source_editor::editor(
+            draft,
+            move |text: &str| {
+                cx.emit(EditorEvent::Draft(CardText {
+                    text: text.to_owned(),
+                }))
+            },
+            Some(&source_handle),
+        );
+        let source_slot = if stacked {
+            view()
+                .w_full()
+                .h(tokens::editor_narrow_source_min_height())
+                .child(source)
+                .into_element()
+        } else {
+            source.into_element()
+        };
         // A templated card is edited through its fields, so they sit above the source in both modes.
         pane.child(dynamic(move || match &table_template {
             // The field table is the card's own only when a template is in force. It opens on the
@@ -568,27 +592,22 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
             }
             None => view().into_element(),
         }))
-        .child(source_editor::editor(
-            draft,
-            move |text: &str| {
-                cx.emit(EditorEvent::Draft(CardText {
-                    text: text.to_owned(),
-                }))
-            },
-            Some(&source_handle),
-        ))
+        .child(source_slot)
         .child(toolbar())
     };
     // The card as it will read: the field table (for a template), then each side on its own surface.
     let preview_pane = {
         let root = root.clone();
-        move || {
+        move |stacked: bool| {
             let root = root.clone();
             let preview_template = preview_template.clone();
-            view()
-                .test_id("preview-pane")
-                .flex_1()
-                .gap_3()
+            let pane = view().test_id("preview-pane").min_w_0().gap_3();
+            let pane = if stacked {
+                pane.w_full()
+            } else {
+                pane.flex_1()
+            };
+            pane
                 .child(
                     text("Preview")
                         .text_xs()
@@ -675,7 +694,13 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
                         .flex_1()
                         .flex_row()
                         .min_w_0()
+                        .min_h_0()
                         .on_layout(move |bounds: &Bounds<Points>| {
+                            let is_narrow =
+                                bounds.size.width.0 < tokens::editor_split_min_width().0 * 2.0;
+                            if narrow.get_untracked() != is_narrow {
+                                narrow.set(is_narrow);
+                            }
                             if split_width.get_untracked() != placed.get_untracked() {
                                 dragged.set(true);
                             }
@@ -686,16 +711,24 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
                             }
                         })
                         .child(dynamic(move || match mode.get() {
-                            EditorMode::Edit => source_pane(true).into_element(),
+                            EditorMode::Edit => source_pane(true, false).into_element(),
+                            EditorMode::Split if narrow.get() => view()
+                                .w_full()
+                                .min_w_0()
+                                .gap_3()
+                                .child(source_pane(false, true))
+                                .child(preview_pane(true))
+                                .into_element(),
                             EditorMode::Split => {
-                                editor_split(split_width, source_pane(false), preview_pane())
+                                editor_split(split_width, source_pane(false, false), preview_pane(false))
                                     .into_element()
                             }
                             EditorMode::Preview => view()
                                 .flex_1()
+                                .min_w_0()
                                 .gap_3()
                                 .child(refused())
-                                .child(preview_pane())
+                                .child(preview_pane(false))
                                 .into_element(),
                         })),
                 )
