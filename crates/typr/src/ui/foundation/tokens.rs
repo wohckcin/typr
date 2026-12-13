@@ -212,6 +212,36 @@ pub fn inverted_foreground() -> AdaptiveColor {
     custom_color("inverted-foreground", |t| t.background)
 }
 
+/// Hover fill for actions drawn on an [`inverted`] surface.
+pub fn on_inverted_hover() -> AdaptiveColor {
+    custom_color("on-inverted-hover", |t| t.accent)
+}
+
+/// Pressed fill for actions drawn on an [`inverted`] surface.
+pub fn on_inverted_active() -> AdaptiveColor {
+    custom_color("on-inverted-active", |t| t.muted)
+}
+
+/// Disabled control fill.
+pub fn disabled_surface() -> AdaptiveColor {
+    custom_color("disabled-surface", |t| t.muted)
+}
+
+/// Text and icon color on [`disabled_surface`].
+pub fn disabled_foreground() -> AdaptiveColor {
+    custom_color("disabled-foreground", |t| t.muted_foreground)
+}
+
+/// Track fill behind a segmented control.
+pub fn segment_track() -> AdaptiveColor {
+    custom_color("segment-track", |t| t.muted)
+}
+
+/// Selected segment fill inside [`segment_track`].
+pub fn segment_selected() -> AdaptiveColor {
+    custom_color("segment-selected", |t| t.card)
+}
+
 /// Floating tooltip bubble fill.
 pub fn tooltip_surface() -> AdaptiveColor {
     custom_color("tooltip-surface", |t| t.foreground)

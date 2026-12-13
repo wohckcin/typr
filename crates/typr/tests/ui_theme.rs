@@ -146,6 +146,12 @@ fn MochiAccessorsProbe() -> impl IntoElement {
             ("sidebar-selected", tokens::sidebar_selected()),
             ("input-border-active", tokens::input_border_active()),
             ("input-placeholder", tokens::input_placeholder()),
+            ("disabled-surface", tokens::disabled_surface()),
+            ("disabled-foreground", tokens::disabled_foreground()),
+            ("segment-track", tokens::segment_track()),
+            ("segment-selected", tokens::segment_selected()),
+            ("on-inverted-hover", tokens::on_inverted_hover()),
+            ("on-inverted-active", tokens::on_inverted_active()),
         ]
         .into_iter()
         .all(|(key, actual)| theme.color(key) == Some(actual));
@@ -252,4 +258,191 @@ fn heatmap_levels_resolve_from_theme_and_differ_across_levels_and_appearances() 
         "text:/matches_expected=true clamp=true differ_appearances=true distinct_light=true distinct_dark=true/",
     )?;
     Ok(())
+}
+
+/// Checks that every drawn text role and control track/indicator in `json` meets WCAG 2.1 contrast
+/// floors in both Light and Dark appearances.
+fn check_theme_contrast(json: &str) -> Result<(), String> {
+    let (theme, ignored) = nsh_base::Theme::from_json_lenient(json)
+        .map_err(|err| format!("theme JSON failed to parse: {err}"))?;
+    if !ignored.is_empty() {
+        return Err(format!("theme JSON had ignored tokens: {ignored:?}"));
+    }
+
+    let get_token = |role: &str| -> Result<AdaptiveColor, String> {
+        theme
+            .color(role)
+            .ok_or_else(|| format!("missing theme token `{role}`"))
+    };
+
+    let background = theme.background;
+    let foreground = theme.foreground;
+    let muted_foreground = theme.muted_foreground;
+    let sidebar = theme.sidebar;
+    let sidebar_foreground = theme.sidebar_foreground;
+    let destructive = theme.destructive;
+    let input = theme.input;
+
+    let destructive_surface = get_token("destructive-surface")?;
+    let tag_surface = get_token("tag-surface")?;
+    let tag_foreground = get_token("tag-foreground")?;
+    let kbd_surface = get_token("kbd-surface")?;
+    let kbd_foreground = get_token("kbd-foreground")?;
+    let card_dashed_foreground = get_token("card-dashed-foreground")?;
+    let input_placeholder = get_token("input-placeholder")?;
+    let inverted = get_token("inverted")?;
+    let inverted_foreground = get_token("inverted-foreground")?;
+    let disabled_surface = get_token("disabled-surface")?;
+    let disabled_foreground = get_token("disabled-foreground")?;
+    let switch_off = get_token("switch-off")?;
+    let switch_on = get_token("switch-on")?;
+
+    #[derive(Clone, Copy)]
+    enum Base {
+        Background,
+        Sidebar,
+    }
+
+    let checks: &[(&str, &str, Base, Option<AdaptiveColor>, AdaptiveColor, f32)] = &[
+        ("foreground", "background", Base::Background, None, foreground, 4.5),
+        ("muted-foreground", "background", Base::Background, None, muted_foreground, 4.5),
+        ("muted-foreground", "sidebar", Base::Sidebar, None, muted_foreground, 4.5),
+        ("sidebar-foreground", "sidebar", Base::Sidebar, None, sidebar_foreground, 4.5),
+        ("destructive", "background", Base::Background, None, destructive, 4.5),
+        (
+            "destructive",
+            "destructive-surface",
+            Base::Background,
+            Some(destructive_surface),
+            destructive,
+            4.5,
+        ),
+        (
+            "tag-foreground",
+            "tag-surface on background",
+            Base::Background,
+            Some(tag_surface),
+            tag_foreground,
+            4.5,
+        ),
+        (
+            "tag-foreground",
+            "tag-surface on sidebar",
+            Base::Sidebar,
+            Some(tag_surface),
+            tag_foreground,
+            4.5,
+        ),
+        (
+            "kbd-foreground",
+            "kbd-surface on background",
+            Base::Background,
+            Some(kbd_surface),
+            kbd_foreground,
+            4.5,
+        ),
+        (
+            "kbd-foreground",
+            "kbd-surface on sidebar",
+            Base::Sidebar,
+            Some(kbd_surface),
+            kbd_foreground,
+            4.5,
+        ),
+        (
+            "card-dashed-foreground",
+            "background",
+            Base::Background,
+            None,
+            card_dashed_foreground,
+            4.5,
+        ),
+        ("input-placeholder", "input", Base::Background, Some(input), input_placeholder, 4.5),
+        (
+            "inverted-foreground",
+            "inverted",
+            Base::Background,
+            Some(inverted),
+            inverted_foreground,
+            4.5,
+        ),
+        (
+            "disabled-foreground",
+            "disabled-surface",
+            Base::Background,
+            Some(disabled_surface),
+            disabled_foreground,
+            4.5,
+        ),
+        ("switch-off", "background", Base::Background, None, switch_off, 3.0),
+        ("switch-on", "background", Base::Background, None, switch_on, 3.0),
+    ];
+
+    let mut failures = Vec::new();
+    let mut muted_bg_ratio = |appearance: &str, pick: fn(AdaptiveColor) -> Hsla| -> f32 {
+        let mut muted_ratio = 0.0;
+        for &(role, surface_name, base_kind, overlay, fg, floor) in checks {
+            let base = match base_kind {
+                Base::Background => pick(background),
+                Base::Sidebar => pick(sidebar),
+            };
+            let surface = match overlay {
+                Some(ov) => base.blend(pick(ov)),
+                None => base,
+            };
+            let ratio = surface.blend(pick(fg)).contrast_ratio(surface);
+            if ratio < floor {
+                failures.push(format!(
+                    "{appearance} `{role}` on `{surface_name}` contrast {ratio:.2}:1 is below {floor:.1}:1"
+                ));
+            }
+            if role == "muted-foreground" && surface_name == "background" {
+                muted_ratio = ratio;
+            }
+        }
+        muted_ratio
+    };
+
+    let light_muted_fg_ratio = muted_bg_ratio("light", |c| c.light);
+    let dark_muted_fg_ratio = muted_bg_ratio("dark", |c| c.dark);
+
+    let spread = (light_muted_fg_ratio - dark_muted_fg_ratio).abs();
+    if spread > 2.0 {
+        failures.push(format!(
+            "muted-foreground contrast spread between light ({light_muted_fg_ratio:.2}:1) and dark ({dark_muted_fg_ratio:.2}:1) is {spread:.2} (> 2.0)"
+        ));
+    }
+
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(failures.join("\n"))
+    }
+}
+
+#[test]
+fn all_drawn_text_and_control_roles_meet_wcag_contrast_floors() {
+    if let Err(err) = check_theme_contrast(typr::ui::tokens::THEME) {
+        panic!("WCAG contrast gate failed:\n{err}");
+    }
+}
+
+#[test]
+fn bad_token_fails_contrast_check_with_role_surface_appearance_and_ratio() {
+    let mutated = typr::ui::tokens::THEME.replacen(
+        "\"muted-foreground\": \"rgba(51, 51, 51, 0.72)\"",
+        "\"muted-foreground\": \"rgba(51, 51, 51, 0.3)\"",
+        1,
+    );
+    assert_ne!(
+        mutated,
+        typr::ui::tokens::THEME,
+        "expected test to mutate light.muted-foreground"
+    );
+
+    let err = check_theme_contrast(&mutated).expect_err("low-contrast muted-foreground must fail");
+    assert!(err.contains("muted-foreground"), "missing role in: {err}");
+    assert!(err.contains("background"), "missing surface in: {err}");
+    assert!(err.contains("light"), "missing appearance in: {err}");
+    assert!(err.contains(":1"), "missing formatted ratio in: {err}");
 }
