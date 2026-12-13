@@ -1233,6 +1233,7 @@ fn a_tile_delete_button_trashes_the_card_and_blocks_deck_delete_until_trash_is_e
             .enabled("role:menuitem[Delete deck (has 1 card)]")?
     );
     app.press_key("escape")?;
+    app.wait_for_gone("role:menuitem[Delete deck (has 1 card)]", FIVE)?;
 
     app.press("role:button[Trash gato]")?;
     app.wait_for_gone("gato", std::time::Duration::from_secs(5))?;
@@ -1243,6 +1244,7 @@ fn a_tile_delete_button_trashes_the_card_and_blocks_deck_delete_until_trash_is_e
             .enabled("role:menuitem[Delete deck (has 1 card in Trash)]")?
     );
     app.press_key("escape")?;
+    app.wait_for_gone("role:menuitem[Delete deck (has 1 card in Trash)]", FIVE)?;
 
     app.press("Trash")?;
     app.wait_for("Empty trash")?;
@@ -1290,6 +1292,7 @@ fn deleting_an_empty_subdeck_returns_to_its_parent_deck() -> Result<(), String> 
             .enabled("role:menuitem[Delete deck (has 1 sub-deck)]")?
     );
     app.press_key("escape")?;
+    app.wait_for_gone("role:menuitem[Delete deck (has 1 sub-deck)]", FIVE)?;
     // Pressing the parent folder folded its child; pressing it again opens it so Verbs shows.
     app.press("role:treeitem[Spanish]")?;
     app.wait_for("role:treeitem[Verbs]")?;
@@ -1298,6 +1301,7 @@ fn deleting_an_empty_subdeck_returns_to_its_parent_deck() -> Result<(), String> 
     app.press("role:button[Deck menu]")?;
     app.wait_for("role:menuitem[Delete deck]")?;
     app.press("role:menuitem[Delete deck]")?;
+    app.wait_for_gone("role:menuitem[Delete deck]", FIVE)?;
     app.wait_for_gone("role:treeitem[Verbs]", std::time::Duration::from_secs(5))?;
     // The parent is selected and, now empty, can be deleted too.
     app.press("role:button[Deck menu]")?;
@@ -2226,6 +2230,7 @@ fn sorting_by_due_reorders_the_grid() -> Result<(), String> {
     open_filter(&mut app)?;
     app.press("role:combobox[Sort by]")?;
     app.press("role:option[Due date]")?;
+    app.wait_for_gone("role:option[Due date]", FIVE)?;
     app.wait_for("role:combobox[Sort by]")?;
     app.press_key("escape")?;
     // alfa stays first (pinned); beta falls due before gamma, which the default order had reversed.
@@ -2247,6 +2252,7 @@ fn the_direction_toggle_flips_the_order() -> Result<(), String> {
     open_filter(&mut app)?;
     app.press("role:combobox[Sort by]")?;
     app.press("role:option[Deck order]")?;
+    app.wait_for_gone("role:option[Deck order]", FIVE)?;
     app.wait_for("Ascending")?;
     app.press("role:button[Ascending]")?;
     app.wait_for("Descending")?;
@@ -2304,6 +2310,7 @@ fn save_as_view_stores_the_whole_filter() -> Result<(), String> {
     open_filter(&mut app)?;
     app.press("role:combobox[Sort by]")?;
     app.press("role:option[Created]")?;
+    app.wait_for_gone("role:option[Created]", FIVE)?;
     app.press("role:switch[Pinned only]")?;
     app.press("role:button[verbs] >> nth=0")?;
     app.press("role:button[Save as view…]")?;
@@ -4080,6 +4087,7 @@ fn populated_dashboard_shows_activity_switches_year_and_opens_decks() -> Result<
 
     app.press("label:Activity year")?;
     app.press(&format!("role:option[{prev_year}]"))?;
+    app.wait_for_gone(&format!("role:option[{prev_year}]"), FIVE)?;
     app.wait_for(&format!("1 review in {prev_year}"))?;
 
     app.press("role:button[Open Spanish]")?;

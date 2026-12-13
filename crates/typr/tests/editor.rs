@@ -217,6 +217,10 @@ fn the_overflow_menu_pins_reverses_archives_and_deletes() -> Result<(), String> 
     ] {
         app.press("role:button[More]")?;
         app.press(&format!("role:{role}[{entry}]"))?;
+        app.wait_for_gone(
+            &format!("role:{role}[{entry}]"),
+            std::time::Duration::from_secs(5),
+        )?;
         app.wait_for(&format!(
             "text:/log=.*{}/",
             logged.replace('(', "\\(").replace(')', "\\)")
@@ -1281,6 +1285,7 @@ fn pin_switch_and_reverse_select_report() -> Result<(), String> {
     app.wait_for("text:/pinned=true;/")?;
     app.press("role:combobox[Reverse]")?;
     app.press("role:option[Off]")?;
+    app.wait_for_gone("role:option[Off]", std::time::Duration::from_secs(5))?;
     app.wait_for("text:/reverse=Some\\(false\\);/")?;
     app.press("role:combobox[Reverse]")?;
     app.press("role:option[Inherit deck]")?;
