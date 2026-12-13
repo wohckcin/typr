@@ -1,7 +1,10 @@
 //! A checkbox and a switch report the value they ask for; the app writes it back.
 
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
 use nsh_core::platform::ColorScheme;
-use nsh_core::{AccessibilityRole, Checked, prelude::*};
+use nsh_core::{AccessibilityRole, Checked, MountItem, NodeId, TransformKind, prelude::*};
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
 use typr::ui::{checkbox::checkbox, switch::switch, tokens};
@@ -180,6 +183,7 @@ fn disabled_switch_uses_disabled_tokens_without_half_opacity() -> Result<(), Str
     fn DisabledTokensProbe() -> impl IntoElement {
         tokens::install();
         let on = signal(true);
+        let off = signal(false);
         let changes = signal(0_u32);
         view()
             .p_4()
@@ -191,6 +195,16 @@ fn disabled_switch_uses_disabled_tokens_without_half_opacity() -> Result<(), Str
                     .disabled(true)
                     .on_change(move |next: &bool| {
                         on.set(*next);
+                        changes.update(|n| *n += 1);
+                    }),
+            )
+            .child(
+                switch()
+                    .label("Offline cache")
+                    .checked(move || off.get())
+                    .disabled(true)
+                    .on_change(move |next: &bool| {
+                        off.set(*next);
                         changes.update(|n| *n += 1);
                     }),
             )
@@ -212,60 +226,105 @@ fn disabled_switch_uses_disabled_tokens_without_half_opacity() -> Result<(), Str
     for scheme in [ColorScheme::Light, ColorScheme::Dark] {
         let mut config = EngineConfig::new(Root::of::<DisabledTokensProbe>());
         config.environment.color_scheme = scheme;
+        config.environment.reduce_motion = true;
         let mut app = Headless::start(config).unwrap();
+
+        let styles: Arc<Mutex<HashMap<NodeId, nsh_core::ViewStyle>>> =
+            Arc::new(Mutex::new(HashMap::new()));
+        let recorded = styles.clone();
+        app.observe(move |_, batch| {
+            let mut map = recorded.lock().unwrap();
+            for item in &batch.items {
+                if let MountItem::ViewStyle { id, style } = item {
+                    map.insert(*id, (*style.as_ref()).clone());
+                }
+            }
+        });
+
         app.wait_for("text:changes=0")?;
 
-        let switch_style = app
-            .screen()
-            .view_style("role:switch[Auto backup]")?
-            .ok_or("disabled switch missing view_style")?;
-        assert_eq!(
-            switch_style.effective_opacity, 1.0,
-            "disabled switch should not use opacity(0.5) in {scheme:?}"
-        );
-
         let expected_fg = app.screen().span_style("text:ref-disabled-fg")?.color.0;
-        let actual_fg = app.screen().span_style("text:Auto backup")?.color.0;
-        assert_eq!(
-            actual_fg, expected_fg,
-            "disabled switch label should use disabled_foreground in {scheme:?}"
-        );
-
-        let switch_layout = app
-            .screen()
-            .layout("role:switch[Auto backup]")?
-            .ok_or("disabled switch missing layout")?;
-        let nodes = app.screen().layout_nodes();
-        let track_id = nodes
-            .iter()
-            .find(|n| {
-                n.bounds == switch_layout.bounds
-                    && nodes
-                        .iter()
-                        .any(|c| c.parent == n.id && (c.bounds.size.width.0 - 28.0).abs() < 0.5)
-            })
-            .and_then(|switch_node| {
-                nodes.iter().find(|c| {
-                    c.parent == switch_node.id && (c.bounds.size.width.0 - 28.0).abs() < 0.5
-                })
-            })
-            .map(|n| n.id)
-            .ok_or("disabled switch track node missing")?;
-        let track_bg = app
-            .screen()
-            .view_style(&format!("view:{track_id}"))?
-            .and_then(|s| s.background_color);
         let expected_bg = app
             .screen()
             .view_style("id:ref-disabled-bg")?
             .and_then(|s| s.background_color);
-        assert_eq!(
-            track_bg, expected_bg,
-            "disabled switch track should use disabled_surface in {scheme:?}"
-        );
+        let nodes = app.screen().layout_nodes();
 
-        assert!(!app.screen().enabled("role:switch[Auto backup]")?);
-        assert!(app.press("role:switch[Auto backup]").is_err());
+        let mut thumb_translate_x = |label: &str| -> Result<f32, String> {
+            let selector = format!("role:switch[{label}]");
+            let switch_style = app
+                .screen()
+                .view_style(&selector)?
+                .ok_or_else(|| format!("{selector} missing view_style"))?;
+            assert_eq!(
+                switch_style.effective_opacity, 1.0,
+                "disabled switch should not use opacity(0.5) in {scheme:?}"
+            );
+            assert_eq!(
+                app.screen().span_style(&format!("text:{label}"))?.color.0,
+                expected_fg,
+                "disabled switch label should use disabled_foreground in {scheme:?}"
+            );
+
+            let switch_layout = app
+                .screen()
+                .layout(&selector)?
+                .ok_or_else(|| format!("{selector} missing layout"))?;
+            let track_id = nodes
+                .iter()
+                .find(|n| {
+                    n.bounds == switch_layout.bounds
+                        && nodes.iter().any(|c| {
+                            c.parent == n.id && (c.bounds.size.width.0 - 28.0).abs() < 0.5
+                        })
+                })
+                .and_then(|switch_node| {
+                    nodes.iter().find(|c| {
+                        c.parent == switch_node.id && (c.bounds.size.width.0 - 28.0).abs() < 0.5
+                    })
+                })
+                .map(|n| n.id)
+                .ok_or_else(|| format!("{label} track node missing"))?;
+            let track_bg = app
+                .screen()
+                .view_style(&format!("view:{track_id}"))?
+                .and_then(|s| s.background_color);
+            assert_eq!(
+                track_bg, expected_bg,
+                "disabled switch track should use disabled_surface in {scheme:?}"
+            );
+
+            let thumb_id = nodes
+                .iter()
+                .find(|n| n.parent == track_id && (n.bounds.size.width.0 - 12.0).abs() < 0.5)
+                .map(|n| n.id)
+                .ok_or_else(|| format!("{label} thumb node missing"))?;
+            let styles = styles.lock().unwrap();
+            let thumb_style = styles
+                .get(&thumb_id)
+                .ok_or_else(|| format!("{label} thumb missing ViewStyle"))?;
+            let tx = thumb_style
+                .transform
+                .ops()
+                .iter()
+                .find(|op| op.kind == TransformKind::TranslateX)
+                .map_or(0.0, |op| op.value);
+
+            assert!(!app.screen().enabled(&selector)?);
+            assert!(app.press(&selector).is_err());
+            Ok(tx)
+        };
+
+        let checked_tx = thumb_translate_x("Auto backup")?;
+        let unchecked_tx = thumb_translate_x("Offline cache")?;
+        assert!(
+            (checked_tx - 12.0).abs() < 0.01,
+            "checked + disabled switch thumb should stay translated to 12pt in {scheme:?}, got {checked_tx}"
+        );
+        assert!(
+            unchecked_tx.abs() < 0.01,
+            "unchecked + disabled switch thumb should rest at 0pt in {scheme:?}, got {unchecked_tx}"
+        );
         app.wait_for("text:changes=0")?;
     }
     Ok(())

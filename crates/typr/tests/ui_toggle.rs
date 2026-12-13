@@ -1,12 +1,16 @@
 //! A toggle reports the value it asks for and shows what the app passes back; a group disables
 //! its toggles.
 
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
 use nsh_core::platform::ColorScheme;
-use nsh_core::{Checked, ViewKind, prelude::*};
+use nsh_core::{Checked, MountItem, NodeId, ViewKind, prelude::*};
 use nsh_engine::{EngineConfig, Root};
 use nsh_icon_lucide::Lucide;
 use nsh_testing::Headless;
 use typr::ui::{
+    button::{Variant, button, icon_button},
     size::Size,
     toggle::{ToggleVariant, toggle, toggle_group},
     tokens,
@@ -283,6 +287,230 @@ fn disabled_toggle_uses_disabled_foreground_without_half_opacity() -> Result<(),
             assert!(!app.screen().enabled(selector)?);
             assert!(app.press(selector).is_err());
         }
+    }
+    Ok(())
+}
+
+#[component]
+fn SegmentAndButtonHeightProbe() -> impl IntoElement {
+    tokens::install();
+    view()
+        .p_4()
+        .gap_2()
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(
+                    toggle_group()
+                        .test_id("segment-track")
+                        .child(
+                            toggle()
+                                .variant(ToggleVariant::Segment)
+                                .size(Size::Sm)
+                                .label("Edit")
+                                .pressed(true),
+                        )
+                        .child(
+                            toggle()
+                                .variant(ToggleVariant::Segment)
+                                .size(Size::Sm)
+                                .label("Preview")
+                                .pressed(false),
+                        ),
+                )
+                .child(
+                    toggle_group().test_id("icon-segment-track").child(
+                        toggle()
+                            .variant(ToggleVariant::Segment)
+                            .size(Size::Sm)
+                            .icon(Some(Lucide::LayoutGrid.into()))
+                            .accessibility_label(Some("Grid".into()))
+                            .pressed(true),
+                    ),
+                )
+                .child(
+                    button()
+                        .variant(Variant::Inverted)
+                        .size(Size::Md)
+                        .label("Save")
+                        .on_press(|| {}),
+                )
+                .child(
+                    icon_button()
+                        .icon(Lucide::Info)
+                        .accessible("Info")
+                        .variant(Variant::Ghost)
+                        .size(Size::Md)
+                        .on_press(|| {}),
+                ),
+        )
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(
+                    view()
+                        .test_id("ref-segment-selected")
+                        .size(tokens::points(12.0))
+                        .bg(tokens::segment_selected),
+                )
+                .child(
+                    view()
+                        .test_id("ref-button-border")
+                        .size(tokens::points(12.0))
+                        .bg(tokens::button_border),
+                )
+                .child(text("ref-muted-fg").text_color(tokens::muted_foreground))
+                .child(text(move || {
+                    if nsh_base::theme().color("segment-selected").is_some() {
+                        "tokens-ready"
+                    } else {
+                        "tokens-waiting"
+                    }
+                })),
+        )
+}
+
+#[test]
+fn toggle_group_height_matches_md_button_and_segments_style_pressed_and_unpressed()
+-> Result<(), String> {
+    for scheme in [ColorScheme::Light, ColorScheme::Dark] {
+        let mut config = EngineConfig::new(Root::of::<SegmentAndButtonHeightProbe>());
+        config.environment.color_scheme = scheme;
+        let mut app = Headless::start(config).unwrap();
+
+        let styles: Arc<Mutex<HashMap<NodeId, nsh_core::ViewStyle>>> =
+            Arc::new(Mutex::new(HashMap::new()));
+        let recorded = styles.clone();
+        app.observe(move |_, batch| {
+            let mut map = recorded.lock().unwrap();
+            for item in &batch.items {
+                if let MountItem::ViewStyle { id, style } = item {
+                    map.insert(*id, (*style.as_ref()).clone());
+                }
+            }
+        });
+
+        app.wait_for("tokens-ready")?;
+        app.wait_for("role:button[Edit]")?;
+
+        let track_layout = app
+            .screen()
+            .layout("id:segment-track")?
+            .ok_or("segment-track missing layout")?;
+        let icon_track_layout = app
+            .screen()
+            .layout("id:icon-segment-track")?
+            .ok_or("icon-segment-track missing layout")?;
+        let md_button_layout = app
+            .screen()
+            .layout("role:button[Save]")?
+            .ok_or("Save button missing layout")?;
+        let md_icon_layout = app
+            .screen()
+            .layout("role:button[Info]")?
+            .ok_or("Info icon button missing layout")?;
+
+        let track_h = track_layout.bounds.size.height.0;
+        let icon_track_h = icon_track_layout.bounds.size.height.0;
+        let md_btn_h = md_button_layout.bounds.size.height.0;
+        let md_icon_h = md_icon_layout.bounds.size.height.0;
+        let expected_md = Size::Md.min_height().0;
+        assert!(
+            (track_h - expected_md).abs() < 0.5
+                && (track_h - md_btn_h).abs() < 0.5
+                && (track_h - md_icon_h).abs() < 0.5,
+            "ToggleGroup height ({track_h}) should match 28pt Size::Md tier (expected={expected_md}, button={md_btn_h}, icon_button={md_icon_h}) in {scheme:?}"
+        );
+        assert!(
+            (icon_track_h - expected_md).abs() < 0.5 && (icon_track_h - md_btn_h).abs() < 0.5,
+            "icon ToggleGroup height ({icon_track_h}) should match 28pt Size::Md Button ({md_btn_h}) in {scheme:?}"
+        );
+
+        let selected_bg = app
+            .screen()
+            .view_style("id:ref-segment-selected")?
+            .and_then(|s| s.background_color);
+        let edit_bg = app
+            .screen()
+            .view_style("role:button[Edit]")?
+            .and_then(|s| s.background_color);
+        assert_eq!(
+            edit_bg, selected_bg,
+            "pressed segment should fill with segment_selected in {scheme:?}"
+        );
+
+        let border_color = app
+            .screen()
+            .view_style("id:ref-button-border")?
+            .and_then(|s| s.background_color)
+            .ok_or("ref-button-border missing color")?;
+        let edit_id = app
+            .screen()
+            .press_target("role:button[Edit]")?
+            .ok_or("Edit missing press_target")?;
+        let preview_id = app
+            .screen()
+            .press_target("role:button[Preview]")?
+            .ok_or("Preview missing press_target")?;
+
+        let styles = styles.lock().unwrap();
+        let edit_style = styles
+            .get(&edit_id)
+            .ok_or("Edit missing observed ViewStyle")?;
+        assert!(
+            edit_style.borders.is_visible(),
+            "pressed segment should have visible border in {scheme:?}"
+        );
+        assert!(
+            edit_style
+                .borders
+                .colors
+                .iter()
+                .all(|c| c.0 == border_color),
+            "pressed segment border should match tokens::button_border in {scheme:?}: {:?}",
+            edit_style.borders
+        );
+        assert!(
+            edit_style
+                .effects
+                .as_ref()
+                .is_some_and(|e| !e.box_shadows.is_empty()),
+            "pressed segment should carry button elevation in {scheme:?}"
+        );
+
+        let preview_style = styles
+            .get(&preview_id)
+            .ok_or("Preview missing observed ViewStyle")?;
+        assert!(
+            !preview_style.borders.is_visible(),
+            "unpressed segment should have no visible border in {scheme:?}"
+        );
+        assert!(
+            preview_style
+                .effects
+                .as_ref()
+                .is_none_or(|e| e.box_shadows.is_empty()),
+            "unpressed segment should have no elevation in {scheme:?}"
+        );
+        let preview_bg = app
+            .screen()
+            .view_style("role:button[Preview]")?
+            .and_then(|s| s.background_color);
+        assert_eq!(
+            preview_bg, None,
+            "unpressed segment should be transparent at rest in {scheme:?}"
+        );
+
+        let muted_fg = app.screen().span_style("text:ref-muted-fg")?.color.0;
+        let preview_fg = app.screen().span_style("text:Preview")?.color.0;
+        assert_eq!(
+            preview_fg, muted_fg,
+            "unpressed segment text should resolve to muted_foreground in {scheme:?}"
+        );
     }
     Ok(())
 }

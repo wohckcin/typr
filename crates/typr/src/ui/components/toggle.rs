@@ -221,7 +221,7 @@ pub fn ToggleGroup(props: ToggleGroupProps) -> impl IntoElement {
         .axis(axis)
         .disabled(props.disabled)
         .gap_1()
-        .p(px(2.0))
+        .p(px(1.0))
         .rounded(tokens::radius)
         .border_1()
         .border_color(tokens::border)

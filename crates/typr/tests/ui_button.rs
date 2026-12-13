@@ -2,17 +2,20 @@
 //! actions with error tracking, and pending accessibility announcements.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
 use std::time::{Duration, SystemTime};
 
-use nsh_core::Command;
+use nsh_core::canvas::{CanvasOp, Paint};
 use nsh_core::platform::{ColorScheme, Idiom, Os};
 use nsh_core::prelude::*;
 use nsh_core::tailwind::state;
 use nsh_core::time::Clock;
+use nsh_core::{Command, MountItem, NodeId};
 use nsh_engine::{EngineConfig, Root};
 use nsh_icon_lucide::Lucide;
 use nsh_testing::Headless;
@@ -1137,5 +1140,209 @@ fn quiet_destructive_variant_has_distinct_states_and_red_text() -> Result<(), St
         }
     }
     assert_ne!(light_states, dark_states);
+    Ok(())
+}
+
+#[component]
+fn DisabledDefaultAndIconProbe() -> impl IntoElement {
+    tokens::install();
+    view()
+        .p_4()
+        .gap_2()
+        .child(
+            button()
+                .variant(Variant::Default)
+                .label("Active")
+                .on_press(|| {}),
+        )
+        .child(
+            button()
+                .variant(Variant::Default)
+                .label("LockedDefault")
+                .disabled(true)
+                .on_press(|| {}),
+        )
+        .child(
+            icon_button()
+                .icon(Lucide::Plus)
+                .accessible("Enabled icon")
+                .variant(Variant::Default)
+                .on_press(|| {}),
+        )
+        .child(
+            icon_button()
+                .icon(Lucide::Lock)
+                .accessible("Disabled icon")
+                .variant(Variant::Default)
+                .disabled(true)
+                .on_press(|| {}),
+        )
+        .child(text("ref-disabled-fg").text_color(tokens::disabled_foreground))
+        .child(
+            view()
+                .test_id("ref-disabled-bg")
+                .size(tokens::points(12.0))
+                .bg(tokens::disabled_surface),
+        )
+        .child(text(move || {
+            if nsh_base::theme().color("disabled-foreground").is_some() {
+                "tokens-ready"
+            } else {
+                "tokens-waiting"
+            }
+        }))
+}
+
+#[test]
+fn disabled_default_button_and_icon_button_omit_borders_elevation_and_use_disabled_tokens()
+-> Result<(), String> {
+    for scheme in [ColorScheme::Light, ColorScheme::Dark] {
+        let mut app = desktop_scheme_app::<DisabledDefaultAndIconProbe>(scheme);
+
+        let styles: Arc<Mutex<HashMap<NodeId, nsh_core::ViewStyle>>> =
+            Arc::new(Mutex::new(HashMap::new()));
+        let drawings: Arc<Mutex<HashMap<NodeId, Arc<nsh_core::canvas::Drawing>>>> =
+            Arc::new(Mutex::new(HashMap::new()));
+        let recorded_styles = styles.clone();
+        let recorded_drawings = drawings.clone();
+        app.observe(move |_, batch| {
+            let mut style_map = recorded_styles.lock().unwrap();
+            let mut draw_map = recorded_drawings.lock().unwrap();
+            for item in &batch.items {
+                match item {
+                    MountItem::ViewStyle { id, style } => {
+                        style_map.insert(*id, (*style.as_ref()).clone());
+                    }
+                    MountItem::Canvas { id, drawing } => {
+                        draw_map.insert(*id, Arc::clone(drawing));
+                    }
+                    _ => {}
+                }
+            }
+        });
+
+        app.wait_for("tokens-ready")?;
+        app.wait_for("role:button[Active]")?;
+
+        let ref_disabled_bg = app
+            .screen()
+            .view_style("id:ref-disabled-bg")?
+            .and_then(|s| s.background_color)
+            .ok_or("ref-disabled-bg missing background")?;
+        let ref_disabled_fg = app.screen().span_style("text:ref-disabled-fg")?.color.0;
+
+        let node_for_layout = |selector: &str| -> Result<NodeId, String> {
+            let layout = app
+                .screen()
+                .layout(selector)?
+                .ok_or_else(|| format!("{selector} missing layout"))?;
+            let nodes = app.screen().layout_nodes();
+            nodes
+                .iter()
+                .find(|n| n.bounds == layout.bounds)
+                .map(|n| n.id)
+                .ok_or_else(|| format!("{selector} missing layout node"))
+        };
+
+        let active_id = node_for_layout("role:button[Active]")?;
+        let disabled_default_id = node_for_layout("role:button[LockedDefault]")?;
+        let enabled_icon_btn_id = node_for_layout("role:button[Enabled icon]")?;
+        let disabled_icon_btn_id = node_for_layout("role:button[Disabled icon]")?;
+
+        let styles = styles.lock().unwrap();
+        let active_style = styles
+            .get(&active_id)
+            .ok_or("Active missing ViewStyle")?;
+        assert!(active_style.borders.is_visible());
+        assert_eq!(active_style.borders.widths.bottom.0, 2.0);
+        assert!(
+            active_style
+                .effects
+                .as_ref()
+                .is_some_and(|e| !e.box_shadows.is_empty()),
+            "enabled Default button should carry box shadows in {scheme:?}"
+        );
+
+        let disabled_default_view = app
+            .screen()
+            .view_style("role:button[LockedDefault]")?
+            .ok_or("LockedDefault missing view_style")?;
+        assert_eq!(disabled_default_view.effective_opacity, 1.0);
+        assert_eq!(disabled_default_view.background_color, Some(ref_disabled_bg));
+        assert_eq!(
+            app.screen().span_style("text:LockedDefault")?.color.0,
+            ref_disabled_fg
+        );
+        let disabled_default_style = styles
+            .get(&disabled_default_id)
+            .ok_or("LockedDefault missing ViewStyle")?;
+        assert!(
+            !disabled_default_style.borders.is_visible(),
+            "disabled Default button must omit borders in {scheme:?}: {:?}",
+            disabled_default_style.borders
+        );
+        assert_eq!(
+            disabled_default_style.borders.widths.bottom.0, 0.0,
+            "disabled Default button must omit 2pt bottom lip in {scheme:?}"
+        );
+        assert!(
+            disabled_default_style
+                .effects
+                .as_ref()
+                .is_none_or(|e| e.box_shadows.is_empty()),
+            "disabled Default button must omit elevation in {scheme:?}"
+        );
+
+        let disabled_icon_view = app
+            .screen()
+            .view_style("role:button[Disabled icon]")?
+            .ok_or("Disabled icon missing view_style")?;
+        assert_eq!(disabled_icon_view.effective_opacity, 1.0);
+        assert_eq!(disabled_icon_view.background_color, Some(ref_disabled_bg));
+        let disabled_icon_style = styles
+            .get(&disabled_icon_btn_id)
+            .ok_or("Disabled icon missing ViewStyle")?;
+        assert!(!disabled_icon_style.borders.is_visible());
+        assert!(
+            disabled_icon_style
+                .effects
+                .as_ref()
+                .is_none_or(|e| e.box_shadows.is_empty()),
+            "disabled IconButton must omit elevation in {scheme:?}"
+        );
+
+        let nodes = app.screen().layout_nodes();
+        let stroke_color = |parent: NodeId| -> Result<u32, String> {
+            let canvas_id = nodes
+                .iter()
+                .find(|n| n.parent == parent)
+                .map(|n| n.id)
+                .ok_or_else(|| format!("missing icon child under {parent}"))?;
+            let drawings = drawings.lock().unwrap();
+            let drawing = drawings
+                .get(&canvas_id)
+                .ok_or_else(|| format!("missing canvas drawing for {canvas_id}"))?;
+            drawing
+                .ops
+                .iter()
+                .find_map(|op| match op {
+                    CanvasOp::StrokeStyle(Paint::Color(c))
+                    | CanvasOp::FillStyle(Paint::Color(c)) => Some(c.0),
+                    _ => None,
+                })
+                .ok_or_else(|| format!("missing painted color op in drawing: {:?}", drawing.ops))
+        };
+
+        let enabled_icon_color = stroke_color(enabled_icon_btn_id)?;
+        let disabled_icon_color = stroke_color(disabled_icon_btn_id)?;
+        assert_eq!(
+            disabled_icon_color, ref_disabled_fg,
+            "disabled IconButton glyph must resolve to disabled_foreground in {scheme:?}"
+        );
+        assert_ne!(
+            disabled_icon_color, enabled_icon_color,
+            "disabled IconButton glyph must differ from enabled IconButton in {scheme:?}"
+        );
+    }
     Ok(())
 }
