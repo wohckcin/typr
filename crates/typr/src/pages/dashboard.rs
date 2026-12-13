@@ -149,10 +149,10 @@ pub fn compute_stats(
     }
 
     let recall_pct = (reviewed_today > 0).then(|| {
-        let remembered = reviewed_today.saturating_sub(lapses_today);
-        ((f64::from(remembered) / f64::from(reviewed_today)) * 100.0)
-            .round()
-            .clamp(0.0, 100.0) as u8
+        let remembered = u64::from(reviewed_today.saturating_sub(lapses_today));
+        let reviewed = u64::from(reviewed_today);
+        let rounded = (remembered * 100 + reviewed / 2) / reviewed;
+        u8::try_from(rounded).unwrap_or(100)
     });
 
     // Keep an unbroken streak alive today before the user finishes their first review.
@@ -514,31 +514,24 @@ fn stats_strip(
 }
 
 fn stat_card(header: &'static str, value: String, footer: impl IntoElement) -> impl IntoElement {
-    view()
-        .flex_1()
-        .min_w(tokens::stat_card_min_width())
-        .child(
-            surface()
-                .w_full()
-                .h_full()
-                .justify_between()
-                .child(
-                    view()
-                        .gap_1()
-                        .child(
-                            text(header)
-                                .text_sm()
-                                .text_color(tokens::muted_foreground),
-                        )
-                        .child(
-                            text(value)
-                                .text_size(tokens::big_number_size())
-                                .font_weight(FontWeight::BOLD)
-                                .text_color(tokens::foreground),
-                        ),
-                )
-                .child(footer),
-        )
+    view().flex_1().min_w(tokens::stat_card_min_width()).child(
+        surface()
+            .w_full()
+            .h_full()
+            .justify_between()
+            .child(
+                view()
+                    .gap_1()
+                    .child(text(header).text_sm().text_color(tokens::muted_foreground))
+                    .child(
+                        text(value)
+                            .text_size(tokens::big_number_size())
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(tokens::foreground),
+                    ),
+            )
+            .child(footer),
+    )
 }
 
 fn heatmap_section(
@@ -577,11 +570,7 @@ fn heatmap_section(
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(tokens::foreground),
                 )
-                .child(
-                    text(summary)
-                        .text_sm()
-                        .text_color(tokens::muted_foreground),
-                ),
+                .child(text(summary).text_sm().text_color(tokens::muted_foreground)),
         )
         .child(
             select()

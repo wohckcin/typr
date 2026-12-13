@@ -129,11 +129,7 @@ fn reading(
             )
             .into_element()
     } else {
-        let body_pane = scroll()
-            .flex_1()
-            .min_w_0()
-            .min_h_0()
-            .child(body);
+        let body_pane = scroll().flex_1().min_w_0().min_h_0().child(body);
         view()
             .flex_1()
             .w_full()

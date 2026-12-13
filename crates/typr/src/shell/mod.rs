@@ -615,9 +615,10 @@ pub fn shell_over(
         match screen.get() {
             Screen::Dashboard => untracked(&dashboard_view),
             Screen::Study(session) => {
-                let (cram, saved, bridge) = (cram.clone(), study_ctl.clone(), screens_bridge.clone());
-                let cramming = study_ctl.session_deck().is_some()
-                    || can_cram(state.selected_key().as_deref());
+                let (cram, saved, bridge) =
+                    (cram.clone(), study_ctl.clone(), screens_bridge.clone());
+                let cramming =
+                    study_ctl.session_deck().is_some() || can_cram(state.selected_key().as_deref());
                 let editor = editor_ctl.clone();
                 let on_action: Rc<dyn Fn(ReviewAction)> = Rc::new(move |action| match action {
                     ReviewAction::Edit(card) => {

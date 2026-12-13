@@ -172,8 +172,8 @@ fn DialogProbe() -> impl IntoElement {
 }
 
 #[test]
-fn trash_with_dialog_uses_singular_copy_and_invokes_on_cancel_dialog_on_escape() -> Result<(), String>
-{
+fn trash_with_dialog_uses_singular_copy_and_invokes_on_cancel_dialog_on_escape()
+-> Result<(), String> {
     let mut app = Headless::start(EngineConfig::new(Root::of::<DialogProbe>())).unwrap();
     app.wait_for("text:Solo")?;
     app.press("role:button[Empty trash]")?;

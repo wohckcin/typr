@@ -4512,7 +4512,11 @@ fn study_card_uses_preview_font_size_and_updates_live() -> Result<(), String> {
     app.wait_for_gone("id:settings-modal", FIVE)?;
     app.wait_for("gato")?;
     let updated = app.screen().span_style("text:gato")?.font_size;
-    assert_eq!(updated, px(20.0), "study card text should update live to 20pt");
+    assert_eq!(
+        updated,
+        px(20.0),
+        "study card text should update live to 20pt"
+    );
     Ok(())
 }
 

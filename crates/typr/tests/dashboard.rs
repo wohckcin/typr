@@ -431,8 +431,8 @@ fn empty_dashboard_renders_zero_stats_heatmap_and_empty_decks() -> Result<(), St
 }
 
 #[test]
-fn populated_dashboard_shows_stats_fires_review_and_study_new_and_deck_actions() -> Result<(), String>
-{
+fn populated_dashboard_shows_stats_fires_review_and_study_new_and_deck_actions()
+-> Result<(), String> {
     let mut app = start_probe::<PopulatedProbe>(1280.0, 800.0);
     app.wait_for("Spanish")?;
 

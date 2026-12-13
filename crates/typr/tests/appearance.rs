@@ -571,7 +571,10 @@ check!(
 fn appearance_settings_rail() {
     for scheme in [ColorScheme::Light, ColorScheme::Dark] {
         let rail = fill::<SettingsScreen>(scheme, "id:settings-rail");
-        assert!(rail.is_some(), "the settings rail has no fill in {scheme:?}");
+        assert!(
+            rail.is_some(),
+            "the settings rail has no fill in {scheme:?}"
+        );
         assert_eq!(
             rail,
             fill::<SidebarBgRef>(scheme, "id:ref"),

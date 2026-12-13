@@ -82,14 +82,7 @@ pub fn dialog_guarded<V: IntoElement + 'static>(
 ) -> impl IntoElement {
     // Tall content scrolls inside 85% of the overlay, which leaves the backdrop to press.
     dialog_card(
-        open,
-        max_width,
-        None,
-        false,
-        false,
-        0.85,
-        on_dismiss,
-        content,
+        open, max_width, None, false, false, 0.85, on_dismiss, content,
     )
 }
 

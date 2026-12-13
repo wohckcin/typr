@@ -607,49 +607,48 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
             } else {
                 pane.flex_1()
             };
-            pane
-                .child(
-                    text("Preview")
-                        .text_xs()
-                        .text_color(tokens::muted_foreground),
-                )
-                .child(dynamic(move || {
-                    let sides_of: Vec<String> = match &preview_template {
-                        // A templated card's text is the template rendered from its fields.
-                        Some(template) => {
-                            let rendered = template_preview(
-                                &template.text,
-                                &fields.get(),
-                                template.deck.as_deref(),
-                            );
-                            sides::split(&rendered)
-                                .iter()
-                                .map(|side| side.to_string())
-                                .collect()
-                        }
-                        None => sides::split(&draft.get())
+            pane.child(
+                text("Preview")
+                    .text_xs()
+                    .text_color(tokens::muted_foreground),
+            )
+            .child(dynamic(move || {
+                let sides_of: Vec<String> = match &preview_template {
+                    // A templated card's text is the template rendered from its fields.
+                    Some(template) => {
+                        let rendered = template_preview(
+                            &template.text,
+                            &fields.get(),
+                            template.deck.as_deref(),
+                        );
+                        sides::split(&rendered)
                             .iter()
                             .map(|side| side.to_string())
-                            .collect(),
-                    };
-                    // 0 is "not chosen yet": the settings default.
-                    let size = match preview_size.get() {
-                        0 => Settings::DEFAULT_PREVIEW_FONT_SIZE,
-                        chosen => chosen,
-                    };
-                    let mut column = view().gap_3();
-                    for side in sides_of {
-                        let drawn = resolve_images(&preview_of(&side), root.as_path());
-                        column = column.child(
-                            surface().test_id("preview-side").child(
-                                text_view()
-                                    .text_size(tokens::points(size as f32))
-                                    .source(move || SharedString::from(drawn.clone())),
-                            ),
-                        );
+                            .collect()
                     }
-                    column.into_element()
-                }))
+                    None => sides::split(&draft.get())
+                        .iter()
+                        .map(|side| side.to_string())
+                        .collect(),
+                };
+                // 0 is "not chosen yet": the settings default.
+                let size = match preview_size.get() {
+                    0 => Settings::DEFAULT_PREVIEW_FONT_SIZE,
+                    chosen => chosen,
+                };
+                let mut column = view().gap_3();
+                for side in sides_of {
+                    let drawn = resolve_images(&preview_of(&side), root.as_path());
+                    column = column.child(
+                        surface().test_id("preview-side").child(
+                            text_view()
+                                .text_size(tokens::points(size as f32))
+                                .source(move || SharedString::from(drawn.clone())),
+                        ),
+                    );
+                }
+                column.into_element()
+            }))
         }
     };
     view()
@@ -719,10 +718,12 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
                                 .child(source_pane(false, true))
                                 .child(preview_pane(true))
                                 .into_element(),
-                            EditorMode::Split => {
-                                editor_split(split_width, source_pane(false, false), preview_pane(false))
-                                    .into_element()
-                            }
+                            EditorMode::Split => editor_split(
+                                split_width,
+                                source_pane(false, false),
+                                preview_pane(false),
+                            )
+                            .into_element(),
                             EditorMode::Preview => view()
                                 .flex_1()
                                 .min_w_0()

@@ -173,7 +173,12 @@ pub fn trash_with_dialog(
                         );
                     }
 
-                    view().w_full().gap_4().child(header).child(list).into_element()
+                    view()
+                        .w_full()
+                        .gap_4()
+                        .child(header)
+                        .child(list)
+                        .into_element()
                 })),
         ),
     );
@@ -185,8 +190,12 @@ pub fn trash_with_dialog(
             on_cancel_dialog();
         },
         move || {
-            let count =
-                snapshot.with(|s| s.cards.iter().filter(|card| card.trashed_at.is_some()).count());
+            let count = snapshot.with(|s| {
+                s.cards
+                    .iter()
+                    .filter(|card| card.trashed_at.is_some())
+                    .count()
+            });
             let empty_action = on_empty.clone();
             view()
                 .gap_3()
