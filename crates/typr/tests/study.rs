@@ -703,3 +703,89 @@ fn save_stays_off_until_the_view_has_a_name() -> Result<(), String> {
     app.wait_for("saved=Exam")?;
     Ok(())
 }
+
+#[component]
+fn GradingAppearanceProbe() -> impl IntoElement {
+    typr::ui::tokens::install();
+    let entries = vec![Entry::sides(1, ["Question", "Answer"], 0)];
+    view()
+        .h_full()
+        .child(study_with(
+            Rc::new(RefCell::new(Session::new(Queue::Due, entries))),
+            Review::default(),
+            |_, _, _| Ok(()),
+            || {},
+            || {},
+        ))
+        .child(text("ref-inverted-fg").text_color(typr::ui::tokens::inverted_foreground))
+        .child(text("ref-destructive-fg").text_color(typr::ui::tokens::destructive))
+        .child(
+            view()
+                .test_id("ref-button-surface")
+                .size(typr::ui::tokens::points(12.0))
+                .bg(typr::ui::tokens::button_surface),
+        )
+        .child(
+            view()
+                .test_id("ref-destructive-surface")
+                .size(typr::ui::tokens::points(12.0))
+                .bg(typr::ui::tokens::destructive_surface),
+        )
+}
+
+#[test]
+fn study_grading_leads_with_inverted_remembered_and_quiet_forgot() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<GradingAppearanceProbe>())).unwrap();
+    app.wait_for("role:button[Show answer]")?;
+    app.press("role:button[Show answer]")?;
+    app.wait_for("role:button[Remembered]")?;
+    app.wait_for("role:button[Forgot]")?;
+
+    let ref_inverted_fg = app.screen().span_style("text:ref-inverted-fg")?.color.0;
+    let ref_destructive_fg = app.screen().span_style("text:ref-destructive-fg")?.color.0;
+    let ref_button_surface = app
+        .screen()
+        .view_style("id:ref-button-surface")?
+        .and_then(|s| s.background_color)
+        .ok_or("ref-button-surface missing background")?;
+    let ref_destructive_surface = app
+        .screen()
+        .view_style("id:ref-destructive-surface")?
+        .and_then(|s| s.background_color)
+        .ok_or("ref-destructive-surface missing background")?;
+
+    let remembered_fg = app
+        .screen()
+        .span_style("role:button[Remembered] >> text:Remembered")?
+        .color
+        .0;
+    let forgot_fg = app
+        .screen()
+        .span_style("role:button[Forgot] >> text:Forgot")?
+        .color
+        .0;
+    let forgot_bg = app
+        .screen()
+        .view_style("role:button[Forgot]")?
+        .and_then(|s| s.background_color);
+
+    assert_eq!(
+        remembered_fg, ref_inverted_fg,
+        "Remembered should resolve to inverted_foreground"
+    );
+    assert_eq!(
+        forgot_fg, ref_destructive_fg,
+        "Forgot should resolve to destructive()"
+    );
+    assert_eq!(
+        forgot_bg,
+        Some(ref_button_surface),
+        "Forgot should use quiet button_surface fill at rest"
+    );
+    assert_ne!(
+        forgot_bg,
+        Some(ref_destructive_surface),
+        "Forgot must not use heavy destructive_surface fill at rest"
+    );
+    Ok(())
+}

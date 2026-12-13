@@ -126,7 +126,7 @@ fn save_as_view(
             )
             .child(
                 button()
-                    .variant(Variant::Primary)
+                    .variant(Variant::Inverted)
                     .label("Save")
                     .disabled(move || draft.get().trim().is_empty())
                     .on_press(save),
@@ -528,7 +528,7 @@ fn study_view(
                 };
                 let (leave, again) = (on_leave.clone(), review.on_action.clone());
                 let mut buttons = view().flex_row().gap_2().child(action(
-                    Variant::Primary,
+                    Variant::Inverted,
                     "Back to library",
                     move || leave.clone()(),
                 ));
@@ -622,7 +622,7 @@ fn study_view(
                     if reveal_ok {
                         row = row.child(
                             button()
-                                .variant(Variant::Primary)
+                                .variant(Variant::Inverted)
                                 .size(Size::Lg)
                                 .label("Show answer")
                                 .on_press(reveal),
@@ -634,14 +634,14 @@ fn study_view(
                         row = row
                             .child(
                                 button()
-                                    .variant(Variant::Destructive)
+                                    .variant(Variant::QuietDestructive)
                                     .size(Size::Lg)
                                     .label("Forgot")
                                     .on_press(move || forgot(Grade::Forgot)),
                             )
                             .child(
                                 button()
-                                    .variant(Variant::Default)
+                                    .variant(Variant::Inverted)
                                     .size(Size::Lg)
                                     .label("Remembered")
                                     .on_press(move || remembered(Grade::Remembered)),

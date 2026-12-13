@@ -468,6 +468,9 @@ fn stats_strip(
     let on_due = on_action.clone();
     let on_new = on_action;
 
+    let review_enabled = !closed && stats.due_today > 0;
+    let new_enabled = !closed && stats.new_available > 0;
+
     view()
         .flex_row()
         .flex_wrap()
@@ -485,10 +488,14 @@ fn stats_strip(
             stats.due_today.to_string(),
             view().flex_row().items_center().child(
                 button()
-                    .variant(Variant::Inverted)
+                    .variant(if review_enabled {
+                        Variant::Inverted
+                    } else {
+                        Variant::Default
+                    })
                     .size(Size::Sm)
                     .label("Review")
-                    .disabled(closed || stats.due_today == 0)
+                    .disabled(!review_enabled)
                     .on_press(move || on_due(DashboardAction::ReviewDue)),
             ),
         ))
@@ -497,10 +504,14 @@ fn stats_strip(
             stats.new_available.to_string(),
             view().flex_row().items_center().child(
                 button()
-                    .variant(Variant::Default)
+                    .variant(if !review_enabled && new_enabled {
+                        Variant::Inverted
+                    } else {
+                        Variant::Default
+                    })
                     .size(Size::Sm)
                     .label("Study new")
-                    .disabled(closed || stats.new_available == 0)
+                    .disabled(!new_enabled)
                     .on_press(move || on_new(DashboardAction::StudyNew)),
             ),
         ))

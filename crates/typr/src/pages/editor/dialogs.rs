@@ -138,7 +138,7 @@ pub fn leave_decision_with_cancel(
                 view()
                     .flex_row()
                     .gap_2()
-                    .child(action(Variant::Primary, "Save and leave", move || {
+                    .child(action(Variant::Inverted, "Save and leave", move || {
                         save(Answer::Save);
                         stay.set(false);
                     }))

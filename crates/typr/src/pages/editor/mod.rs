@@ -675,7 +675,7 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
                 }))
                 .child(state_badge),
             button()
-                .variant(Variant::Primary)
+                .variant(Variant::Inverted)
                 .label("Save")
                 .disabled(move || !dirty() || draft.with(|d| !has_content(d)))
                 .on_press(emit_save),

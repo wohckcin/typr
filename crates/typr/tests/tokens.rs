@@ -177,3 +177,43 @@ fn the_review_card_tokens_hold_their_values() {
         nsh_core::prelude::px(640.0)
     ));
 }
+
+fn collect_rs_files(dir: &Path, files: &mut Vec<PathBuf>) {
+    let entries = std::fs::read_dir(dir).expect("read directory");
+    for entry in entries {
+        let path = entry.expect("dir entry").path();
+        if path.is_dir() {
+            collect_rs_files(&path, files);
+        } else if path.extension().and_then(|ext| ext.to_str()) == Some("rs") {
+            files.push(path);
+        }
+    }
+}
+
+#[test]
+fn no_screen_module_uses_variant_primary() {
+    let root = workspace();
+    let mut files = Vec::new();
+    for rel in [
+        "crates/typr/src/pages",
+        "crates/typr/src/components",
+        "crates/typr/src/shell",
+    ] {
+        collect_rs_files(&root.join(rel), &mut files);
+    }
+    files.sort();
+    assert!(!files.is_empty(), "expected screen files to scan");
+
+    let mut offenders = Vec::new();
+    for path in files {
+        let source = std::fs::read_to_string(&path).expect("read screen source");
+        if source.contains("Variant::Primary") {
+            offenders.push(path.display().to_string());
+        }
+    }
+    assert!(
+        offenders.is_empty(),
+        "screen modules must not use Variant::Primary:\n{}",
+        offenders.join("\n")
+    );
+}

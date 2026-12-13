@@ -617,3 +617,50 @@ fn deck_review_button_is_disabled_when_due_is_zero_and_new_available_is_zero() -
     assert!(app.screen().matches("text:/^actions=$/")?);
     Ok(())
 }
+
+#[component]
+fn ZeroDueThreeNewProbe() -> impl IntoElement {
+    let now_ms = utc_noon_ms(2026, 11, 12);
+    let mut snapshot = Snapshot::default();
+    snapshot.decks = vec![deck(1, None, "French", false)];
+    snapshot.cards = vec![card(10, 1, 3, 3, None, false, None)];
+    view()
+        .flex_1()
+        .child(render_probe(snapshot, Vec::new(), Some(3), 2026, now_ms))
+        .child(text("ref-inverted-fg").text_color(typr::ui::tokens::inverted_foreground))
+        .child(text("ref-disabled-fg").text_color(typr::ui::tokens::disabled_foreground))
+}
+
+#[test]
+fn dashboard_promotes_study_new_when_nothing_due() -> Result<(), String> {
+    let mut app = start_probe::<ZeroDueThreeNewProbe>(1280.0, 800.0);
+    app.wait_for("role:button[Study new]")?;
+    app.wait_for("text:ref-inverted-fg")?;
+    app.wait_for("text:ref-disabled-fg")?;
+
+    assert!(!app.screen().enabled("role:button[Review]")?);
+    assert!(app.screen().enabled("role:button[Study new]")?);
+
+    let ref_inverted_fg = app.screen().span_style("text:ref-inverted-fg")?.color.0;
+    let ref_disabled_fg = app.screen().span_style("text:ref-disabled-fg")?.color.0;
+    let study_new_fg = app
+        .screen()
+        .span_style("role:button[Study new] >> text:Study new")?
+        .color
+        .0;
+    let review_fg = app
+        .screen()
+        .span_style("role:button[Review] >> text:Review")?
+        .color
+        .0;
+
+    assert_eq!(
+        study_new_fg, ref_inverted_fg,
+        "Study new should resolve to inverted_foreground when due_today == 0 and new_available > 0"
+    );
+    assert_eq!(
+        review_fg, ref_disabled_fg,
+        "disabled Review should resolve to disabled_foreground"
+    );
+    Ok(())
+}
