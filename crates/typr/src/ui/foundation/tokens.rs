@@ -594,9 +594,9 @@ pub fn column_reading_scrolls_info(viewport_height: Points) -> bool {
 }
 
 /// The narrowest the toolbar's search field gets as it gives the row's width to its neighbours
-/// (`72pt`): at the 960pt window a deck's whole toolbar then fits on one row.
+/// (`140pt`): keeps `"Search cards"` readable without mid-word truncation at `720×520`.
 pub fn search_min_width() -> Points {
-    px(72.0)
+    px(140.0)
 }
 
 /// The least height a diagram's picture keeps when its container has no height of its own, as in

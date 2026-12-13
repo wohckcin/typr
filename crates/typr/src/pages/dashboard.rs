@@ -101,6 +101,37 @@ pub fn intensity_level(reviews: u32) -> u8 {
     }
 }
 
+/// Snaps a narrow heatmap scroll viewport down to whole `14pt` week-column boundaries
+/// (`n * 14 - 2`), pulling back before any [`MonthMarker`] whose `col * 14` starts within
+/// `28pt` of the right edge so neither cells nor month labels clip mid-glyph. Returns `None` when
+/// all `week_count` columns fit inside `available_width`.
+pub fn snapped_heatmap_width(
+    available_width: f32,
+    week_count: usize,
+    months: &[MonthMarker],
+) -> Option<f32> {
+    if week_count == 0 || available_width < 12.0 {
+        return None;
+    }
+    let full_width = (week_count as f32) * 14.0 - 2.0;
+    if available_width >= full_width {
+        return None;
+    }
+    let mut cols = (((available_width + 2.0) / 14.0).floor() as usize).clamp(1, week_count);
+    loop {
+        let right_edge = (cols as f32) * 14.0 - 2.0;
+        if let Some(clipping) = months
+            .iter()
+            .filter(|marker| marker.col > 0 && marker.col < cols)
+            .find(|marker| right_edge - (marker.col as f32) * 14.0 < 28.0)
+        {
+            cols = clipping.col;
+        } else {
+            return Some(right_edge);
+        }
+    }
+}
+
 /// Calendar year of the active study day at `(now_ms, offset_ms)`.
 pub fn current_study_year(now_ms: i64, offset_ms: i64) -> i32 {
     let today_epoch_ms = study_day(now_ms, offset_ms) * DAY_MS;
@@ -658,20 +689,52 @@ fn heatmap_section(
         grid = grid.child(col);
     }
 
+    let avail_width = signal(None::<f32>);
+    let week_count = heatmap.weeks.len();
+    let months = heatmap.months.clone();
+    let snapped_width = computed(move || {
+        avail_width
+            .get()
+            .and_then(|width| snapped_heatmap_width(width, week_count, &months))
+    });
+
     let heatmap_scroll = scroll()
         .horizontal()
         .w_full()
         .test_id("heatmap-scroll")
         .child(
             view()
-                .flex_row()
                 .gap(tokens::heatmap_cell_gap())
-                .child(weekday_gutter)
+                .child(month_strip)
+                .child(grid),
+        );
+
+    let heatmap_row = view()
+        .flex_row()
+        .w_full()
+        .gap(tokens::heatmap_cell_gap())
+        .child(weekday_gutter)
+        .child(
+            view()
+                .flex_1()
+                .min_w_0()
+                .on_layout(move |bounds: &Bounds<Points>| {
+                    let width = bounds.size.width.0;
+                    if width > 0.0
+                        && avail_width
+                            .get_untracked()
+                            .is_none_or(|prev| (prev - width).abs() > 0.5)
+                    {
+                        avail_width.set(Some(width));
+                    }
+                })
                 .child(
                     view()
-                        .gap(tokens::heatmap_cell_gap())
-                        .child(month_strip)
-                        .child(grid),
+                        .style_with(move |s| match snapped_width.get() {
+                            Some(w) => s.w(tokens::points(w)).overflow_hidden(),
+                            None => s.w_full(),
+                        })
+                        .child(heatmap_scroll),
                 ),
         );
 
@@ -692,7 +755,7 @@ fn heatmap_section(
         .gap_4()
         .test_id("activity-heatmap")
         .child(header)
-        .child(heatmap_scroll)
+        .child(heatmap_row)
         .child(legend)
 }
 

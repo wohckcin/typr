@@ -231,3 +231,8 @@ fn shell_uses_title_bar_left_instead_of_hardcoded_inset() {
         "shell/mod.rs must read title_bar().left for faux-unhide-sidebar"
     );
 }
+
+#[test]
+fn search_min_width_keeps_placeholder_readable() {
+    assert_eq!(typr::ui::tokens::search_min_width().0, 140.0);
+}

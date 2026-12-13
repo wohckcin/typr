@@ -535,7 +535,13 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
         } else {
             pane.flex_1()
         };
-        let pane = if padded { pane.px_8() } else { pane };
+        let pane = if padded {
+            pane.px_8()
+        } else if !stacked {
+            pane.pr_3()
+        } else {
+            pane
+        };
         let table_template = table_template.clone();
         let source = source_editor::editor(
             draft,
@@ -605,7 +611,7 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
             let pane = if stacked {
                 pane.w_full()
             } else {
-                pane.flex_1()
+                pane.flex_1().pl_3()
             };
             pane.child(
                 text("Preview")
@@ -796,7 +802,7 @@ fn header(
     let (presentation, decks, deck) = (props.presentation, props.decks, props.deck);
     let (pinned, reversed) = (props.pinned, props.reversed);
     let deck_select = select()
-        .size(Size::Sm)
+        .size(Size::Md)
         .items(move || {
             decks.with(|decks| {
                 decks

@@ -1390,3 +1390,158 @@ fn a_backlink_on_a_dirty_card_asks_before_opening() -> Result<(), String> {
     app.wait_for("text:/open=7;/")?;
     Ok(())
 }
+
+#[test]
+fn editor_split_keeps_horizontal_gutter_between_splitter_and_preview() -> Result<(), String> {
+    let mut cfg = EngineConfig::new(Root::of::<SplitMode>());
+    cfg.viewport = size(px(1200.0), px(900.0));
+    let mut app = Headless::start(cfg).unwrap();
+    app.wait_for("id:preview-pane >> text:Preview")?;
+    app.wait_for("label:Card source")?;
+    app.wait_for("id:preview-side")?;
+
+    let source_pane = app
+        .screen()
+        .layout("id:source-pane")?
+        .ok_or("missing source-pane")?;
+    let card_source = app
+        .screen()
+        .layout("label:Card source")?
+        .ok_or("missing Card source")?;
+    let preview_pane = app
+        .screen()
+        .layout("id:preview-pane")?
+        .ok_or("missing preview-pane")?;
+    let preview_label = app
+        .screen()
+        .layout("id:preview-pane >> text:Preview")?
+        .ok_or("missing Preview label")?;
+    let preview_sides: Vec<_> = app
+        .screen()
+        .layout_nodes()
+        .into_iter()
+        .filter(|node| node.test_id.as_deref() == Some("preview-side"))
+        .collect();
+    assert!(!preview_sides.is_empty(), "missing preview-side");
+
+    let source_right = source_pane.bounds.origin.x.0 + source_pane.bounds.size.width.0;
+    let card_source_right = card_source.bounds.origin.x.0 + card_source.bounds.size.width.0;
+    assert!(
+        preview_pane.bounds.origin.x.0 >= source_right,
+        "preview-pane overlaps source-pane: source_right={source_right}, preview_x={}",
+        preview_pane.bounds.origin.x.0
+    );
+    let label_gap_from_splitter = preview_label.bounds.origin.x.0 - source_right;
+    assert!(
+        label_gap_from_splitter >= 12.0,
+        "Preview label must have >= 12pt gutter from splitter (got {label_gap_from_splitter}pt)"
+    );
+    for preview_side in &preview_sides {
+        let side_gap_from_splitter = preview_side.bounds.origin.x.0 - source_right;
+        assert!(
+            side_gap_from_splitter >= 12.0,
+            "preview-side must have >= 12pt gutter from splitter (got {side_gap_from_splitter}pt)"
+        );
+    }
+    let content_gap = preview_label.bounds.origin.x.0 - card_source_right;
+    assert!(
+        content_gap >= 16.0,
+        "gap between source editor and preview label must be >= 16pt (got {content_gap}pt)"
+    );
+    Ok(())
+}
+
+#[test]
+fn editor_header_controls_share_one_height_tier() -> Result<(), String> {
+    let mut cfg = EngineConfig::new(Root::of::<ModalHeader>());
+    cfg.viewport = size(px(1200.0), px(900.0));
+    let mut app = Headless::start(cfg).unwrap();
+    app.wait_for("role:button[Close]")?;
+
+    let deck = app
+        .screen()
+        .layout("role:combobox[Deck]")?
+        .ok_or("missing Deck select")?;
+    let split_id = app
+        .screen()
+        .press_target("role:button[Split]")?
+        .ok_or("missing Split target")?;
+    let nodes = app.screen().layout_nodes();
+    let split_node = nodes
+        .iter()
+        .find(|node| node.id == split_id)
+        .ok_or("missing Split node")?;
+    let modes_group = nodes
+        .iter()
+        .find(|node| node.id == split_node.parent)
+        .ok_or("missing ToggleGroup parent of Split")?;
+    let save = app
+        .screen()
+        .layout("role:button[Save]")?
+        .ok_or("missing Save button")?;
+    let close = app
+        .screen()
+        .layout("role:button[Close]")?
+        .ok_or("missing Close button")?;
+    let info = app
+        .screen()
+        .layout("role:button[Card info]")?
+        .ok_or("missing Card info button")?;
+
+    let controls = [
+        ("Deck", deck.bounds),
+        ("ToggleGroup", modes_group.bounds),
+        ("Card info", info.bounds),
+        ("Save", save.bounds),
+        ("Close", close.bounds),
+    ];
+    for (name, bounds) in controls {
+        assert!(
+            (bounds.size.height.0 - 28.0).abs() <= 0.5,
+            "{name} height must be 28pt tier (got {})",
+            bounds.size.height.0
+        );
+    }
+    let center_y = |b: Bounds<Points>| b.origin.y.0 + b.size.height.0 / 2.0;
+    let base_cy = center_y(save.bounds);
+    for (name, bounds) in controls {
+        let cy = center_y(bounds);
+        assert!(
+            (cy - base_cy).abs() < 1.0,
+            "{name} vertical center ({cy}) differs from Save ({base_cy}) by >= 1.0pt"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn editor_narrow_720x520_fits_without_clipping_or_overlap() -> Result<(), String> {
+    let mut cfg = EngineConfig::new(Root::of::<ModalHeader>());
+    cfg.viewport = size(px(720.0), px(520.0));
+    let mut app = Headless::start(cfg).unwrap();
+    app.wait_for("role:button[Close]")?;
+    app.wait_for("id:preview-pane >> text:Preview")?;
+
+    for selector in [
+        "role:combobox[Deck]",
+        "role:button[Split]",
+        "role:button[Save]",
+        "role:button[Close]",
+        "id:source-pane",
+        "id:preview-pane",
+    ] {
+        let node = app
+            .screen()
+            .layout(selector)?
+            .ok_or_else(|| format!("missing {selector} at 720x520"))?;
+        assert!(
+            node.bounds.origin.x.0 >= 0.0
+                && node.bounds.origin.x.0 + node.bounds.size.width.0 <= 720.0
+                && node.bounds.origin.y.0 >= 0.0
+                && node.bounds.origin.y.0 + node.bounds.size.height.0 <= 520.0,
+            "{selector} clipped outside 720x520: {:?}",
+            node.bounds
+        );
+    }
+    Ok(())
+}

@@ -523,3 +523,64 @@ fn notebook_reads_in_deck_order_pins_included() -> Result<(), String> {
     app.wait_for("text:one")?;
     Ok(())
 }
+
+#[test]
+fn library_narrow_720x520_keeps_search_placeholder_readable() -> Result<(), String> {
+    let mut cfg = EngineConfig::new(Root::of::<Probe>());
+    cfg.viewport = size(px(720.0), px(520.0));
+    let mut app = Headless::start(cfg).unwrap();
+    app.wait_for("role:treeitem[Spanish]")?;
+    app.press("role:treeitem[Spanish]")?;
+    app.wait_for("text:/^Search cards/")?;
+    app.wait_for("role:button[Filter & Sort]")?;
+
+    let placeholder = app
+        .screen()
+        .layout("text:/^Search cards/")?
+        .ok_or("missing Search cards placeholder")?;
+    assert!(
+        !placeholder.clipped,
+        "Search cards placeholder clipped at 720x520: {:?}",
+        placeholder
+    );
+    let nodes = app.screen().layout_nodes();
+    let placeholder_node = nodes
+        .iter()
+        .find(|n| n.bounds == placeholder.bounds)
+        .ok_or("missing Search cards placeholder node")?;
+    let search_box = nodes
+        .iter()
+        .find(|n| n.id == placeholder_node.parent)
+        .ok_or("missing Search cards input container")?;
+    let search_input = nodes
+        .iter()
+        .find(|n| n.id == search_box.parent)
+        .ok_or("missing Search cards input root")?;
+    assert!(
+        search_box.bounds.size.width.0 >= 140.0
+            || search_input.bounds.size.width.0 >= 140.0,
+        "Search cards too narrow at 720x520: box={:?}, input={:?}, text={:?}",
+        search_box.bounds,
+        search_input.bounds,
+        placeholder.bounds
+    );
+    for selector in [
+        "role:button[New card] >> nth=0",
+        "role:button[Filter & Sort]",
+        "role:button[Deck menu]",
+    ] {
+        let layout = app
+            .screen()
+            .layout(selector)?
+            .ok_or_else(|| format!("missing {selector} at 720x520"))?;
+        assert!(
+            layout.bounds.origin.x.0 >= 0.0
+                && layout.bounds.origin.x.0 + layout.bounds.size.width.0 <= 720.0
+                && layout.bounds.origin.y.0 >= 0.0
+                && layout.bounds.origin.y.0 + layout.bounds.size.height.0 <= 520.0,
+            "{selector} overflowed 720x520: {:?}",
+            layout.bounds
+        );
+    }
+    Ok(())
+}

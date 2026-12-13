@@ -7,7 +7,7 @@ use nsh_testing::Headless;
 use typr::pages::dashboard::{
     DashboardAction, DashboardStats, DeckProgress, HeatmapCell, MonthMarker, YearHeatmap,
     available_years, build_year_heatmap, compute_deck_progress, compute_stats, current_study_year,
-    dashboard, intensity_level,
+    dashboard, intensity_level, snapped_heatmap_width,
 };
 use typr_core::model::{CardSummary, DayActivity, Deck, Id, Snapshot};
 use typr_core::session::Queue;
@@ -662,5 +662,114 @@ fn dashboard_promotes_study_new_when_nothing_due() -> Result<(), String> {
         review_fg, ref_disabled_fg,
         "disabled Review should resolve to disabled_foreground"
     );
+    Ok(())
+}
+
+#[test]
+fn snapped_heatmap_width_avoids_partial_cells_and_clipped_month_labels() {
+    let heatmap = build_year_heatmap(2026, &[]);
+    assert_eq!(heatmap.weeks.len(), 53);
+
+    // Wide viewport (e.g. 1440x900) fits all 53 weeks (740pt) -> None.
+    assert_eq!(
+        snapped_heatmap_width(900.0, heatmap.weeks.len(), &heatmap.months),
+        None
+    );
+
+    // Narrow 400pt pane width (e.g. 720x520 with sidebar):
+    // 28 * 14 - 2 = 390pt puts Jul (col 26 -> 364pt) within 28pt of right edge (26pt),
+    // so it snaps back before Jul to 26 * 14 - 2 = 362pt.
+    let snapped = snapped_heatmap_width(400.0, heatmap.weeks.len(), &heatmap.months)
+        .expect("narrow width should snap");
+    assert!(snapped <= 400.0, "snapped width {snapped} exceeded 400pt");
+    assert!(
+        ((snapped + 2.0) % 14.0).abs() < 0.01,
+        "snapped width {snapped} does not end on a whole column boundary (n * 14 - 2)"
+    );
+    assert_eq!(snapped, 362.0);
+    for marker in &heatmap.months {
+        let start_x = marker.col as f32 * 14.0;
+        if start_x < snapped {
+            assert!(
+                snapped - start_x >= 28.0,
+                "month {:?} at x={start_x} would clip within 28pt of snapped edge {snapped}",
+                marker.label
+            );
+        }
+    }
+}
+
+#[test]
+fn narrow_720x520_heatmap_keeps_weekday_gutter_fixed_and_snaps_scroll_viewport() -> Result<(), String>
+{
+    for (vp_w, vp_h) in [(720.0_f32, 520.0_f32), (470.0, 520.0)] {
+        let mut app = start_probe::<PopulatedProbe>(vp_w, vp_h);
+        app.wait_for("Spanish")?;
+        app.wait_for("id:heatmap-2026-11-12")?;
+        app.wait_for("text:Mon")?;
+
+        let scroll_wrap = app
+            .screen()
+            .layout("id:heatmap-scroll")?
+            .ok_or("missing heatmap-scroll")?;
+        let heatmap_grid = app
+            .screen()
+            .layout("id:heatmap-grid")?
+            .ok_or("missing heatmap-grid")?;
+        let mon = app.screen().layout("text:Mon")?.ok_or("missing Mon label")?;
+        let wed = app.screen().layout("text:Wed")?.ok_or("missing Wed label")?;
+        let fri = app.screen().layout("text:Fri")?.ok_or("missing Fri label")?;
+
+        // Weekday gutter sits outside and strictly to the left of heatmap-scroll.
+        for (name, day) in [("Mon", mon), ("Wed", wed), ("Fri", fri)] {
+            assert!(
+                day.bounds.origin.x.0 + day.bounds.size.width.0 <= scroll_wrap.bounds.origin.x.0,
+                "{name} ({:?}) overlapped or sat inside heatmap-scroll ({:?}) at {vp_w}x{vp_h}",
+                day.bounds,
+                scroll_wrap.bounds
+            );
+        }
+
+        // Scroll viewport snaps to whole column boundary (n * 14 - 2), keeping all 53 weeks scrollable.
+        let scroll_w = scroll_wrap.bounds.size.width.0;
+        assert!(
+            scroll_w < 740.0,
+            "expected snapped scroll width < 740pt at {vp_w}x{vp_h}, got {scroll_w}"
+        );
+        assert!(
+            ((scroll_w + 2.0) % 14.0).abs() < 0.5,
+            "heatmap-scroll width {scroll_w} at {vp_w}x{vp_h} is not snapped to n * 14 - 2"
+        );
+        let heatmap = build_year_heatmap(2026, &[]);
+        for marker in &heatmap.months {
+            let start_x = marker.col as f32 * 14.0;
+            if start_x < scroll_w {
+                assert!(
+                    scroll_w - start_x >= 28.0,
+                    "month {:?} at x={start_x} clipped within 28pt of scroll_w={scroll_w} at {vp_w}x{vp_h}",
+                    marker.label
+                );
+            }
+        }
+        assert!(
+            heatmap_grid.bounds.size.width.0 >= 738.0,
+            "heatmap-grid lost full 53-week scrollable width: {:?}",
+            heatmap_grid.bounds
+        );
+
+        // Zero clipping/overflow for stats and deck grid.
+        for id in ["id:dashboard-content", "id:todays-stats", "id:deck-progress-grid"] {
+            let layout = app
+                .screen()
+                .layout(id)?
+                .ok_or_else(|| format!("missing {id}"))?;
+            assert!(
+                layout.bounds.origin.x.0 >= 0.0
+                    && layout.bounds.origin.x.0 + layout.bounds.size.width.0 <= vp_w,
+                "{id} overflowed {vp_w}x{vp_h}: {:?}",
+                layout.bounds
+            );
+        }
+    }
     Ok(())
 }

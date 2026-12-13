@@ -73,7 +73,8 @@ pub fn Select(props: SelectProps, cx: Scope<SelectEvent>) -> impl IntoElement {
         .gap_2()
         .min_h(sized.min_height())
         .px(sized.pad_x())
-        .py(sized.pad_y())
+        // Subtract the 1pt top/bottom border so Size::Md (20pt text + 2*3pt + 2*1pt) hits 28pt.
+        .py(px((sized.pad_y().0 - 1.0).max(0.0)))
         .rounded(sized.radius())
         .bg(tokens::card)
         .border_1()
