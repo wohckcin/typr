@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
+use std::time::Instant;
 
 use super::command::{Command, Event, Outcome, Store};
 use super::db::Db;
@@ -186,27 +187,24 @@ fn work(
                 // panic may have left half-touched: it answers the ids and stops the loop. The
                 // database is consistent because `Db::apply` runs one transaction per command.
                 let message = panic_message(&payload);
-                batch.push(Event {
-                    id: in_flight.get(),
-                    result: Err(StoreError::WorkerPanicked {
+                batch.push(Event::new(
+                    in_flight.get(),
+                    Err(StoreError::WorkerPanicked {
                         message: message.clone(),
                     }),
-                });
+                ));
                 // Everything still queued was accepted, so every one of those sends answered with
                 // an id. Those messages die with the receiver, so they are answered here.
                 while let Ok(orphan) = rx.try_recv() {
-                    batch.push(Event {
-                        id: orphan.id,
-                        result: Err(StoreError::Closed),
-                    });
+                    batch.push(Event::new(orphan.id, Err(StoreError::Closed)));
                 }
                 // Last, so the failure line ends up saying what actually happened.
-                batch.push(Event {
-                    id: UNPROMPTED,
-                    result: Err(StoreError::WorkerPanicked {
+                batch.push(Event::new(
+                    UNPROMPTED,
+                    Err(StoreError::WorkerPanicked {
                         message: message.clone(),
                     }),
-                });
+                ));
                 lock(&shared.events).extend(batch);
                 (shared.waker)();
                 status.set(StoreError::WorkerPanicked { message });
@@ -214,10 +212,7 @@ fn work(
             }
         };
         if dirty && let Some(error) = publish(&db, &shared) {
-            batch.push(Event {
-                id: UNPROMPTED,
-                result: Err(error),
-            });
+            batch.push(Event::new(UNPROMPTED, Err(error)));
         }
         lock(&shared.events).extend(batch);
         (shared.waker)();
@@ -239,11 +234,14 @@ fn panic_message(payload: &Box<dyn std::any::Any + Send>) -> String {
 
 /// Apply one command and record its answer. Returns whether the command wrote to the library.
 fn apply(db: &Db, clock: &dyn Clock, message: Message, batch: &mut Vec<Event>) -> bool {
+    let started = Instant::now();
     let result = db.apply(&message.command, clock.now_ms());
+    let elapsed = started.elapsed();
     let wrote = result.as_ref().is_ok_and(Outcome::writes);
     batch.push(Event {
         id: message.id,
         result,
+        elapsed,
     });
     wrote
 }

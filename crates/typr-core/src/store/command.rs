@@ -1,6 +1,7 @@
 //! Store command protocol: typed commands, outcomes, events, and the asynchronous `Store` trait.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use crate::error::StoreError;
 use crate::model::{
@@ -353,18 +354,24 @@ impl Outcome {
     }
 }
 
-/// The answer to one command, carrying the id it was submitted with.
+/// The answer to one command, carrying the id it was submitted with and how long the worker
+/// spent applying it.
 #[derive(Debug)]
 #[non_exhaustive]
 pub struct Event {
     pub id: u64,
     pub result: Result<Outcome, StoreError>,
+    pub elapsed: Duration,
 }
 
 impl Event {
     /// A store completion event carrying `id` and `result`.
     pub fn new(id: u64, result: Result<Outcome, StoreError>) -> Self {
-        Self { id, result }
+        Self {
+            id,
+            result,
+            elapsed: Duration::ZERO,
+        }
     }
 }
 

@@ -127,7 +127,6 @@ pub(super) type DoneCallback = Box<dyn FnOnce(Result<Outcome, StoreError>)>;
 
 struct PendingCommand {
     name: &'static str,
-    started: std::time::Instant,
     republish: bool,
     on_done: Option<DoneCallback>,
 }
@@ -199,7 +198,6 @@ impl StoreBridge {
     ) -> Option<u64> {
         let handle = self.handle.as_ref()?;
         let name = command.name();
-        let started = std::time::Instant::now();
         match handle.submit(command) {
             Ok(id) => {
                 tracing::debug!(id, command = name, "store command submitted");
@@ -207,7 +205,6 @@ impl StoreBridge {
                     id,
                     PendingCommand {
                         name,
-                        started,
                         republish,
                         on_done,
                     },
@@ -400,8 +397,7 @@ fn drain_events(
             Some(entry) => {
                 match &event.result {
                     Ok(_) => {
-                        let millis =
-                            u32::try_from(entry.started.elapsed().as_millis()).unwrap_or(u32::MAX);
+                        let millis = u32::try_from(event.elapsed.as_millis()).unwrap_or(u32::MAX);
                         if millis >= SLOW_COMMAND_MS {
                             tracing::warn!(
                                 id = event.id,

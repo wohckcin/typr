@@ -598,3 +598,50 @@ fn a_panic_on_a_later_message_is_answered_against_that_message() {
         "the message that panicked is the one answered as stopped, not the first of the batch"
     );
 }
+
+#[test]
+fn event_elapsed_excludes_ui_polling_delay() {
+    let dir = TempDir::new().expect("temp dir");
+    let woken = std::sync::Arc::new((std::sync::Mutex::new(false), std::sync::Condvar::new()));
+    let waker_signal = std::sync::Arc::clone(&woken);
+    let waker: crate::store::Waker = std::sync::Arc::new(move || {
+        let (done, cvar) = &*waker_signal;
+        *done.lock().expect("waker lock") = true;
+        cvar.notify_all();
+    });
+    let store = Handle::spawn(
+        open_temp(&dir),
+        Box::new(TestClock::new(1_700_000_000_000)),
+        waker,
+    )
+    .expect("spawn");
+
+    let id = store
+        .submit(Command::DailyActivity {
+            from_ms: i64::MIN,
+            to_ms: i64::MAX,
+            offset_ms: 0,
+        })
+        .expect("sent");
+
+    let (done, cvar) = &*woken;
+    let guard = done.lock().expect("wait lock");
+    let (_guard, timeout) = cvar
+        .wait_timeout_while(guard, Duration::from_secs(5), |ready| !*ready)
+        .expect("condvar wait");
+    assert!(!timeout.timed_out(), "worker should finish within 5s");
+
+    std::thread::sleep(Duration::from_millis(120));
+
+    let events = store.poll();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].id, id);
+    assert!(events[0].result.is_ok(), "{:?}", events[0].result);
+    assert!(
+        events[0].elapsed < Duration::from_millis(100),
+        "worker elapsed {:?} should exclude UI polling delay",
+        events[0].elapsed
+    );
+
+    store.close();
+}
