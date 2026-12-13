@@ -22,7 +22,7 @@ use crate::ui::{
     rows::list_row,
     separator::separator,
     size,
-    status::{badge, keycap},
+    status::keycap,
     tokens,
 };
 
@@ -653,7 +653,7 @@ fn sections_view(state: Sidebar, act: impl Fn(&Action) + Clone + 'static) -> imp
             }
             let (count, add) = match group {
                 Group::Decks => (None, Some(("New deck", Naming::Deck { parent: None }))),
-                Group::Views => (Some(rows), Some(("New view", Naming::View))),
+                Group::Views => (None, Some(("New view", Naming::View))),
                 _ => (None, None),
             };
             let mut section = view()
@@ -758,33 +758,14 @@ fn footer(state: Sidebar, act: impl Fn(&Action) + Clone + 'static) -> impl IntoE
     let account = act.clone();
     let column = view().gap_1().child(separator()).child(
         view().pt_2().gap_1().child(
-            tile()
-                .label("Local Library")
-                .on_press(move || account(&Action::Select("settings".into())))
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap_2()
-                        .w_full()
-                        .px_2()
-                        .py_1()
-                        .child(
-                            view()
-                                .p_1()
-                                .rounded_full()
-                                .bg(tokens::muted)
-                                .text_color(tokens::muted_foreground)
-                                .child(icons::icon(Lucide::User, IconSize::Sm)),
-                        )
-                        .child(
-                            text("Local Library")
-                                .flex_1()
-                                .text_sm()
-                                .text_color(tokens::foreground),
-                        )
-                        .child(badge().label("Local")),
-                ),
+            list_row()
+                .title("Local Library")
+                .icon(Lucide::User)
+                .outlined(false)
+                .selected(|| false)
+                .trailing(|| None::<SharedString>)
+                .trailing_badge(|| Some(SharedString::from("Local")))
+                .on_press(move || account(&Action::Select("settings".into()))),
         ),
     );
     let rows = dynamic(move || {
@@ -850,22 +831,16 @@ fn row_view(
 ) -> impl IntoElement {
     let in_force = item.key.clone();
     let press = item.key.clone();
-    let mut row = view().flex_row().items_center().gap_1().child(
-        view().flex_1().child(
-            list_row()
-                .title(item.label.clone())
-                .icon(item.icon.map(SharedString::from).unwrap_or_default())
-                .outlined(false)
-                .trailing(|| None::<SharedString>)
-                .disabled(item.disabled)
-                .selected(move || state.selected.with(|s| s.as_ref() == Some(&in_force)))
-                .on_press(move || act(&Action::Select(press.clone()))),
-        ),
-    );
-    if item.due > 0 {
-        row = row.child(badge().label(item.due.to_string()));
-    }
-    row
+    let due = item.due;
+    list_row()
+        .title(item.label.clone())
+        .icon(item.icon.map(SharedString::from).unwrap_or_default())
+        .outlined(false)
+        .trailing(|| None::<SharedString>)
+        .trailing_badge(move || (due > 0).then(|| SharedString::from(due.to_string())))
+        .disabled(item.disabled)
+        .selected(move || state.selected.with(|s| s.as_ref() == Some(&in_force)))
+        .on_press(move || act(&Action::Select(press.clone())))
 }
 
 /// The rows the column shows for a library at `now_ms`: Home, Due today and All cards, every live

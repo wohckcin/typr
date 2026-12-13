@@ -12,6 +12,7 @@ use crate::ui::{
     icons::{self, IconSize},
     motion,
     size::Size,
+    status::badge,
     tokens,
 };
 
@@ -58,6 +59,9 @@ pub struct ListRowProps {
     /// Words at the trailing edge, such as a chord.
     #[prop(default)]
     pub trailing: Prop<Option<SharedString>>,
+    /// Short pill at the trailing edge, such as a count or status.
+    #[prop(default)]
+    pub trailing_badge: Prop<Option<SharedString>>,
     /// No presses; the row reads dimmed.
     #[prop(default)]
     pub disabled: Prop<bool>,
@@ -95,6 +99,7 @@ pub fn ListRow(props: ListRowProps, cx: Scope<ListRowEvent>) -> impl IntoElement
         row = row.border_1().border_color(tokens::border);
     }
     row.on_press(move || cx.emit(ListRowEvent::Press))
+        .accessibility_label(move || Some(props.title.get()))
         .disabled(move || props.disabled.get())
         .selected(move || props.selected.get())
         .w_full()
@@ -143,11 +148,32 @@ pub fn ListRow(props: ListRowProps, cx: Scope<ListRowEvent>) -> impl IntoElement
         }))
         .child(text(props.title).text_sm().text_color(tone))
         .child(view().flex_1())
-        .child(dynamic(move || match props.trailing.get() {
-            Some(words) => text(words)
-                .text_xs()
-                .text_color(tokens::muted_foreground)
-                .into_element(),
-            None => view().into_element(),
+        .child(dynamic(move || {
+            let badge_label = props.trailing_badge.get().filter(|s| !s.is_empty());
+            let trailing_words = props.trailing.get().filter(|s| !s.is_empty());
+            match (badge_label, trailing_words) {
+                (Some(label), Some(words)) => view()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .flex_shrink_0()
+                    .child(badge().label(label))
+                    .child(
+                        text(words)
+                            .text_xs()
+                            .text_color(tokens::muted_foreground),
+                    )
+                    .into_element(),
+                (Some(label), None) => view()
+                    .flex_shrink_0()
+                    .child(badge().label(label))
+                    .into_element(),
+                (None, Some(words)) => text(words)
+                    .flex_shrink_0()
+                    .text_xs()
+                    .text_color(tokens::muted_foreground)
+                    .into_element(),
+                (None, None) => view().into_element(),
+            }
         }))
 }

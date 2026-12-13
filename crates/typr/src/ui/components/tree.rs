@@ -147,6 +147,7 @@ fn collect_meta(items: &[TreeItemData], into: &mut HashMap<SharedString, RowMeta
 fn row(
     entry: &TreeEntry,
     meta: RowMeta,
+    has_folders: bool,
     value: Prop<Option<SharedString>>,
     expanded: Prop<Vec<SharedString>>,
     trailing: Prop<Option<Renderer<TreeValueChange>>>,
@@ -211,6 +212,8 @@ fn row(
                     )
                 })),
         );
+    } else if has_folders {
+        content = content.child(view().w(px(16.0)).h(px(16.0)).flex_shrink_0());
     }
     if let Some(glyph) = meta.icon {
         content = content.child(
@@ -260,6 +263,8 @@ pub fn Tree(props: TreeProps, cx: Scope<TreeEvent>) -> impl IntoElement {
         props.items.with(|items| collect_meta(items, &mut map));
         map
     });
+    let has_folders =
+        computed(move || props.items.with(|items| items.iter().any(|i| !i.children.is_empty())));
     base_tree()
         .items(move || props.items.with(|items| base_items(items)))
         .expanded(move || Some(props.expanded.get()))
@@ -269,7 +274,15 @@ pub fn Tree(props: TreeProps, cx: Scope<TreeEvent>) -> impl IntoElement {
         .item_class("focus-visible:outline-2 focus-visible:outline-ring rounded")
         .render_item(move |entry: &TreeEntry| {
             let meta = row_meta.with_untracked(|m| m.get(&entry.id).cloned().unwrap_or_default());
-            row(entry, meta, props.value, props.expanded, props.trailing)
+            let has_folders = has_folders.get_untracked();
+            row(
+                entry,
+                meta,
+                has_folders,
+                props.value,
+                props.expanded,
+                props.trailing,
+            )
         })
         .on_selected_change(move |id: &SharedString| {
             cx.emit(TreeEvent::ValueChange(TreeValueChange {

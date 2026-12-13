@@ -149,10 +149,14 @@ fn a_column_without_tags_draws_no_tags_heading() -> Result<(), String> {
 }
 
 #[test]
-fn empty_views_show_their_heading_zero_and_new_view() -> Result<(), String> {
+fn empty_views_section_shows_heading_and_action_without_zero() -> Result<(), String> {
     let mut app = open();
     app.wait_for("New view")?;
-    assert!(app.screen().shows("Views") && app.screen().shows("0"));
+    assert!(
+        app.screen().shows("Views")
+            && app.screen().shows("New view")
+            && !app.screen().shows("0")
+    );
     Ok(())
 }
 
@@ -683,5 +687,129 @@ fn the_selected_tree_row_wears_the_row_fill_and_its_sibling_does_not() -> Result
         fill(&app, "deck:2")?,
         "the unselected row wears the same fill"
     );
+    Ok(())
+}
+
+#[component]
+fn TrashedFooterProbe() -> impl IntoElement {
+    typr::ui::tokens::install();
+    let mut c1 = CardSummary::default();
+    c1.id = 1;
+    c1.deck = 1;
+    c1.trashed_at = Some(1);
+    let mut c2 = CardSummary::default();
+    c2.id = 2;
+    c2.deck = 1;
+    c2.trashed_at = Some(2);
+    let snapshot = snapshot_with(vec![c1, c2]);
+    let due = typr::components::sidebar::due_counts(&snapshot, NOW);
+    let items = typr::components::sidebar::items_from(&snapshot, &due, NOW);
+    let state = Sidebar::new(items, true);
+    let last = signal(String::from("none"));
+    view()
+        .flex_row()
+        .child(view().w(typr::ui::tokens::sidebar_width()).child(sidebar(
+            state,
+            move |action: &Action| {
+                last.set(format!("{action:?}"));
+                if let Action::Select(key) = action {
+                    state.select(key);
+                }
+            },
+        )))
+        .child(text(move || format!("last={}", last.get())))
+}
+
+#[test]
+fn footer_rows_share_one_alignment_spine_and_include_badges_inside_target() -> Result<(), String> {
+    let mut config = EngineConfig::new(Root::of::<TrashedFooterProbe>());
+    config.viewport = size(px(960.0), px(640.0));
+    let mut app = Headless::start(config).unwrap();
+    app.wait_for("Local Library")?;
+    app.wait_for("Trash")?;
+    app.wait_for("2")?;
+
+    let home_label = app
+        .screen()
+        .layout("text:Home")?
+        .ok_or("missing layout for text:Home")?;
+    let local_label = app
+        .screen()
+        .layout("text:Local Library")?
+        .ok_or("missing layout for text:Local Library")?;
+    let archived_label = app
+        .screen()
+        .layout("text:Archived")?
+        .ok_or("missing layout for text:Archived")?;
+    let settings_label = app
+        .screen()
+        .layout("text:Settings")?
+        .ok_or("missing layout for text:Settings")?;
+    let trash_label = app
+        .screen()
+        .layout("text:Trash")?
+        .ok_or("missing layout for text:Trash")?;
+
+    let spine_x = archived_label.bounds.origin.x.0;
+    for (name, label) in [
+        ("Home", &home_label),
+        ("Local Library", &local_label),
+        ("Archived", &archived_label),
+        ("Settings", &settings_label),
+        ("Trash", &trash_label),
+    ] {
+        assert!(
+            (label.bounds.origin.x.0 - spine_x).abs() < 0.5,
+            "{name} label x {} diverges from footer spine {spine_x}",
+            label.bounds.origin.x.0
+        );
+    }
+
+    let local_row = app
+        .screen()
+        .layout("role:button[Local Library]")?
+        .ok_or("missing layout for role:button[Local Library]")?;
+    let archived_row = app
+        .screen()
+        .layout("role:button[Archived]")?
+        .ok_or("missing layout for role:button[Archived]")?;
+    let settings_row = app
+        .screen()
+        .layout("role:button[Settings]")?
+        .ok_or("missing layout for role:button[Settings]")?;
+    let trash_row = app
+        .screen()
+        .layout("role:button[Trash]")?
+        .ok_or("missing layout for role:button[Trash]")?;
+
+    let row_h = archived_row.bounds.size.height.0;
+    for (name, row) in [
+        ("Local Library", &local_row),
+        ("Archived", &archived_row),
+        ("Settings", &settings_row),
+        ("Trash", &trash_row),
+    ] {
+        assert!(
+            (row.bounds.size.height.0 - row_h).abs() < 0.5,
+            "{name} row height {} differs from {row_h}",
+            row.bounds.size.height.0
+        );
+    }
+
+    let trash_badge = app
+        .screen()
+        .layout("text:2")?
+        .ok_or("missing layout for text:2")?;
+    assert!(
+        trash_badge.bounds.origin.x.0 >= trash_row.bounds.origin.x.0
+            && trash_badge.bounds.origin.x.0 + trash_badge.bounds.size.width.0
+                <= trash_row.bounds.origin.x.0 + trash_row.bounds.size.width.0 + 0.5,
+        "trash badge {:?} must lie inside Trash row {:?}",
+        trash_badge.bounds,
+        trash_row.bounds
+    );
+
+    app.press("text:2")?;
+    app.wait_for("text:last=Select(\"trash\")")?;
     Ok(())
 }

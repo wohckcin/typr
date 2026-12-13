@@ -257,3 +257,105 @@ fn a_narrow_tree_row_truncates_label_without_clipping_its_badge() -> Result<(), 
     );
     Ok(())
 }
+
+#[component]
+fn AlignmentProbe() -> impl IntoElement {
+    typr::ui::tokens::install();
+    let expanded = signal(vec![SharedString::from("folder")]);
+    view().flex_1().p_4().child(
+        tree()
+            .accessibility_label(Some("Decks".into()))
+            .items(vec![
+                TreeItemData::new("folder", "Folder")
+                    .icon(Lucide::Book)
+                    .children([TreeItemData::new("child", "Child").icon(Lucide::Book)]),
+                TreeItemData::new("leaf", "Leaf").icon(Lucide::Book),
+            ])
+            .expanded(move || expanded.get()),
+    )
+}
+
+#[test]
+fn sibling_folder_and_leaf_nodes_align_icons_on_one_spine() -> Result<(), String> {
+    let mut config = EngineConfig {
+        viewport: size(px(400.0), px(400.0)),
+        ..EngineConfig::new(nsh_testing::windowed_root::<AlignmentProbe>())
+    };
+    config.environment.os = Os::MacOs;
+    let mut app = Headless::start(config).unwrap();
+    app.first_render().unwrap();
+    app.wait_for("role:treeitem[Folder]")?;
+    app.wait_for("role:treeitem[Leaf]")?;
+    let folder_label = app
+        .screen()
+        .layout("text:Folder")?
+        .ok_or("missing layout for text:Folder")?;
+    let leaf_label = app
+        .screen()
+        .layout("text:Leaf")?
+        .ok_or("missing layout for text:Leaf")?;
+    let child_label = app
+        .screen()
+        .layout("text:Child")?
+        .ok_or("missing layout for text:Child")?;
+    assert!(
+        (folder_label.bounds.origin.x.0 - leaf_label.bounds.origin.x.0).abs() < 0.5,
+        "folder label x {} != leaf label x {}",
+        folder_label.bounds.origin.x.0,
+        leaf_label.bounds.origin.x.0
+    );
+    assert!(
+        child_label.bounds.origin.x.0 > folder_label.bounds.origin.x.0,
+        "child label x {} should be indented past folder label x {}",
+        child_label.bounds.origin.x.0,
+        folder_label.bounds.origin.x.0
+    );
+    Ok(())
+}
+
+#[component]
+fn FlatAlignmentProbe() -> impl IntoElement {
+    typr::ui::tokens::install();
+    view().flex_1().p_4().child(
+        tree()
+            .accessibility_label(Some("Flat".into()))
+            .items(vec![TreeItemData::new("flat", "Flat").icon(Lucide::Book)]),
+    )
+}
+
+#[test]
+fn flat_tree_without_folders_keeps_zero_disclosure_indent() -> Result<(), String> {
+    let mut folder_cfg = EngineConfig {
+        viewport: size(px(400.0), px(400.0)),
+        ..EngineConfig::new(nsh_testing::windowed_root::<AlignmentProbe>())
+    };
+    folder_cfg.environment.os = Os::MacOs;
+    let mut folder_app = Headless::start(folder_cfg).unwrap();
+    folder_app.first_render().unwrap();
+    folder_app.wait_for("role:treeitem[Leaf]")?;
+    let foldered_leaf = folder_app
+        .screen()
+        .layout("text:Leaf")?
+        .ok_or("missing layout for text:Leaf")?;
+
+    let mut flat_cfg = EngineConfig {
+        viewport: size(px(400.0), px(400.0)),
+        ..EngineConfig::new(nsh_testing::windowed_root::<FlatAlignmentProbe>())
+    };
+    flat_cfg.environment.os = Os::MacOs;
+    let mut flat_app = Headless::start(flat_cfg).unwrap();
+    flat_app.first_render().unwrap();
+    flat_app.wait_for("role:treeitem[Flat]")?;
+    let flat_leaf = flat_app
+        .screen()
+        .layout("text:Flat")?
+        .ok_or("missing layout for text:Flat")?;
+    // Foldered trees reserve a 16pt disclosure box + 8pt gap = 24pt ahead of icons/labels.
+    assert!(
+        (foldered_leaf.bounds.origin.x.0 - flat_leaf.bounds.origin.x.0 - 24.0).abs() < 0.5,
+        "expected 24pt disclosure lane offset: foldered={} flat={}",
+        foldered_leaf.bounds.origin.x.0,
+        flat_leaf.bounds.origin.x.0
+    );
+    Ok(())
+}
