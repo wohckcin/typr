@@ -1,9 +1,10 @@
 //! A checkbox and a switch report the value they ask for; the app writes it back.
 
+use nsh_core::platform::ColorScheme;
 use nsh_core::{AccessibilityRole, Checked, prelude::*};
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
-use typr::ui::{checkbox::checkbox, switch::switch};
+use typr::ui::{checkbox::checkbox, switch::switch, tokens};
 
 #[component]
 fn Probe() -> impl IntoElement {
@@ -170,5 +171,102 @@ fn disabled_switch_refuses_presses_and_uses_accessibility_label() -> Result<(), 
             .checked,
         Some(Checked::False)
     );
+    Ok(())
+}
+
+#[test]
+fn disabled_switch_uses_disabled_tokens_without_half_opacity() -> Result<(), String> {
+    #[component]
+    fn DisabledTokensProbe() -> impl IntoElement {
+        tokens::install();
+        let on = signal(true);
+        let changes = signal(0_u32);
+        view()
+            .p_4()
+            .gap_2()
+            .child(
+                switch()
+                    .label("Auto backup")
+                    .checked(move || on.get())
+                    .disabled(true)
+                    .on_change(move |next: &bool| {
+                        on.set(*next);
+                        changes.update(|n| *n += 1);
+                    }),
+            )
+            .child(text("ref-disabled-fg").text_color(tokens::disabled_foreground))
+            .child(
+                view()
+                    .test_id("ref-disabled-bg")
+                    .size(tokens::points(12.0))
+                    .bg(tokens::disabled_surface),
+            )
+            .child(text(move || {
+                if nsh_base::theme().color("disabled-foreground").is_none() {
+                    return "tokens-waiting".to_owned();
+                }
+                format!("changes={}", changes.get())
+            }))
+    }
+
+    for scheme in [ColorScheme::Light, ColorScheme::Dark] {
+        let mut config = EngineConfig::new(Root::of::<DisabledTokensProbe>());
+        config.environment.color_scheme = scheme;
+        let mut app = Headless::start(config).unwrap();
+        app.wait_for("text:changes=0")?;
+
+        let switch_style = app
+            .screen()
+            .view_style("role:switch[Auto backup]")?
+            .ok_or("disabled switch missing view_style")?;
+        assert_eq!(
+            switch_style.effective_opacity, 1.0,
+            "disabled switch should not use opacity(0.5) in {scheme:?}"
+        );
+
+        let expected_fg = app.screen().span_style("text:ref-disabled-fg")?.color.0;
+        let actual_fg = app.screen().span_style("text:Auto backup")?.color.0;
+        assert_eq!(
+            actual_fg, expected_fg,
+            "disabled switch label should use disabled_foreground in {scheme:?}"
+        );
+
+        let switch_layout = app
+            .screen()
+            .layout("role:switch[Auto backup]")?
+            .ok_or("disabled switch missing layout")?;
+        let nodes = app.screen().layout_nodes();
+        let track_id = nodes
+            .iter()
+            .find(|n| {
+                n.bounds == switch_layout.bounds
+                    && nodes
+                        .iter()
+                        .any(|c| c.parent == n.id && (c.bounds.size.width.0 - 28.0).abs() < 0.5)
+            })
+            .and_then(|switch_node| {
+                nodes.iter().find(|c| {
+                    c.parent == switch_node.id && (c.bounds.size.width.0 - 28.0).abs() < 0.5
+                })
+            })
+            .map(|n| n.id)
+            .ok_or("disabled switch track node missing")?;
+        let track_bg = app
+            .screen()
+            .view_style(&format!("view:{track_id}"))?
+            .and_then(|s| s.background_color);
+        let expected_bg = app
+            .screen()
+            .view_style("id:ref-disabled-bg")?
+            .and_then(|s| s.background_color);
+        assert_eq!(
+            track_bg, expected_bg,
+            "disabled switch track should use disabled_surface in {scheme:?}"
+        );
+
+        assert!(!app.screen().enabled("role:switch[Auto backup]")?);
+        assert!(app.press("role:switch[Auto backup]").is_err());
+        app.wait_for("text:changes=0")?;
+    }
     Ok(())
 }

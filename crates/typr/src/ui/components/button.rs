@@ -35,8 +35,12 @@ pub enum Variant {
     Default,
     /// A high-contrast inverted call to action.
     Inverted,
+    /// A quiet action rendered on an inverted surface.
+    OnInverted,
     /// A quiet toolbar or inline action.
     Ghost,
+    /// A reversible or soft negative action: default button chrome with destructive text.
+    QuietDestructive,
     /// An action that deletes or cannot be undone.
     Destructive,
 }
@@ -58,8 +62,12 @@ enum Fill {
     Button(State),
     /// High-contrast inverted CTA fill across interaction states.
     Inverted(State),
+    /// Quiet action fill on an inverted surface across interaction states.
+    OnInverted(State),
     /// Ghost button fill across interaction states.
     Ghost(State),
+    /// Quiet destructive button fill across interaction states.
+    QuietDestructive(State),
     /// Soft red destructive fill across interaction states.
     Destructive(State),
 }
@@ -76,9 +84,15 @@ fn resolve(fill: Fill) -> AdaptiveColor {
         Fill::Inverted(State::Rest) => tokens::inverted(),
         Fill::Inverted(State::Hover) => tokens::inverted_hover(),
         Fill::Inverted(State::Press) => tokens::inverted_active(),
+        Fill::OnInverted(State::Rest) => AdaptiveColor::TRANSPARENT,
+        Fill::OnInverted(State::Hover) => tokens::on_inverted_hover(),
+        Fill::OnInverted(State::Press) => tokens::on_inverted_active(),
         Fill::Ghost(State::Rest) => tokens::background().opacity(0.0),
         Fill::Ghost(State::Hover) => tokens::sidebar_hover(),
         Fill::Ghost(State::Press) => tokens::sidebar_selected(),
+        Fill::QuietDestructive(State::Rest) => tokens::button_surface(),
+        Fill::QuietDestructive(State::Hover) => tokens::destructive_surface(),
+        Fill::QuietDestructive(State::Press) => tokens::destructive_hover(),
         Fill::Destructive(State::Rest) => tokens::destructive_surface(),
         Fill::Destructive(State::Hover) => tokens::destructive_hover(),
         Fill::Destructive(State::Press) => tokens::destructive_active(),
@@ -91,8 +105,8 @@ impl Variant {
         match self {
             Variant::Primary => tokens::selection_foreground(),
             Variant::Default | Variant::Ghost => tokens::foreground(),
-            Variant::Inverted => tokens::inverted_foreground(),
-            Variant::Destructive => tokens::destructive(),
+            Variant::Inverted | Variant::OnInverted => tokens::inverted_foreground(),
+            Variant::QuietDestructive | Variant::Destructive => tokens::destructive(),
         }
     }
 
@@ -102,8 +116,18 @@ impl Variant {
             Variant::Primary => Fill::Primary(state),
             Variant::Default => Fill::Button(state),
             Variant::Inverted => Fill::Inverted(state),
+            Variant::OnInverted => Fill::OnInverted(state),
             Variant::Ghost => Fill::Ghost(state),
+            Variant::QuietDestructive => Fill::QuietDestructive(state),
             Variant::Destructive => Fill::Destructive(state),
+        }
+    }
+
+    /// The flat background used when disabled or pending (transparent for quiet variants).
+    fn disabled_fill(self) -> AdaptiveColor {
+        match self {
+            Variant::Ghost | Variant::OnInverted => AdaptiveColor::TRANSPARENT,
+            _ => tokens::disabled_surface(),
         }
     }
 }
@@ -235,27 +259,39 @@ fn styled_button(
         .items_center()
         .justify_center()
         .rounded(sized.radius())
-        .bg(move || resolve(variant.fill(State::Rest)))
-        .text_color(move || variant.text_color())
+        .bg(move || {
+            if blocked.get() {
+                variant.disabled_fill()
+            } else {
+                resolve(variant.fill(State::Rest))
+            }
+        })
+        .text_color(move || {
+            if blocked.get() {
+                tokens::disabled_foreground()
+            } else {
+                variant.text_color()
+            }
+        })
         .transition_colors()
         .transition_transform()
         .duration(motion::INSTANT)
         .hover(move |style| {
             style.bg(move || {
-                resolve(if blocked.get() {
-                    variant.fill(State::Rest)
+                if blocked.get() {
+                    variant.disabled_fill()
                 } else {
-                    variant.fill(State::Hover)
-                })
+                    resolve(variant.fill(State::Hover))
+                }
             })
         })
         .active(move |style| {
             let style = style.bg(move || {
-                resolve(if blocked.get() {
-                    variant.fill(State::Rest)
+                if blocked.get() {
+                    variant.disabled_fill()
                 } else {
-                    variant.fill(State::Press)
-                })
+                    resolve(variant.fill(State::Press))
+                }
             });
             if reduce_motion() {
                 style
@@ -263,21 +299,30 @@ fn styled_button(
                 style.scale(move || if blocked.get() { 1.0 } else { press_scale })
             }
         })
-        .focus_visible(tokens::focus_ring)
-        .opacity(move || if blocked.get() { 0.5_f32 } else { 1.0_f32 })
-        .disabled_style(|style| style.opacity(0.5));
+        .focus_visible(tokens::focus_ring);
 
     match variant {
-        Variant::Primary => elevation::button(styled)
-            .border_1()
-            .border_color(tokens::primary_border),
-        Variant::Default => elevation::button(styled)
-            .border_1()
-            .border_b(px(2.0))
-            .border_color(tokens::button_border),
-        Variant::Inverted => elevation::inverted_button(styled),
-        Variant::Destructive => styled.border_1().border_color(tokens::destructive_border),
-        Variant::Ghost => styled,
+        Variant::Primary => styled.style_when(move || !blocked.get(), |style| {
+            elevation::button(style)
+                .border_1()
+                .border_color(tokens::primary_border)
+        }),
+        Variant::Default => styled.style_when(move || !blocked.get(), |style| {
+            elevation::button(style)
+                .border_1()
+                .border_b(px(2.0))
+                .border_color(tokens::button_border)
+        }),
+        Variant::Inverted => styled.style_when(move || !blocked.get(), elevation::inverted_button),
+        Variant::QuietDestructive => styled.style_when(move || !blocked.get(), |style| {
+            elevation::button(style)
+                .border_1()
+                .border_color(tokens::button_border)
+        }),
+        Variant::Destructive => styled.style_when(move || !blocked.get(), |style| {
+            style.border_1().border_color(tokens::destructive_border)
+        }),
+        Variant::Ghost | Variant::OnInverted => styled,
     }
 }
 
@@ -289,6 +334,7 @@ pub fn Button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl IntoElement {
     let variant = props.variant.get_untracked();
     let sized = props.size.get_untracked();
     let has_render = computed(move || props.render.with(Option::is_some));
+    let disabled_or_pending = computed(move || props.disabled.get() || props.pending.get());
 
     styled_button(
         variant,
@@ -316,7 +362,13 @@ pub fn Button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl IntoElement {
             Some(
                 sized
                     .text(props.label)
-                    .text_color(move || variant.text_color())
+                    .text_color(move || {
+                        if disabled_or_pending.get() {
+                            tokens::disabled_foreground()
+                        } else {
+                            variant.text_color()
+                        }
+                    })
                     .into_element(),
             )
         }
@@ -369,6 +421,7 @@ pub fn IconButton(props: IconButtonProps, cx: Scope<IconButtonEvent>) -> impl In
         Size::Md => IconSize::Md,
         Size::Lg => IconSize::Lg,
     };
+    let disabled_or_pending = computed(move || props.disabled.get() || props.pending.get());
 
     styled_button(
         variant,
@@ -382,8 +435,13 @@ pub fn IconButton(props: IconButtonProps, cx: Scope<IconButtonEvent>) -> impl In
     )
     .size(sized.min_height())
     .child(
-        icons::icon(move || ImageSrc::from(props.icon.get()), icon_size)
-            .text_color(move || variant.text_color()),
+        icons::icon(move || ImageSrc::from(props.icon.get()), icon_size).text_color(move || {
+            if disabled_or_pending.get() {
+                tokens::disabled_foreground()
+            } else {
+                variant.text_color()
+            }
+        }),
     )
 }
 
@@ -464,15 +522,19 @@ pub fn action(
 mod tests {
     use super::*;
 
+    const ALL_VARIANTS: [Variant; 7] = [
+        Variant::Primary,
+        Variant::Default,
+        Variant::Inverted,
+        Variant::OnInverted,
+        Variant::Ghost,
+        Variant::QuietDestructive,
+        Variant::Destructive,
+    ];
+
     #[test]
     fn every_variant_paints_a_different_fill_in_each_state() {
-        for variant in [
-            Variant::Primary,
-            Variant::Default,
-            Variant::Inverted,
-            Variant::Ghost,
-            Variant::Destructive,
-        ] {
+        for variant in ALL_VARIANTS {
             let rest = variant.fill(State::Rest);
             let hover = variant.fill(State::Hover);
             let press = variant.fill(State::Press);
@@ -485,13 +547,7 @@ mod tests {
     #[test]
     fn the_press_fill_is_mapped_without_motion() {
         // Reduced motion skips the scale only, so the fills stay apart whatever the setting says.
-        for variant in [
-            Variant::Primary,
-            Variant::Default,
-            Variant::Inverted,
-            Variant::Ghost,
-            Variant::Destructive,
-        ] {
+        for variant in ALL_VARIANTS {
             assert_ne!(
                 variant.fill(State::Hover),
                 variant.fill(State::Press),
@@ -518,13 +574,7 @@ mod tests {
                 if nsh_base::theme().color("sidebar-hover").is_none() {
                     return "waiting".to_owned();
                 }
-                for variant in [
-                    Variant::Primary,
-                    Variant::Default,
-                    Variant::Inverted,
-                    Variant::Ghost,
-                    Variant::Destructive,
-                ] {
+                for variant in ALL_VARIANTS {
                     let rest = resolve(variant.fill(State::Rest));
                     let hover = resolve(variant.fill(State::Hover));
                     let press = resolve(variant.fill(State::Press));

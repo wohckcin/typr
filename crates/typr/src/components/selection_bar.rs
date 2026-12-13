@@ -104,7 +104,7 @@ fn bar(
         };
         let step = |label: &'static str, action: BarAction| {
             button()
-                .variant(Variant::Inverted)
+                .variant(Variant::OnInverted)
                 .size(Size::Sm)
                 .label(label)
                 .on_press(send(action))
@@ -122,7 +122,7 @@ fn bar(
                     .collect::<Vec<_>>();
                 menu_of(
                     button()
-                        .variant(Variant::Inverted)
+                        .variant(Variant::OnInverted)
                         .size(Size::Sm)
                         .label("Move to…")
                         .on_press(|| {}),
@@ -139,7 +139,7 @@ fn bar(
                 let label = if pin { "Pin" } else { "Unpin" };
                 let on_action = on_action.clone();
                 button()
-                    .variant(Variant::Inverted)
+                    .variant(Variant::OnInverted)
                     .size(Size::Sm)
                     .label(label)
                     .on_press(move || on_action(BarAction::Pin(pin)))
@@ -200,7 +200,7 @@ fn tag_popover(on_action: impl Fn(BarAction) + Clone + 'static) -> impl IntoElem
     let draft = signal(SharedString::default());
     popover(
         button()
-            .variant(Variant::Inverted)
+            .variant(Variant::OnInverted)
             .size(Size::Sm)
             .label("Tag…")
             .on_press(|| {}),

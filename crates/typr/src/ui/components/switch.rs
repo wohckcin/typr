@@ -17,7 +17,7 @@ pub struct SwitchProps {
     /// Whether it is on.
     #[prop(default)]
     pub checked: Prop<bool>,
-    /// Refuses presses and dims the switch.
+    /// Refuses presses and renders in disabled tokens.
     #[prop(default)]
     pub disabled: Prop<bool>,
     /// Accessible name for screen readers when no visible label is shown.
@@ -36,31 +36,34 @@ pub enum SwitchEvent {
 /// A switch bound to `checked`; the thumb slides on the base motion token.
 #[component]
 pub fn Switch(props: SwitchProps, cx: Scope<SwitchEvent>) -> impl IntoElement {
+    let disabled = props.disabled;
+    let checked = props.checked;
+
     base_switch()
-        .checked(props.checked)
-        .disabled(props.disabled)
+        .checked(checked)
+        .disabled(disabled)
         .accessibility_label(props.accessibility_label)
         .on_change(move |next: &bool| cx.emit(SwitchEvent::Change(*next)))
         .flex_row()
         .items_center()
         .gap_3()
-        .opacity(move || {
-            if props.disabled.get() {
-                0.5_f32
-            } else {
-                1.0_f32
-            }
-        })
         .focus_visible(tokens::focus_ring)
-        .track_style(|s| {
+        .track_style(move |s| {
             s.w(px(28.0))
                 .h(px(16.0))
                 .p(px(2.0))
                 .rounded_full()
-                .bg(tokens::switch_off)
-                .checked(|s| s.bg(tokens::switch_on))
+                .bg(move || {
+                    if disabled.get() {
+                        tokens::disabled_surface()
+                    } else if checked.get() {
+                        tokens::switch_on()
+                    } else {
+                        tokens::switch_off()
+                    }
+                })
         })
-        .thumb_style(|s| {
+        .thumb_style(move |s| {
             let s = s
                 .size(px(12.0))
                 .rounded_full()
@@ -71,10 +74,17 @@ pub fn Switch(props: SwitchProps, cx: Scope<SwitchEvent>) -> impl IntoElement {
             } else {
                 s.transition_transform().duration(motion::BASE)
             };
-            s.checked(|s| s.translate_x(px(12.0)))
+            s.style_when(checked, |s| s.translate_x(px(12.0)))
         })
         .child(dynamic(move || {
-            (!props.label.with(|l| l.is_empty()))
-                .then(|| text(props.label).text_sm().text_color(tokens::foreground))
+            (!props.label.with(|l| l.is_empty())).then(|| {
+                text(props.label).text_sm().text_color(move || {
+                    if disabled.get() {
+                        tokens::disabled_foreground()
+                    } else {
+                        tokens::foreground()
+                    }
+                })
+            })
         }))
 }

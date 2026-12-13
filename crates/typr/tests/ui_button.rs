@@ -9,8 +9,9 @@ use std::task::{Context, Poll, Waker};
 use std::time::{Duration, SystemTime};
 
 use nsh_core::Command;
-use nsh_core::platform::{Idiom, Os};
+use nsh_core::platform::{ColorScheme, Idiom, Os};
 use nsh_core::prelude::*;
+use nsh_core::tailwind::state;
 use nsh_core::time::Clock;
 use nsh_engine::{EngineConfig, Root};
 use nsh_icon_lucide::Lucide;
@@ -20,6 +21,7 @@ use typr::ui::button::{
 };
 use typr::ui::size::Size;
 use typr::ui::surface::dashed_card;
+use typr::ui::tokens;
 
 #[derive(Clone, Default)]
 struct Gate(Rc<RefCell<GateState>>);
@@ -796,4 +798,344 @@ fn a_key_press_on_a_tile_after_a_shift_hover_opens_it() -> Result<(), String> {
     app.press_key("tab")?;
     app.press_key("enter")?;
     app.wait_for("text:opened")
+}
+
+fn desktop_scheme_app<C: nsh_core::element::Component>(scheme: ColorScheme) -> Headless
+where
+    C::Props: Default,
+{
+    let mut config = EngineConfig::new(Root::of::<C>());
+    config.environment.os = Os::Web;
+    config.environment.idiom = Idiom::Desktop;
+    config.environment.color_scheme = scheme;
+    config.environment.reduce_motion = true;
+    Headless::start(config).unwrap()
+}
+
+#[component]
+fn DisabledInvertedProbe() -> impl IntoElement {
+    tokens::install();
+    let enabled_clicks = signal(0_u32);
+    let disabled_clicks = signal(0_u32);
+    view()
+        .p_4()
+        .gap_2()
+        .child(
+            button()
+                .variant(Variant::Inverted)
+                .label("Continue")
+                .on_press(move || enabled_clicks.update(|n| *n += 1)),
+        )
+        .child(
+            button()
+                .variant(Variant::Inverted)
+                .label("Locked")
+                .disabled(true)
+                .on_press(move || disabled_clicks.update(|n| *n += 1)),
+        )
+        .child(text("ref-inverted-fg").text_color(tokens::inverted_foreground))
+        .child(text("ref-disabled-fg").text_color(tokens::disabled_foreground))
+        .child(
+            view()
+                .test_id("ref-disabled-bg")
+                .size(tokens::points(12.0))
+                .bg(tokens::disabled_surface),
+        )
+        .child(text(move || {
+            if nsh_base::theme().color("disabled-foreground").is_none() {
+                return "tokens-waiting".to_owned();
+            }
+            format!(
+                "enabled={} disabled={}",
+                enabled_clicks.get(),
+                disabled_clicks.get()
+            )
+        }))
+}
+
+#[test]
+fn disabled_inverted_button_uses_disabled_tokens_without_half_opacity() -> Result<(), String> {
+    for scheme in [ColorScheme::Light, ColorScheme::Dark] {
+        let mut app = desktop_scheme_app::<DisabledInvertedProbe>(scheme);
+        app.wait_for("enabled=0 disabled=0")?;
+
+        let enabled_style = app
+            .screen()
+            .view_style("role:button[Continue]")?
+            .ok_or("Continue missing view style")?;
+        let disabled_style = app
+            .screen()
+            .view_style("role:button[Locked]")?
+            .ok_or("Locked missing view style")?;
+        let ref_disabled_bg = app
+            .screen()
+            .view_style("id:ref-disabled-bg")?
+            .and_then(|s| s.background_color)
+            .ok_or("ref-disabled-bg missing background")?;
+        assert_eq!(
+            disabled_style.effective_opacity, 1.0,
+            "disabled button should not use opacity(0.5) in {scheme:?}"
+        );
+        assert_eq!(
+            disabled_style.background_color,
+            Some(ref_disabled_bg),
+            "disabled Inverted button should use disabled_surface in {scheme:?}"
+        );
+        assert_ne!(
+            disabled_style.background_color, enabled_style.background_color,
+            "disabled and enabled Inverted buttons should differ in {scheme:?}"
+        );
+
+        let expected_disabled_fg = app.screen().span_style("text:ref-disabled-fg")?.color.0;
+        let expected_inverted_fg = app.screen().span_style("text:ref-inverted-fg")?.color.0;
+        let actual_disabled_fg = app.screen().span_style("text:Locked")?.color.0;
+        let actual_enabled_fg = app.screen().span_style("text:Continue")?.color.0;
+        assert_eq!(actual_enabled_fg, expected_inverted_fg);
+        assert_eq!(
+            actual_disabled_fg, expected_disabled_fg,
+            "disabled label should resolve to disabled_foreground in {scheme:?}"
+        );
+        assert_ne!(
+            actual_disabled_fg, expected_inverted_fg,
+            "disabled label should not stay inverted_foreground in {scheme:?}"
+        );
+
+        assert!(!app.screen().enabled("role:button[Locked]")?);
+        app.hover("role:button[Locked]")?;
+        app.first_render()?;
+        let hovered_disabled = app
+            .screen()
+            .view_style("role:button[Locked]")?
+            .and_then(|s| s.background_color);
+        assert_eq!(
+            hovered_disabled,
+            Some(ref_disabled_bg),
+            "disabled button should not change fill on hover in {scheme:?}"
+        );
+        assert!(app.press("role:button[Locked]").is_err());
+        app.press("role:button[Continue]")?;
+        app.wait_for("enabled=1 disabled=0")?;
+    }
+    Ok(())
+}
+
+#[component]
+fn OnInvertedProbe() -> impl IntoElement {
+    tokens::install();
+    let clicks = signal(0_u32);
+    view()
+        .p_4()
+        .gap_2()
+        .bg(tokens::inverted)
+        .child(
+            button()
+                .variant(Variant::OnInverted)
+                .label("Clear")
+                .on_press(move || clicks.update(|n| *n += 1)),
+        )
+        .child(text("ref-inverted-fg").text_color(tokens::inverted_foreground))
+        .child(
+            view()
+                .test_id("ref-hover")
+                .size(tokens::points(12.0))
+                .bg(tokens::on_inverted_hover),
+        )
+        .child(
+            view()
+                .test_id("ref-press")
+                .size(tokens::points(12.0))
+                .bg(tokens::on_inverted_active),
+        )
+        .child(text(move || {
+            if nsh_base::theme().color("on-inverted-hover").is_none() {
+                return "tokens-waiting".to_owned();
+            }
+            format!("clicks={}", clicks.get())
+        }))
+}
+
+#[test]
+fn on_inverted_variant_has_distinct_rest_hover_press_states() -> Result<(), String> {
+    let mut light_states = Vec::new();
+    let mut dark_states = Vec::new();
+    for scheme in [ColorScheme::Light, ColorScheme::Dark] {
+        let mut app = desktop_scheme_app::<OnInvertedProbe>(scheme);
+        app.wait_for("clicks=0")?;
+
+        let expected_fg = app.screen().span_style("text:ref-inverted-fg")?.color.0;
+        assert_eq!(
+            app.screen().span_style("text:Clear")?.color.0,
+            expected_fg,
+            "OnInverted text should match inverted_foreground in {scheme:?}"
+        );
+
+        let rest = app
+            .screen()
+            .view_style("role:button[Clear]")?
+            .and_then(|s| s.background_color);
+        assert_eq!(
+            rest, None,
+            "OnInverted rest fill should be transparent in {scheme:?}"
+        );
+
+        app.hover("role:button[Clear]")?;
+        app.first_render()?;
+        let hover = app
+            .screen()
+            .view_style("role:button[Clear]")?
+            .and_then(|s| s.background_color);
+        let ref_hover = app
+            .screen()
+            .view_style("id:ref-hover")?
+            .and_then(|s| s.background_color);
+        assert_eq!(
+            hover, ref_hover,
+            "OnInverted hover fill should match on_inverted_hover in {scheme:?}"
+        );
+
+        let btn_id = app
+            .screen()
+            .press_target("role:button[Clear]")?
+            .ok_or("Clear missing press target")?;
+        app.engine()
+            .control()
+            .set_states(btn_id, state::HOVERED | state::PRESSED);
+        app.first_render()?;
+        let press = app
+            .screen()
+            .view_style("role:button[Clear]")?
+            .and_then(|s| s.background_color);
+        let ref_press = app
+            .screen()
+            .view_style("id:ref-press")?
+            .and_then(|s| s.background_color);
+        assert_eq!(
+            press, ref_press,
+            "OnInverted press fill should match on_inverted_active in {scheme:?}"
+        );
+        app.engine().control().set_states(btn_id, 0);
+        app.press("role:button[Clear]")?;
+        app.wait_for("clicks=1")?;
+
+        assert_ne!(rest, hover);
+        assert_ne!(hover, press);
+        assert_ne!(rest, press);
+        match scheme {
+            ColorScheme::Light => light_states = vec![rest, hover, press],
+            ColorScheme::Dark => dark_states = vec![rest, hover, press],
+        }
+    }
+    assert_ne!(light_states[1], dark_states[1]);
+    assert_ne!(light_states[2], dark_states[2]);
+    Ok(())
+}
+
+#[component]
+fn QuietDestructiveProbe() -> impl IntoElement {
+    tokens::install();
+    let clicks = signal(0_u32);
+    view()
+        .p_4()
+        .gap_2()
+        .child(
+            button()
+                .variant(Variant::QuietDestructive)
+                .label("Forgot")
+                .on_press(move || clicks.update(|n| *n += 1)),
+        )
+        .child(text("ref-destructive").text_color(tokens::destructive))
+        .child(
+            view()
+                .test_id("ref-rest")
+                .size(tokens::points(12.0))
+                .bg(tokens::button_surface),
+        )
+        .child(
+            view()
+                .test_id("ref-hover")
+                .size(tokens::points(12.0))
+                .bg(tokens::destructive_surface),
+        )
+        .child(
+            view()
+                .test_id("ref-press")
+                .size(tokens::points(12.0))
+                .bg(tokens::destructive_hover),
+        )
+        .child(text(move || {
+            if nsh_base::theme().color("destructive-surface").is_none() {
+                return "tokens-waiting".to_owned();
+            }
+            format!("clicks={}", clicks.get())
+        }))
+}
+
+#[test]
+fn quiet_destructive_variant_has_distinct_states_and_red_text() -> Result<(), String> {
+    let mut light_states = Vec::new();
+    let mut dark_states = Vec::new();
+    for scheme in [ColorScheme::Light, ColorScheme::Dark] {
+        let mut app = desktop_scheme_app::<QuietDestructiveProbe>(scheme);
+        app.wait_for("clicks=0")?;
+
+        let expected_fg = app.screen().span_style("text:ref-destructive")?.color.0;
+        assert_eq!(
+            app.screen().span_style("text:Forgot")?.color.0,
+            expected_fg,
+            "QuietDestructive text should match destructive() in {scheme:?}"
+        );
+
+        let rest = app
+            .screen()
+            .view_style("role:button[Forgot]")?
+            .and_then(|s| s.background_color);
+        let ref_rest = app
+            .screen()
+            .view_style("id:ref-rest")?
+            .and_then(|s| s.background_color);
+        assert_eq!(rest, ref_rest);
+
+        app.hover("role:button[Forgot]")?;
+        app.first_render()?;
+        let hover = app
+            .screen()
+            .view_style("role:button[Forgot]")?
+            .and_then(|s| s.background_color);
+        let ref_hover = app
+            .screen()
+            .view_style("id:ref-hover")?
+            .and_then(|s| s.background_color);
+        assert_eq!(hover, ref_hover);
+
+        let btn_id = app
+            .screen()
+            .press_target("role:button[Forgot]")?
+            .ok_or("Forgot missing press target")?;
+        app.engine()
+            .control()
+            .set_states(btn_id, state::HOVERED | state::PRESSED);
+        app.first_render()?;
+        let press = app
+            .screen()
+            .view_style("role:button[Forgot]")?
+            .and_then(|s| s.background_color);
+        let ref_press = app
+            .screen()
+            .view_style("id:ref-press")?
+            .and_then(|s| s.background_color);
+        assert_eq!(press, ref_press);
+        app.engine().control().set_states(btn_id, 0);
+        app.press("role:button[Forgot]")?;
+        app.wait_for("clicks=1")?;
+
+        assert_ne!(rest, hover);
+        assert_ne!(hover, press);
+        assert_ne!(rest, press);
+        match scheme {
+            ColorScheme::Light => light_states = vec![rest, hover, press],
+            ColorScheme::Dark => dark_states = vec![rest, hover, press],
+        }
+    }
+    assert_ne!(light_states, dark_states);
+    Ok(())
 }

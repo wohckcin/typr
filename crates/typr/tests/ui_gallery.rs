@@ -3,8 +3,8 @@
 
 use std::sync::{Arc, Mutex};
 
-use nsh_core::platform::{Idiom, Os};
-use nsh_core::{AccessibilityValue, MountItem, prelude::*};
+use nsh_core::platform::{ColorScheme, Idiom, Os};
+use nsh_core::{AccessibilityValue, MountItem, ViewKind, prelude::*};
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
 use typr::ui::{
@@ -19,12 +19,14 @@ use typr::ui::{
     rows::list_row,
     select::{SelectItem, select},
     separator::{Orientation, separator},
+    size::Size,
     status::{badge, keycap},
     surface::{dashed_card, surface},
     switch::switch,
     table::table,
     tabs::{tab, tabs},
     toast::{Toasts, toast_stack},
+    toggle::{ToggleVariant, toggle, toggle_group},
     tokens,
     tooltip::tooltip,
     tree::{TreeExpandedChange, TreeItemData, TreeValueChange, tree},
@@ -45,6 +47,8 @@ fn Gallery() -> impl IntoElement {
     let saving = signal(false);
     let save_runs = signal(0_u32);
     let inverted_clicks = signal(0_u32);
+    let on_inverted_clicks = signal(0_u32);
+    let view_mode = signal("grid");
     let icon_clicks = signal(0_u32);
     let dashed_clicks = signal(0_u32);
     let tree_selected = signal(None::<SharedString>);
@@ -64,6 +68,7 @@ fn Gallery() -> impl IntoElement {
         .child(
             view()
                 .flex_row()
+                .flex_wrap()
                 .items_center()
                 .gap_3()
                 .child(
@@ -77,6 +82,30 @@ fn Gallery() -> impl IntoElement {
                         .label("Sound")
                         .checked(move || sound.get())
                         .on_change(move |next: &bool| sound.set(*next)),
+                )
+                .child(toggle().label("Disabled toggle").disabled(|| true))
+                .child(switch().label("Disabled switch").disabled(|| true))
+                .child(
+                    toggle_group()
+                        .test_id("gallery-segments")
+                        .child(
+                            toggle()
+                                .variant(ToggleVariant::Segment)
+                                .size(Size::Sm)
+                                .icon(Some(Lucide::LayoutGrid.into()))
+                                .accessibility_label(Some("Grid view".into()))
+                                .pressed(move || view_mode.get() == "grid")
+                                .on_change(move |_: &bool| view_mode.set("grid")),
+                        )
+                        .child(
+                            toggle()
+                                .variant(ToggleVariant::Segment)
+                                .size(Size::Sm)
+                                .icon(Some(Lucide::List.into()))
+                                .accessibility_label(Some("List view".into()))
+                                .pressed(move || view_mode.get() == "list")
+                                .on_change(move |_: &bool| view_mode.set("list")),
+                        ),
                 ),
         )
         .child(text(move || {
@@ -133,6 +162,14 @@ fn Gallery() -> impl IntoElement {
                         .variant(Variant::Inverted)
                         .label("Continue")
                         .on_press(move || inverted_clicks.update(|n| *n += 1)),
+                )
+                .child(
+                    view().bg(tokens::inverted).p_1().rounded(tokens::radius).child(
+                        button()
+                            .variant(Variant::OnInverted)
+                            .label("Clear selection")
+                            .on_press(move || on_inverted_clicks.update(|n| *n += 1)),
+                    ),
                 )
                 .child(
                     button()
@@ -213,11 +250,18 @@ fn Gallery() -> impl IntoElement {
                 .on_change(move |next: &Option<SharedString>| chosen.set(next.clone())),
         )
         .child(text(move || {
+            let ready = if nsh_base::theme().color("disabled-foreground").is_some() {
+                "ready"
+            } else {
+                "waiting"
+            };
             format!(
-                "renamed={} save_runs={} inverted={} icon={} dashed={} tree={}",
+                "tokens={ready} renamed={} save_runs={} inverted={} on_inverted={} mode={} icon={} dashed={} tree={}",
                 renamed.get(),
                 save_runs.get(),
                 inverted_clicks.get(),
+                on_inverted_clicks.get(),
+                view_mode.get(),
                 icon_clicks.get(),
                 dashed_clicks.get(),
                 tree_selected.get().as_deref().unwrap_or("none"),
@@ -876,5 +920,93 @@ fn toast_under_reduced_motion_and_table_mochi_card_render_cleanly() -> Result<()
     assert!(app.screen().shows("4d"));
     app.press("role:button[ShowToast]")?;
     app.wait_for("Card saved")?;
+    Ok(())
+}
+
+#[test]
+fn gallery_inverted_on_inverted_disabled_controls_and_segments_match_contract() -> Result<(), String>
+{
+    #[component]
+    fn TokenRef() -> impl IntoElement {
+        tokens::install();
+        view()
+            .child(text("ref-inverted-fg").text_color(tokens::inverted_foreground))
+            .child(text("ref-disabled-fg").text_color(tokens::disabled_foreground))
+            .child(
+                view()
+                    .test_id("ref-segment-track")
+                    .size(tokens::points(12.0))
+                    .bg(tokens::segment_track),
+            )
+            .child(text(move || {
+                if nsh_base::theme().color("disabled-foreground").is_some() {
+                    "tokens-ready"
+                } else {
+                    "tokens-waiting"
+                }
+            }))
+    }
+
+    for scheme in [ColorScheme::Light, ColorScheme::Dark] {
+        let mut ref_cfg = EngineConfig::new(Root::of::<TokenRef>());
+        ref_cfg.environment.color_scheme = scheme;
+        let mut ref_app = Headless::start(ref_cfg).unwrap();
+        ref_app.wait_for("tokens-ready")?;
+        let inverted_fg = ref_app.screen().span_style("text:ref-inverted-fg")?.color.0;
+        let disabled_fg = ref_app.screen().span_style("text:ref-disabled-fg")?.color.0;
+        let segment_track_bg = ref_app
+            .screen()
+            .view_style("id:ref-segment-track")?
+            .and_then(|s| s.background_color);
+
+        let mut cfg = EngineConfig::new(Root::of::<Gallery>());
+        cfg.environment.color_scheme = scheme;
+        let mut app = Headless::start(cfg).unwrap();
+        app.wait_for("text:/tokens=ready/")?;
+        app.wait_for("role:button[Continue]")?;
+
+        assert_eq!(app.screen().span_style("text:Continue")?.color.0, inverted_fg);
+        assert_eq!(
+            app.screen().span_style("text:Clear selection")?.color.0,
+            inverted_fg
+        );
+        app.press("role:button[Continue]")?;
+        app.press("role:button[Clear selection]")?;
+        app.wait_for("text:/inverted=1 on_inverted=1/")?;
+
+        for (selector, text_selector) in [
+            ("role:button[Locked]", "text:Locked"),
+            ("role:button[Disabled toggle]", "text:Disabled toggle"),
+            ("role:switch[Disabled switch]", "text:Disabled switch"),
+        ] {
+            let style = app
+                .screen()
+                .view_style(selector)?
+                .ok_or_else(|| format!("{selector} missing view_style"))?;
+            assert_eq!(style.effective_opacity, 1.0);
+            assert_eq!(app.screen().span_style(text_selector)?.color.0, disabled_fg);
+            assert!(!app.screen().enabled(selector)?);
+        }
+
+        let track_bg = app
+            .screen()
+            .view_style("id:gallery-segments")?
+            .and_then(|s| s.background_color);
+        assert_eq!(track_bg, segment_track_bg);
+
+        let grid_id = app
+            .screen()
+            .press_target("role:button[Grid view]")?
+            .ok_or("Grid view missing")?;
+        let has_text_child = app
+            .screen()
+            .layout_nodes()
+            .iter()
+            .any(|n| n.parent == grid_id && (n.kind == ViewKind::Text || n.text.is_some()));
+        assert!(!has_text_child, "icon-only segment should not render text");
+
+        app.press("role:button[List view]")?;
+        app.wait_for("text:/mode=list/")?;
+    }
     Ok(())
 }

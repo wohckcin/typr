@@ -25,11 +25,11 @@ pub enum ToggleEvent {
 /// How a [`Toggle`] shows that it is pressed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PropEnum)]
 pub enum ToggleVariant {
-    /// Pressed fills with the selection colour.
+    /// Pressed fills with the inverted primary colour.
     #[default]
     Default,
     /// One choice of several in a [`ToggleGroup`]: the pressed one is lifted off the group's track
-    /// by the card fill and border, the others sit on the track in the muted tone.
+    /// by the selected segment fill and border, the others sit on the track in the muted tone.
     Segment,
 }
 
@@ -67,14 +67,17 @@ enum PointerState {
     Press,
 }
 
+#[derive(Clone, Copy)]
+struct ToggleGroupDisabled(Memo<bool>);
+
 fn fill_for(segment: bool, pressed: bool, state: PointerState) -> AdaptiveColor {
     match (segment, pressed, state) {
-        (true, true, _) => tokens::card(),
-        (true, false, PointerState::Rest) => tokens::background().opacity(0.0),
+        (true, true, _) => tokens::segment_selected(),
+        (true, false, PointerState::Rest) => AdaptiveColor::TRANSPARENT,
         (true, false, PointerState::Hover | PointerState::Press) => tokens::hover(),
-        (false, true, PointerState::Rest) => tokens::selection(),
-        (false, true, PointerState::Hover) => tokens::primary_hover(),
-        (false, true, PointerState::Press) => tokens::primary_active(),
+        (false, true, PointerState::Rest) => tokens::inverted(),
+        (false, true, PointerState::Hover) => tokens::inverted_hover(),
+        (false, true, PointerState::Press) => tokens::inverted_active(),
         (false, false, PointerState::Rest) => tokens::button_surface(),
         (false, false, PointerState::Hover) => tokens::button_hover(),
         (false, false, PointerState::Press) => tokens::button_active(),
@@ -91,28 +94,42 @@ pub fn Toggle(props: ToggleProps, cx: Scope<ToggleEvent>) -> impl IntoElement {
         Size::Lg => IconSize::Lg,
     };
     let pressed = props.pressed;
-    let disabled = props.disabled;
+    let group_disabled = use_context::<ToggleGroupDisabled>();
+    let disabled = computed(move || {
+        props.disabled.get() || group_disabled.is_some_and(|g| g.0.try_get().unwrap_or(false))
+    });
     let segment = props.variant.get_untracked() == ToggleVariant::Segment;
     let fill = move |state: PointerState| {
         move || {
-            let effective = if disabled.get() {
-                PointerState::Rest
+            if disabled.get() {
+                tokens::disabled_surface()
             } else {
-                state
-            };
-            fill_for(segment, pressed.get(), effective)
+                fill_for(segment, pressed.get(), state)
+            }
         }
     };
-    let tone = move || match (segment, pressed.get()) {
-        (true, true) => tokens::foreground(),
-        (true, false) => tokens::muted_foreground(),
-        (false, true) => tokens::selection_foreground(),
-        (false, false) => tokens::foreground(),
+    let tone = move || {
+        if disabled.get() {
+            tokens::disabled_foreground()
+        } else {
+            match (segment, pressed.get()) {
+                (true, true) => tokens::foreground(),
+                (true, false) => tokens::muted_foreground(),
+                (false, true) => tokens::inverted_foreground(),
+                (false, false) => tokens::foreground(),
+            }
+        }
     };
+    let has_icon = computed(move || {
+        props
+            .icon
+            .with(|icon| icon.as_ref().is_some_and(|glyph| !glyph.is_empty()))
+    });
+    let has_label = computed(move || props.label.with(|label| !label.is_empty()));
 
     base_toggle()
         .pressed(pressed)
-        .disabled(disabled)
+        .disabled(props.disabled)
         .accessibility_label(props.accessibility_label)
         .on_change(move |next: &bool| cx.emit(ToggleEvent::Change(*next)))
         .min_h(sized.min_height())
@@ -121,16 +138,28 @@ pub fn Toggle(props: ToggleProps, cx: Scope<ToggleEvent>) -> impl IntoElement {
         .flex_row()
         .items_center()
         .justify_center()
-        .gap_2()
+        .style_when(move || has_icon.get() && has_label.get(), |s| s.gap_2())
         .rounded(sized.radius())
         .border_1()
-        .border_color(move || match (segment, pressed.get()) {
-            (true, true) | (false, false) => tokens::button_border(),
-            (true, false) => tokens::background().opacity(0.0),
-            (false, true) => tokens::primary_border(),
+        .border_color(move || {
+            if disabled.get() {
+                AdaptiveColor::TRANSPARENT
+            } else {
+                match (segment, pressed.get()) {
+                    (true, true) | (false, false) => tokens::button_border(),
+                    (true, false) | (false, true) => AdaptiveColor::TRANSPARENT,
+                }
+            }
         })
         .bg(fill(PointerState::Rest))
-        .style_when(move || !segment || pressed.get(), elevation::button)
+        .style_when(
+            move || !disabled.get() && !segment && pressed.get(),
+            elevation::inverted_button,
+        )
+        .style_when(
+            move || !disabled.get() && ((segment && pressed.get()) || (!segment && !pressed.get())),
+            elevation::button,
+        )
         .transition_colors()
         .transition_transform()
         .duration(motion::INSTANT)
@@ -150,20 +179,17 @@ pub fn Toggle(props: ToggleProps, cx: Scope<ToggleEvent>) -> impl IntoElement {
             }
         })
         .focus_visible(tokens::focus_ring)
-        .opacity(move || if disabled.get() { 0.5_f32 } else { 1.0_f32 })
-        .child(
-            view()
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .child(dynamic(move || {
-                    props
-                        .icon
-                        .get()
-                        .map(|glyph| icons::icon(ImageSrc::from(glyph), icon_size).text_color(tone))
-                }))
-                .child(sized.text(props.label).text_color(tone)),
-        )
+        .child(dynamic(move || {
+            props
+                .icon
+                .get()
+                .filter(|glyph| !glyph.is_empty())
+                .map(|glyph| icons::icon(ImageSrc::from(glyph), icon_size).text_color(tone))
+        }))
+        .child(dynamic(move || {
+            (!props.label.with(|l| l.is_empty()))
+                .then(|| sized.text(props.label).text_color(tone))
+        }))
 }
 
 /// Props for [`ToggleGroup`].
@@ -184,14 +210,22 @@ pub struct ToggleGroupProps {
 /// A strip of toggles on one Tab stop with arrow-key movement; the app keeps which are pressed.
 #[component]
 pub fn ToggleGroup(props: ToggleGroupProps) -> impl IntoElement {
+    let parent_disabled = use_context::<ToggleGroupDisabled>();
+    let group_disabled = computed(move || {
+        props.disabled.get() || parent_disabled.is_some_and(|g| g.0.try_get().unwrap_or(false))
+    });
+    provide_context(ToggleGroupDisabled(group_disabled));
+
     let axis = props.axis.get_untracked();
     let group = base_toggle_group()
         .axis(axis)
         .disabled(props.disabled)
         .gap_1()
-        .p_1()
+        .p(px(2.0))
         .rounded(tokens::radius)
-        .bg(tokens::muted);
+        .border_1()
+        .border_color(tokens::border)
+        .bg(tokens::segment_track);
     let group = match axis {
         Some(Axis::Vertical) => group.flex_col().items_stretch(),
         _ => group.flex_row().items_center(),
