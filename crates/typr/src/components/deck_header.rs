@@ -325,7 +325,7 @@ pub fn deck_header(
             .flex_row()
             .flex_wrap()
             .items_center()
-            .gap_2()
+            .gap_1()
             .child(primary)
             .child(new_card)
             .child(switcher)

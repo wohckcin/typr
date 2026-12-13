@@ -543,6 +543,15 @@ fn library_narrow_720x520_keeps_search_placeholder_readable() -> Result<(), Stri
         "Search cards placeholder clipped at 720x520: {:?}",
         placeholder
     );
+    if let Some(keycap) = app.screen().layout("text:/^\\/$/")? {
+        assert!(
+            !keycap.clipped
+                && keycap.bounds.origin.x.0 >= 0.0
+                && keycap.bounds.origin.x.0 + keycap.bounds.size.width.0 <= 720.0,
+            "Search keycap clipped at 720x520: {:?}",
+            keycap
+        );
+    }
     let nodes = app.screen().layout_nodes();
     let placeholder_node = nodes
         .iter()

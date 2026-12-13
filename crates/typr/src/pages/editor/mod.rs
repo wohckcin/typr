@@ -604,14 +604,16 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
     // The card as it will read: the field table (for a template), then each side on its own surface.
     let preview_pane = {
         let root = root.clone();
-        move |stacked: bool| {
+        move |stacked: bool, split_gutter: bool| {
             let root = root.clone();
             let preview_template = preview_template.clone();
             let pane = view().test_id("preview-pane").min_w_0().gap_3();
             let pane = if stacked {
                 pane.w_full()
-            } else {
+            } else if split_gutter {
                 pane.flex_1().pl_3()
+            } else {
+                pane.flex_1()
             };
             pane.child(
                 text("Preview")
@@ -722,12 +724,12 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
                                 .min_w_0()
                                 .gap_3()
                                 .child(source_pane(false, true))
-                                .child(preview_pane(true))
+                                .child(preview_pane(true, false))
                                 .into_element(),
                             EditorMode::Split => editor_split(
                                 split_width,
                                 source_pane(false, false),
-                                preview_pane(false),
+                                preview_pane(false, true),
                             )
                             .into_element(),
                             EditorMode::Preview => view()
@@ -735,7 +737,7 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
                                 .min_w_0()
                                 .gap_3()
                                 .child(refused())
-                                .child(preview_pane(false))
+                                .child(preview_pane(false, false))
                                 .into_element(),
                         })),
                 )

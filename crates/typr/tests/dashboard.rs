@@ -675,6 +675,18 @@ fn snapped_heatmap_width_avoids_partial_cells_and_clipped_month_labels() {
         snapped_heatmap_width(900.0, heatmap.weeks.len(), &heatmap.months),
         None
     );
+    assert_eq!(
+        snapped_heatmap_width(f32::NAN, heatmap.weeks.len(), &heatmap.months),
+        None
+    );
+    assert_eq!(
+        snapped_heatmap_width(f32::INFINITY, heatmap.weeks.len(), &heatmap.months),
+        None
+    );
+    assert_eq!(
+        snapped_heatmap_width(-1.0, heatmap.weeks.len(), &heatmap.months),
+        None
+    );
 
     // Narrow 400pt pane width (e.g. 720x520 with sidebar):
     // 28 * 14 - 2 = 390pt puts Jul (col 26 -> 364pt) within 28pt of right edge (26pt),

@@ -110,7 +110,7 @@ pub fn snapped_heatmap_width(
     week_count: usize,
     months: &[MonthMarker],
 ) -> Option<f32> {
-    if week_count == 0 || available_width < 12.0 {
+    if week_count == 0 || !available_width.is_finite() || available_width < 12.0 {
         return None;
     }
     let full_width = (week_count as f32) * 14.0 - 2.0;
