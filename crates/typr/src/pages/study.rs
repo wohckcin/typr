@@ -701,18 +701,27 @@ fn study_view(
                     }
                 })),
         );
+    let bar = move || nsh_core::element::desktop::title_bar().top;
     // A tall card scrolls the page, not the card; the card is top-anchored so a reveal never moves it.
-    view().flex_1().child(header).child(
-        scroll().flex_1().child(
-            view()
-                .test_id("review-canvas")
-                .flex_1()
-                .items_center()
-                .pt(move || tokens::review_top_buffer_for(window().height))
-                .pb_6()
-                .px_4()
-                .bg(tokens::review_backdrop)
-                .child(view().w_full().max_w(tokens::reading_max_width).child(body)),
-        ),
-    )
+    view()
+        .test_id("study-screen")
+        .flex_1()
+        .min_w_0()
+        .min_h_0()
+        .bg(tokens::review_backdrop)
+        .pt(bar)
+        .child(header)
+        .child(
+            scroll().flex_1().child(
+                view()
+                    .test_id("review-canvas")
+                    .flex_1()
+                    .items_center()
+                    .pt(move || tokens::review_top_buffer_for(window().height))
+                    .pb_6()
+                    .px_4()
+                    .bg(tokens::review_backdrop)
+                    .child(view().w_full().max_w(tokens::reading_max_width).child(body)),
+            ),
+        )
 }

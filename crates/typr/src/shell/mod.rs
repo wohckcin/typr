@@ -377,6 +377,9 @@ pub fn shell_over(
         let act = act.clone();
         move |name: String| act(&Action::CreateView(name))
     };
+    // The system title bar is hidden (`App`'s window): sidebar and work_area extend to y = 0, while
+    // each screen's content clears the window controls and top drag strip.
+    let bar = move || nsh_core::element::desktop::title_bar().top;
     let library_view = {
         let insert_card = insert_card.clone();
         let editor_new = editor_ctl.clone();
@@ -560,27 +563,34 @@ pub fn shell_over(
                 .flex_1()
                 .min_w_0()
                 .min_h_0()
-                .relative()
-                .p_4()
-                .gap_3()
-                .child(deck_header(
-                    snapshot_signal,
-                    key_memo,
-                    filter,
-                    view_memo,
-                    closed,
-                    search_handle,
-                    title_edit,
-                    on_save.clone(),
-                    on_header.clone(),
-                ))
-                .child(body)
-                .child(selection_bar(
-                    picked_count,
-                    all_pinned,
-                    live_decks,
-                    move |action| bar_nav.apply_bar(action),
-                ))
+                .pt(bar)
+                .child(
+                    view()
+                        .flex_1()
+                        .min_w_0()
+                        .min_h_0()
+                        .relative()
+                        .p_4()
+                        .gap_3()
+                        .child(deck_header(
+                            snapshot_signal,
+                            key_memo,
+                            filter,
+                            view_memo,
+                            closed,
+                            search_handle,
+                            title_edit,
+                            on_save.clone(),
+                            on_header.clone(),
+                        ))
+                        .child(body)
+                        .child(selection_bar(
+                            picked_count,
+                            all_pinned,
+                            live_decks,
+                            move |action| bar_nav.apply_bar(action),
+                        )),
+                )
                 .into_element()
         }
     };
@@ -591,17 +601,25 @@ pub fn shell_over(
         move || {
             let select_year = dashboard_ctl.clone();
             let study_ctl = study_ctl.clone();
-            dashboard_ctl
-                .render(closed, move |action| match action {
-                    DashboardAction::ReviewDue => study_ctl.start(Queue::Due, None),
-                    DashboardAction::StudyNew => study_ctl.start(Queue::New, None),
-                    DashboardAction::ReviewDeck { id, queue } => study_ctl.start(queue, Some(id)),
-                    DashboardAction::OpenDeck(id) => {
-                        state.select(&format!("deck:{id}").into());
-                        screen.set(Screen::Library);
-                    }
-                    DashboardAction::SelectYear(y) => select_year.select_year(y),
-                })
+            view()
+                .flex_1()
+                .min_w_0()
+                .min_h_0()
+                .pt(bar)
+                .child(
+                    dashboard_ctl.render(closed, move |action| match action {
+                        DashboardAction::ReviewDue => study_ctl.start(Queue::Due, None),
+                        DashboardAction::StudyNew => study_ctl.start(Queue::New, None),
+                        DashboardAction::ReviewDeck { id, queue } => {
+                            study_ctl.start(queue, Some(id))
+                        }
+                        DashboardAction::OpenDeck(id) => {
+                            state.select(&format!("deck:{id}").into());
+                            screen.set(Screen::Library);
+                        }
+                        DashboardAction::SelectYear(y) => select_year.select_year(y),
+                    }),
+                )
                 .into_element()
         }
     };
@@ -611,6 +629,7 @@ pub fn shell_over(
     let reset_bridge = bridge.clone();
     let trash_cancel = record_dismissal;
     let screens_bridge = bridge.clone();
+    let title_study = study_ctl.clone();
     let screens = dynamic(move || {
         match screen.get() {
             Screen::Dashboard => untracked(&dashboard_view),
@@ -666,14 +685,19 @@ pub fn shell_over(
                 let restore = screens_bridge.clone();
                 let empty = screens_bridge.clone();
                 let on_cancel_dialog = trash_cancel;
-                crate::pages::trash::trash_with_dialog(
-                    snapshot_signal,
-                    trash_confirm_open,
-                    on_cancel_dialog,
-                    move |id: Id| restore.apply(Command::RestoreCard { id }),
-                    move || empty.apply(Command::EmptyTrash),
-                )
-                .into_element()
+                view()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .pt(bar)
+                    .child(crate::pages::trash::trash_with_dialog(
+                        snapshot_signal,
+                        trash_confirm_open,
+                        on_cancel_dialog,
+                        move |id: Id| restore.apply(Command::RestoreCard { id }),
+                        move || empty.apply(Command::EmptyTrash),
+                    ))
+                    .into_element()
             }
             Screen::Editor(id) => match editor_ctl.presentation().get() {
                 // The dashboard or library stays drawn under the dialog. The editor inside it is
@@ -711,6 +735,7 @@ pub fn shell_over(
                     let library_view = library_view.clone();
                     view()
                         .flex_1()
+                        .pt(bar)
                         .items_center()
                         .child(
                             view()
@@ -733,16 +758,14 @@ pub fn shell_over(
             Screen::Library => untracked(&library_view),
         }
     });
-    let work_area = view().flex_1().min_w_0().min_h_0().child(screens);
-
-    // The system title bar is hidden (`App`'s window): the shell starts below the window buttons, and a
-    // strip over that space moves the window.
-    let bar = move || nsh_core::element::desktop::title_bar().top;
-    view()
+    let work_area = view()
+        .test_id("work-area")
         .flex_1()
-        .flex_row()
-        .pt(bar)
+        .min_w_0()
+        .min_h_0()
+        .relative()
         .bg(tokens::background)
+        .child(screens)
         .child(
             view()
                 .absolute()
@@ -751,7 +774,33 @@ pub fn shell_over(
                 .right_0()
                 .h(bar)
                 .window_drag(true),
-        )
+        );
+
+    {
+        let study_ctl = title_study;
+        let last_title: std::cell::RefCell<Option<String>> = std::cell::RefCell::new(None);
+        effect(move || {
+            let current_screen = screen.get();
+            let selected = state.selected_key();
+            let session_deck = study_ctl.session_deck();
+            let next = snapshot_signal.with(|snapshot| {
+                window_title_for(&current_screen, snapshot, selected.as_deref(), session_deck)
+            });
+            let mut prev = last_title.borrow_mut();
+            if prev.as_deref() == Some(next.as_str()) {
+                return;
+            }
+            *prev = Some(next.clone());
+            let mut attrs = nsh_core::desktop::WindowAttributes::default();
+            attrs.title = Some(next);
+            nsh_core::element::desktop::current_window().set(attrs);
+        });
+    }
+
+    view()
+        .flex_1()
+        .flex_row()
+        .bg(tokens::background)
         .child(sidebar_split(
             sidebar_open,
             sidebar_width,
@@ -765,10 +814,11 @@ pub fn shell_over(
                 view()
                     .absolute()
                     .top_0()
-                    .left(tokens::traffic_light_inset())
+                    .left(move || nsh_core::element::desktop::title_bar().left)
                     .h(bar)
                     .flex_row()
                     .items_center()
+                    .window_drag(false)
                     .child(
                         icon_button()
                             .icon(Lucide::PanelLeftOpen)
@@ -1473,4 +1523,50 @@ fn library_shell() -> AnyElement {
 /// Whether the scope under sidebar `key` can be crammed: an inbox has no view spec to run.
 fn can_cram(key: Option<&str>) -> bool {
     !key.is_some_and(|k| k.starts_with("inbox"))
+}
+
+/// Computes the OS window title matching the active screen and scope.
+fn window_title_for(
+    screen: &Screen,
+    snapshot: &Snapshot,
+    selected_key: Option<&str>,
+    session_deck: Option<Id>,
+) -> String {
+    match screen {
+        Screen::Dashboard => "Home".to_owned(),
+        Screen::Trash => "Trash".to_owned(),
+        Screen::Study(session) => {
+            if session
+                .try_borrow()
+                .is_ok_and(|s| s.mode() == typr_core::session::Mode::Cram)
+            {
+                return "Cram".to_owned();
+            }
+            let deck_key = session_deck.map(|id| format!("deck:{id}"));
+            let key = deck_key.as_deref().or(selected_key);
+            let title = crate::pages::library::title_of(snapshot, key);
+            match key {
+                Some(k) if deck_of_key(k).is_some() && !title.is_empty() => {
+                    format!("Reviewing {title}")
+                }
+                Some(_) if !title.is_empty() => title,
+                _ => "Review".to_owned(),
+            }
+        }
+        Screen::Editor(id) => snapshot
+            .cards
+            .iter()
+            .find(|card| card.id == *id)
+            .map(|card| card.preview.trim().to_owned())
+            .filter(|preview| !preview.is_empty())
+            .unwrap_or_else(|| "Edit card".to_owned()),
+        Screen::Library => {
+            let title = crate::pages::library::title_of(snapshot, selected_key);
+            if title.is_empty() {
+                "typr".to_owned()
+            } else {
+                title
+            }
+        }
+    }
 }

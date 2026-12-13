@@ -392,14 +392,28 @@ impl Sidebar {
 /// The column: the search and hide controls, the scrolling sections, and the footer. `act` hears
 /// every press, so the caller owns what a row opens and what a name becomes.
 pub fn sidebar(state: Sidebar, act: impl Fn(&Action) + Clone + 'static) -> impl IntoElement {
+    let bar = move || nsh_core::element::desktop::title_bar().top;
     view()
+        .test_id("sidebar-column")
+        .relative()
         .w_full()
         .h_full()
-        .p_3()
+        .px_3()
+        .pb_3()
+        .pt(move || tokens::sidebar_top_inset(bar()))
         .gap_3()
         .bg(tokens::sidebar_bg)
         .border_r_1()
         .border_color(tokens::sidebar_border)
+        .child(
+            view()
+                .absolute()
+                .top_0()
+                .left_0()
+                .right_0()
+                .h(bar)
+                .window_drag(true),
+        )
         .child(top_row(act.clone()))
         // One dynamic for every section: one owner for the rows, so a row's controls and the name
         // field are not rebuilt under a nested owner that the next render disposes.

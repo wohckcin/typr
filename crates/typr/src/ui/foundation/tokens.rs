@@ -520,6 +520,12 @@ pub fn title_bar_height() -> Points {
     px(32.0)
 }
 
+/// Top padding of the sidebar column: clears the OS title-bar controls (`bar`) when present, or
+/// falls back to the normal `12pt` (`p_3`) gutter when `bar` is zero.
+pub fn sidebar_top_inset(bar: Points) -> Points {
+    if bar.0 > 0.0 { bar } else { px(12.0) }
+}
+
 /// How far from the window's left edge the title bar's own controls start: past the traffic lights.
 pub fn traffic_light_inset() -> Points {
     px(76.0)

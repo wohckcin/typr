@@ -4708,3 +4708,407 @@ fn fullscreen_editor_settings_and_jump_escape_and_history_blocked() -> Result<()
     assert!(!app.screen().shows("Save this card before leaving?"));
     Ok(())
 }
+
+#[test]
+fn shell_has_no_outer_titlebar_padding_and_sidebar_starts_at_top() -> Result<(), String> {
+    struct NoopWindows;
+    impl nsh_core::desktop::WindowBackend for NoopWindows {
+        fn command(&self, _: nsh_core::NodeId, _: &nsh_core::desktop::DesktopCommand) {}
+    }
+
+    let mut config = EngineConfig::new(Root::of::<Probe>());
+    config.environment.os = nsh_core::platform::Os::MacOs;
+    config.environment.idiom = nsh_core::platform::Idiom::Desktop;
+    config.environment.title_bar = nsh_core::geometry::Edges {
+        top: px(32.0),
+        left: px(78.0),
+        ..Default::default()
+    };
+    config.windows = Some(std::sync::Arc::new(NoopWindows));
+    config.viewport = size(px(1200.0), px(900.0));
+    let mut app = Headless::start(config).unwrap();
+    app.wait_for("Jump to…")?;
+
+    let sidebar_col = app
+        .screen()
+        .layout("id:sidebar-column")?
+        .ok_or("missing sidebar-column")?;
+    assert_eq!(
+        sidebar_col.bounds.origin.y.0, 0.0,
+        "sidebar-column must start at y = 0: {:?}",
+        sidebar_col.bounds
+    );
+    assert_eq!(
+        sidebar_col.bounds.size.height.0, 900.0,
+        "sidebar-column must fill full height: {:?}",
+        sidebar_col.bounds
+    );
+
+    let jump_to = app
+        .screen()
+        .layout("text:Jump to…")?
+        .ok_or("missing Jump to…")?;
+    assert!(
+        jump_to.bounds.origin.y.0 >= 32.0,
+        "Jump to… must sit below title_bar().top (32pt): {:?}",
+        jump_to.bounds
+    );
+
+    let work_area = app
+        .screen()
+        .layout("id:work-area")?
+        .ok_or("missing work-area")?;
+    assert_eq!(
+        work_area.bounds.origin.y.0, 0.0,
+        "work-area must start at y = 0: {:?}",
+        work_area.bounds
+    );
+    assert_eq!(
+        work_area.bounds.size.height.0, 900.0,
+        "work-area must fill full height: {:?}",
+        work_area.bounds
+    );
+
+    let dashboard_content = app
+        .screen()
+        .layout("id:dashboard-content")?
+        .ok_or("missing dashboard-content")?;
+    assert!(
+        dashboard_content.bounds.origin.y.0 >= 32.0,
+        "dashboard-content must sit below title_bar().top (32pt): {:?}",
+        dashboard_content.bounds
+    );
+
+    app.press("Hide sidebar")?;
+    app.wait_for("id:faux-unhide-sidebar")?;
+    let unhide = app
+        .screen()
+        .layout("id:faux-unhide-sidebar")?
+        .ok_or("missing faux-unhide-sidebar")?;
+    assert_eq!(
+        unhide.bounds.origin.x.0, 78.0,
+        "faux-unhide-sidebar must use title_bar().left (78pt): {:?}",
+        unhide.bounds
+    );
+    assert!(
+        unhide.bounds.origin.y.0 >= 0.0
+            && unhide.bounds.origin.y.0 + unhide.bounds.size.height.0 <= 32.0,
+        "faux-unhide-sidebar must sit inside the title_bar().top band: {:?}",
+        unhide.bounds
+    );
+    Ok(())
+}
+
+#[component]
+fn DesktopShellProbe() -> impl IntoElement {
+    use std::path::PathBuf;
+    use std::rc::Rc;
+    use std::sync::Arc;
+    use typr_core::store::{Db, Handle, Store};
+    use typr_core::time::SystemClock;
+
+    typr::ui::tokens::install();
+    let dir = PathBuf::from(std::env::var_os("TYPR_DATA_DIR").expect("TYPR_DATA_DIR"));
+    let db = Db::open(&dir.join("typr.sqlite3")).expect("open test library");
+    let wake = Arc::new(typr::shell::WakeSignal::new());
+    let handle = Handle::spawn(db, Box::new(SystemClock), wake.waker()).expect("spawn handle");
+    let snapshot = (*handle.snapshot()).clone();
+    typr::shell::shell_over(
+        Some((Rc::new(handle), wake)),
+        snapshot,
+        true,
+        typr::pages::settings::LibraryInfo::default(),
+        None,
+    )
+}
+
+#[component]
+fn SidebarBgRef() -> impl IntoElement {
+    typr::ui::tokens::install();
+    view()
+        .test_id("ref")
+        .bg(typr::ui::tokens::sidebar_bg)
+        .child(text("ref"))
+}
+
+#[component]
+fn BackdropRef() -> impl IntoElement {
+    typr::ui::tokens::install();
+    view()
+        .test_id("ref")
+        .bg(typr::ui::tokens::review_backdrop)
+        .child(text("ref"))
+}
+
+#[component]
+fn BackgroundRef() -> impl IntoElement {
+    typr::ui::tokens::install();
+    view()
+        .test_id("ref")
+        .bg(typr::ui::tokens::background)
+        .child(text("ref"))
+}
+
+fn ref_fill<C: nsh_core::element::Component>(scheme: nsh_core::platform::ColorScheme) -> u32
+where
+    C::Props: Default,
+{
+    let mut cfg = EngineConfig::new(Root::of::<C>());
+    cfg.environment.color_scheme = scheme;
+    let mut app = Headless::start(cfg).unwrap();
+    app.first_render().unwrap();
+    app.screen()
+        .view_style("id:ref")
+        .unwrap()
+        .and_then(|s| s.background_color)
+        .expect("ref background color")
+}
+
+#[test]
+fn theme_switch_repaints_full_height_sidebar_and_study_backdrop() -> Result<(), String> {
+    use nsh_core::platform::ColorScheme;
+
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = due_library_on_disk("theme-switch-full-chrome");
+    {
+        let db = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();
+        db.apply(
+            &typr_core::store::Command::SetSetting {
+                key: typr_core::model::SettingKey::Theme,
+                value: typr_core::model::SettingValue::Theme(typr_core::model::Theme::Light),
+            },
+            1,
+        )
+        .unwrap();
+    }
+    unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
+
+    let light_sidebar = ref_fill::<SidebarBgRef>(ColorScheme::Light);
+    let dark_sidebar = ref_fill::<SidebarBgRef>(ColorScheme::Dark);
+    let light_backdrop = ref_fill::<BackdropRef>(ColorScheme::Light);
+    let dark_backdrop = ref_fill::<BackdropRef>(ColorScheme::Dark);
+    let light_bg = ref_fill::<BackgroundRef>(ColorScheme::Light);
+    let dark_bg = ref_fill::<BackgroundRef>(ColorScheme::Dark);
+    assert_ne!(light_sidebar, dark_sidebar);
+    assert_ne!(light_backdrop, dark_backdrop);
+    assert_ne!(light_bg, dark_bg);
+
+    struct NoopWindows;
+    impl nsh_core::desktop::WindowBackend for NoopWindows {
+        fn command(&self, _: nsh_core::NodeId, _: &nsh_core::desktop::DesktopCommand) {}
+    }
+
+    let mut config = EngineConfig::new(Root::of::<DesktopShellProbe>());
+    config.environment.os = nsh_core::platform::Os::MacOs;
+    config.environment.idiom = nsh_core::platform::Idiom::Desktop;
+    config.environment.title_bar = nsh_core::geometry::Edges {
+        top: px(32.0),
+        left: px(78.0),
+        ..Default::default()
+    };
+    config.windows = Some(std::sync::Arc::new(NoopWindows));
+    config.viewport = size(px(1200.0), px(900.0));
+    let mut app = Headless::start(config).unwrap();
+    app.wait_for("Jump to…")?;
+
+    let sidebar_col = app
+        .screen()
+        .layout("id:sidebar-column")?
+        .ok_or("missing sidebar-column")?;
+    assert_eq!(sidebar_col.bounds.origin.y.0, 0.0);
+    assert_eq!(sidebar_col.bounds.size.height.0, 900.0);
+    assert_eq!(
+        app.screen()
+            .view_style("id:sidebar-column")?
+            .and_then(|s| s.background_color),
+        Some(light_sidebar),
+        "sidebar_bg must start light"
+    );
+    assert_eq!(
+        app.screen()
+            .view_style("id:work-area")?
+            .and_then(|s| s.background_color),
+        Some(light_bg),
+        "work-area background must start light"
+    );
+
+    // Switch Light -> Dark via Settings while sidebar is visible.
+    app.press("Settings")?;
+    app.wait_for("id:settings-modal")?;
+    app.press("Dark")?;
+    app.press_key("escape")?;
+    app.wait_for_gone("id:settings-modal", FIVE)?;
+
+    assert_eq!(
+        app.screen()
+            .layout("id:sidebar-column")?
+            .ok_or("missing sidebar-column")?
+            .bounds
+            .origin
+            .y
+            .0,
+        0.0
+    );
+    assert_eq!(
+        app.screen()
+            .view_style("id:sidebar-column")?
+            .and_then(|s| s.background_color),
+        Some(dark_sidebar),
+        "sidebar_bg must repaint to dark without stale strip"
+    );
+    assert_eq!(
+        app.screen()
+            .view_style("id:work-area")?
+            .and_then(|s| s.background_color),
+        Some(dark_bg),
+        "work-area must repaint to dark"
+    );
+
+    // Enter Study: review-backdrop must reach y = 0 in Dark.
+    app.press("role:button[Review]")?;
+    app.wait_for("role:button[Show answer]")?;
+    app.wait_for("id:study-screen")?;
+    app.wait_for("id:review-canvas")?;
+    let study_root = app
+        .screen()
+        .layout("id:study-screen")?
+        .ok_or("missing study-screen")?;
+    assert_eq!(study_root.bounds.origin.y.0, 0.0);
+    assert_eq!(study_root.bounds.size.height.0, 900.0);
+    assert_eq!(
+        app.screen()
+            .view_style("id:study-screen")?
+            .and_then(|s| s.background_color),
+        Some(dark_backdrop),
+        "study-screen must paint dark review-backdrop to y = 0"
+    );
+    assert_eq!(
+        app.screen()
+            .view_style("id:review-canvas")?
+            .and_then(|s| s.background_color),
+        Some(dark_backdrop),
+        "review-canvas must paint dark review-backdrop"
+    );
+    let progress = app
+        .screen()
+        .layout("id:review-progress")?
+        .ok_or("missing review-progress")?;
+    assert!(
+        progress.bounds.origin.y.0 >= 32.0,
+        "Study header must clear title_bar().top: {:?}",
+        progress.bounds
+    );
+    let unhide = app
+        .screen()
+        .layout("id:faux-unhide-sidebar")?
+        .ok_or("missing faux-unhide-sidebar")?;
+    assert_eq!(unhide.bounds.origin.x.0, 78.0);
+
+    // Toggle Dark -> Light live while Study is open.
+    app.press_key(",")?;
+    app.wait_for("id:settings-modal")?;
+    app.press("Light")?;
+    app.press_key("escape")?;
+    app.wait_for_gone("id:settings-modal", FIVE)?;
+
+    assert_eq!(
+        app.screen()
+            .layout("id:study-screen")?
+            .ok_or("missing study-screen")?
+            .bounds
+            .origin
+            .y
+            .0,
+        0.0
+    );
+    assert_eq!(
+        app.screen()
+            .view_style("id:study-screen")?
+            .and_then(|s| s.background_color),
+        Some(light_backdrop),
+        "study-screen must repaint live to light review-backdrop at y = 0"
+    );
+    assert_eq!(
+        app.screen()
+            .view_style("id:review-canvas")?
+            .and_then(|s| s.background_color),
+        Some(light_backdrop),
+        "review-canvas must repaint live to light review-backdrop"
+    );
+
+    // Leave Study and verify sidebar-column also repainted to Light.
+    app.press_key("escape")?;
+    app.wait_for("id:sidebar-column")?;
+    assert_eq!(
+        app.screen()
+            .view_style("id:sidebar-column")?
+            .and_then(|s| s.background_color),
+        Some(light_sidebar),
+        "sidebar_bg must match Light after leaving Study"
+    );
+    Ok(())
+}
+
+#[test]
+fn window_title_syncs_with_active_screen_and_scope() -> Result<(), String> {
+    use nsh_core::{Command, MountItem, desktop::DesktopCommand};
+    use std::sync::{Arc, Mutex};
+
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = due_library_on_disk("window-title-sync");
+    let mut app = open_desktop_library(&root);
+    app.wait_for("Reviewed today")?;
+
+    let titles: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&titles);
+    app.observe(move |_, batch| {
+        for item in &batch.items {
+            if let MountItem::Command {
+                command: Command::Desktop(desktop),
+                ..
+            } = item
+                && let DesktopCommand::SetAttributes(attrs) = desktop.as_ref()
+                && let Some(title) = &attrs.title
+            {
+                sink.lock().unwrap().push(title.clone());
+            }
+        }
+    });
+
+    app.press("role:treeitem[Due today]")?;
+    app.wait_for("role:button[Review due 1]")?;
+
+    app.press("role:treeitem[All cards]")?;
+    app.wait_for("role:button[gato]")?;
+
+    app.press("role:treeitem[Spanish]")?;
+    app.wait_for("role:button[Review due 1]")?;
+
+    app.press("role:button[Review due 1]")?;
+    app.wait_for("Reviewing Spanish")?;
+
+    app.press_key("escape")?;
+    app.wait_for("role:button[Review due 1]")?;
+
+    app.press("Trash")?;
+    app.wait_for("Trash is empty")?;
+
+    app.press("role:treeitem[Home]")?;
+    app.wait_for("Reviewed today")?;
+
+    let recorded = titles.lock().unwrap().clone();
+    assert_eq!(
+        recorded,
+        vec![
+            "Due today",
+            "All cards",
+            "Spanish",
+            "Reviewing Spanish",
+            "Spanish",
+            "Trash",
+            "Home",
+        ],
+        "expected OS window title to track active object: {recorded:?}"
+    );
+    Ok(())
+}

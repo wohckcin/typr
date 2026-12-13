@@ -907,3 +907,108 @@ fn the_first_frame_is_the_stored_theme() -> Result<(), String> {
     assert_ne!(drawn, expected(ColorScheme::Dark, Token::Foreground));
     Ok(())
 }
+
+#[test]
+fn appearance_full_height_sidebar_and_study_backdrop() -> Result<(), String> {
+    use nsh_core::geometry::Edges;
+    use nsh_core::platform::{Idiom, Os};
+
+    struct NoopWindows;
+    impl nsh_core::desktop::WindowBackend for NoopWindows {
+        fn command(&self, _: nsh_core::NodeId, _: &nsh_core::desktop::DesktopCommand) {}
+    }
+
+    let windows: std::sync::Arc<dyn nsh_core::desktop::WindowBackend> =
+        std::sync::Arc::new(NoopWindows);
+
+    for scheme in [ColorScheme::Light, ColorScheme::Dark] {
+        let mut sidebar_cfg = EngineConfig::new(Root::of::<SidebarScreen>());
+        sidebar_cfg.environment.os = Os::MacOs;
+        sidebar_cfg.environment.idiom = Idiom::Desktop;
+        sidebar_cfg.environment.color_scheme = scheme;
+        sidebar_cfg.environment.title_bar = Edges {
+            top: px(32.0),
+            left: px(78.0),
+            ..Default::default()
+        };
+        sidebar_cfg.windows = Some(std::sync::Arc::clone(&windows));
+        sidebar_cfg.viewport = size(px(1200.0), px(900.0));
+        let mut sidebar_app = Headless::start(sidebar_cfg).expect("sidebar starts");
+        sidebar_app.wait_for("id:sidebar-column")?;
+        let col = sidebar_app
+            .screen()
+            .layout("id:sidebar-column")?
+            .ok_or("missing sidebar-column")?;
+        assert_eq!(
+            col.bounds.origin.y.0, 0.0,
+            "sidebar must start at y = 0 in {scheme:?}"
+        );
+        assert_eq!(
+            col.bounds.size.height.0, 900.0,
+            "sidebar must reach bottom in {scheme:?}"
+        );
+        let jump = sidebar_app
+            .screen()
+            .layout("text:Jump to…")?
+            .ok_or("missing Jump to…")?;
+        assert!(
+            jump.bounds.origin.y.0 >= 32.0,
+            "Jump to… must sit below title_bar().top in {scheme:?}: {:?}",
+            jump.bounds
+        );
+        let sidebar_fill = sidebar_app
+            .screen()
+            .view_style("id:sidebar-column")?
+            .and_then(|s| s.background_color);
+        assert_eq!(
+            sidebar_fill,
+            fill::<SidebarBgRef>(scheme, "id:ref"),
+            "sidebar_bg fill in {scheme:?}"
+        );
+
+        let mut study_cfg = EngineConfig::new(Root::of::<StudyScreen>());
+        study_cfg.environment.os = Os::MacOs;
+        study_cfg.environment.idiom = Idiom::Desktop;
+        study_cfg.environment.color_scheme = scheme;
+        study_cfg.environment.title_bar = Edges {
+            top: px(32.0),
+            left: px(78.0),
+            ..Default::default()
+        };
+        study_cfg.windows = Some(std::sync::Arc::clone(&windows));
+        study_cfg.viewport = size(px(1200.0), px(900.0));
+        let mut study_app = Headless::start(study_cfg).expect("study starts");
+        study_app.wait_for("id:study-screen")?;
+        let root = study_app
+            .screen()
+            .layout("id:study-screen")?
+            .ok_or("missing study-screen")?;
+        assert_eq!(
+            root.bounds.origin.y.0, 0.0,
+            "study-screen must start at y = 0 in {scheme:?}"
+        );
+        assert_eq!(
+            root.bounds.size.height.0, 900.0,
+            "study-screen must reach bottom in {scheme:?}"
+        );
+        let progress = study_app
+            .screen()
+            .layout("id:review-progress")?
+            .ok_or("missing review-progress")?;
+        assert!(
+            progress.bounds.origin.y.0 >= 32.0,
+            "Study header must sit below title_bar().top in {scheme:?}: {:?}",
+            progress.bounds
+        );
+        let study_fill = study_app
+            .screen()
+            .view_style("id:study-screen")?
+            .and_then(|s| s.background_color);
+        assert_eq!(
+            study_fill,
+            fill::<CanvasRef>(scheme, "id:ref"),
+            "study-screen review_backdrop fill in {scheme:?}"
+        );
+    }
+    Ok(())
+}
