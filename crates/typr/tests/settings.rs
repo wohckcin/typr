@@ -21,6 +21,9 @@ use typr_core::model::{
     DEFAULT_WEIGHTS, Id, SchedulerKind, SettingKey, SettingValue, Settings, Theme,
 };
 
+/// `TYPR_DATA_DIR` is process-wide, so the tests that point the app at a library take turns.
+static DATA_DIR: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn library() -> LibraryInfo {
     let mut info = LibraryInfo::default();
     info.database = PathBuf::from("/tmp/typr/typr.sqlite3");
@@ -667,6 +670,7 @@ fn validation_error_renders_full_width_below_row_without_shifting_label() -> Res
 
 #[test]
 fn importing_archive_while_settings_is_open_refreshes_target_deck_live() -> Result<(), String> {
+    let _turn = DATA_DIR.lock().unwrap_or_else(|e| e.into_inner());
     let root = library_with_theme("live-decks", None);
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
@@ -794,6 +798,7 @@ fn library_with_theme(name: &str, theme: Option<typr_core::model::Theme>) -> std
 
 #[test]
 fn the_theme_control_writes_the_stored_theme() -> Result<(), String> {
+    let _turn = DATA_DIR.lock().unwrap_or_else(|e| e.into_inner());
     let root = library_with_theme("control", None);
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
