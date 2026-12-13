@@ -534,6 +534,92 @@ fn appearance_study_canvas_and_card() {
     }
 }
 
+#[test]
+fn appearance_study_prompt_and_answer_tokens() -> Result<(), String> {
+    let mut light_prompt = None;
+    let mut dark_prompt = None;
+    let mut light_answer = None;
+    let mut dark_answer = None;
+
+    for scheme in [ColorScheme::Light, ColorScheme::Dark] {
+        let mut config = EngineConfig::new(Root::of::<StudyScreen>());
+        config.environment.color_scheme = scheme;
+        let mut app = Headless::start(config).expect("study starts");
+        app.wait_for("role:button[Show answer]")?;
+        app.wait_for("id:prompt-band >> text:Question")?;
+
+        let divider_before = app
+            .screen()
+            .view_style("id:review-divider")?
+            .ok_or("missing review-divider style before reveal")?;
+        assert_eq!(
+            divider_before.opacity, 0.0,
+            "review-divider must be transparent before reveal in {scheme:?}"
+        );
+
+        app.press("role:button[Show answer]")?;
+        app.wait_for("role:button[Remembered]")?;
+        app.wait_for("id:answer-band >> text:Answer")?;
+
+        let prompt_style = app.screen().span_style("id:prompt-band >> text:Question")?;
+        let answer_style = app.screen().span_style("id:answer-band >> text:Answer")?;
+        let counter_style = app.screen().span_style("text:/^0 \\/ 1$/")?;
+        let divider_after = app
+            .screen()
+            .view_style("id:review-divider")?
+            .ok_or("missing review-divider style after reveal")?;
+
+        let fg = expected(scheme, Token::Foreground);
+        let muted = expected(scheme, Token::MutedForeground);
+
+        assert_eq!(
+            prompt_style.color.0, fg,
+            "prompt-band text must use foreground in {scheme:?}"
+        );
+        assert_eq!(
+            answer_style.color.0, fg,
+            "answer-band text must use foreground in {scheme:?}"
+        );
+        assert_eq!(
+            counter_style.color.0, muted,
+            "review-counter must use muted_foreground in {scheme:?}"
+        );
+        assert_eq!(
+            divider_after.opacity, 1.0,
+            "review-divider must be visible after reveal in {scheme:?}"
+        );
+
+        let prompt_sig = (
+            prompt_style.font_size.0.to_bits(),
+            prompt_style.font_weight,
+            prompt_style.color.0,
+        );
+        let answer_sig = (
+            answer_style.font_size.0.to_bits(),
+            answer_style.font_weight,
+            answer_style.color.0,
+        );
+        match scheme {
+            ColorScheme::Light => {
+                light_prompt = Some(prompt_sig);
+                light_answer = Some(answer_sig);
+            }
+            ColorScheme::Dark => {
+                dark_prompt = Some(prompt_sig);
+                dark_answer = Some(answer_sig);
+            }
+        }
+    }
+
+    let (lp, dp) = (light_prompt.unwrap(), dark_prompt.unwrap());
+    let (la, da) = (light_answer.unwrap(), dark_answer.unwrap());
+    assert_eq!((lp.0, lp.1), (dp.0, dp.1), "prompt typography shifted");
+    assert_eq!((la.0, la.1), (da.0, da.1), "answer typography shifted");
+    assert_ne!(lp.2, dp.2, "prompt shared one colour across appearances");
+    assert_ne!(la.2, da.2, "answer shared one colour across appearances");
+    Ok(())
+}
+
 check!(
     appearance_history,
     "history",

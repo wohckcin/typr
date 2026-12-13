@@ -789,3 +789,455 @@ fn study_grading_leads_with_inverted_remembered_and_quiet_forgot() -> Result<(),
     );
     Ok(())
 }
+
+#[component]
+fn TwoLineCard() -> impl IntoElement {
+    typr::ui::tokens::install();
+    let review = Review {
+        title: "Reviewing Spanish Vocabulary".into(),
+        ..Review::default()
+    };
+    study_with(
+        Rc::new(RefCell::new(Session::new(
+            Queue::Due,
+            vec![Entry::sides(1, ["gato", "cat"], 0)],
+        ))),
+        review,
+        |_, _, _| Ok(()),
+        || {},
+        || {},
+    )
+}
+
+#[component]
+fn TallCard() -> impl IntoElement {
+    typr::ui::tokens::install();
+    let prompt = (1..=20)
+        .map(|i| format!("Prompt paragraph {i}"))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    let answer = (1..=20)
+        .map(|i| format!("Answer paragraph {i}"))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    study(
+        Rc::new(RefCell::new(Session::new(
+            Queue::Due,
+            vec![Entry::sides(1, [prompt, answer], 0)],
+        ))),
+        |_, _, _| Ok(()),
+        || {},
+        || {},
+    )
+}
+
+struct BoxInfo {
+    bounds: Bounds<Points>,
+    clipped: bool,
+}
+
+fn layout_of(app: &nsh_testing::Headless, selector: &str) -> Result<BoxInfo, String> {
+    let node = app
+        .screen()
+        .layout(selector)?
+        .ok_or_else(|| format!("{selector} missing layout"))?;
+    Ok(BoxInfo {
+        bounds: node.bounds,
+        clipped: node.clipped,
+    })
+}
+
+#[component]
+fn MediumTallCard() -> impl IntoElement {
+    typr::ui::tokens::install();
+    let prompt = (1..=5)
+        .map(|i| format!("Prompt section {i}"))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    let answer = (1..=5)
+        .map(|i| format!("Answer section {i}"))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    study(
+        Rc::new(RefCell::new(Session::new(
+            Queue::Due,
+            vec![Entry::sides(1, [prompt, answer], 0)],
+        ))),
+        |_, _, _| Ok(()),
+        || {},
+        || {},
+    )
+}
+
+#[test]
+fn review_card_keeps_prompt_band_and_width_fixed_on_reveal() -> Result<(), String> {
+    use nsh_core::geometry::Edges;
+    use nsh_core::platform::{Idiom, Os};
+
+    struct NoopWindows;
+    impl nsh_core::desktop::WindowBackend for NoopWindows {
+        fn command(&self, _: nsh_core::NodeId, _: &nsh_core::desktop::DesktopCommand) {}
+    }
+    let windows: std::sync::Arc<dyn nsh_core::desktop::WindowBackend> =
+        std::sync::Arc::new(NoopWindows);
+
+    for (w, h, expected_min_h) in [(1440.0_f32, 900.0_f32, 320.0_f32), (720.0, 520.0, 220.0)] {
+        let mut cfg = EngineConfig::new(Root::of::<TwoLineCard>());
+        cfg.environment.os = Os::MacOs;
+        cfg.environment.idiom = Idiom::Desktop;
+        cfg.environment.title_bar = Edges {
+            top: px(32.0),
+            left: px(78.0),
+            ..Default::default()
+        };
+        cfg.windows = Some(std::sync::Arc::clone(&windows));
+        cfg.viewport = size(px(w), px(h));
+        let mut app = Headless::start(cfg).unwrap();
+        app.wait_for("role:button[Show answer]")?;
+        app.wait_for("id:prompt-band")?;
+        app.wait_for("id:answer-band")?;
+
+        let card_before = layout_of(&app, "id:review-card")?.bounds;
+        let prompt_band_before = layout_of(&app, "id:prompt-band")?.bounds;
+        let answer_band_before = layout_of(&app, "id:answer-band")?.bounds;
+        let prompt_text_before = layout_of(&app, "id:prompt-band >> text:gato")?.bounds;
+
+        assert!(
+            card_before.size.height.0 >= expected_min_h - 0.5,
+            "viewport {w}x{h}: expected card min height >= {expected_min_h}, got {:?}",
+            card_before.size
+        );
+        assert!(
+            answer_band_before.size.height.0 >= 40.0,
+            "viewport {w}x{h}: answer band must be reserved before reveal: {answer_band_before:?}"
+        );
+        assert!(
+            (prompt_band_before.size.height.0 - answer_band_before.size.height.0).abs() <= 1.0,
+            "viewport {w}x{h}: bands should divide space equally: {prompt_band_before:?} vs {answer_band_before:?}"
+        );
+        let cx = |b: &nsh_core::prelude::Bounds<Points>| b.origin.x.0 + b.size.width.0 / 2.0;
+        let cy = |b: &nsh_core::prelude::Bounds<Points>| b.origin.y.0 + b.size.height.0 / 2.0;
+        assert!(
+            (cx(&prompt_text_before) - cx(&prompt_band_before)).abs() <= 2.0
+                && (cy(&prompt_text_before) - cy(&prompt_band_before)).abs() <= 2.0,
+            "viewport {w}x{h}: prompt must be centered in prompt-band: {prompt_text_before:?} vs {prompt_band_before:?}"
+        );
+
+        app.press("role:button[Show answer]")?;
+        app.wait_for("role:button[Remembered]")?;
+        app.wait_for("id:answer-band >> text:cat")?;
+
+        let card_after = layout_of(&app, "id:review-card")?.bounds;
+        let prompt_band_after = layout_of(&app, "id:prompt-band")?.bounds;
+        let answer_band_after = layout_of(&app, "id:answer-band")?.bounds;
+        let prompt_text_after = layout_of(&app, "id:prompt-band >> text:gato")?.bounds;
+        let answer_text_after = layout_of(&app, "id:answer-band >> text:cat")?.bounds;
+        let hints_after = layout_of(&app, "id:review-hints")?;
+
+        assert_eq!(
+            card_after.origin.y, card_before.origin.y,
+            "viewport {w}x{h}: card top edge shifted on reveal"
+        );
+        assert_eq!(
+            card_after.size.width, card_before.size.width,
+            "viewport {w}x{h}: card width changed on reveal"
+        );
+        assert_eq!(
+            prompt_band_after.origin.y, prompt_band_before.origin.y,
+            "viewport {w}x{h}: prompt-band y shifted on reveal"
+        );
+        assert_eq!(
+            prompt_text_after.origin.y, prompt_text_before.origin.y,
+            "viewport {w}x{h}: prompt text y shifted on reveal"
+        );
+        assert!(
+            answer_band_after.origin.y.0
+                >= prompt_band_after.origin.y.0 + prompt_band_after.size.height.0,
+            "viewport {w}x{h}: answer-band must sit below prompt-band"
+        );
+        assert!(
+            (cx(&answer_text_after) - cx(&answer_band_after)).abs() <= 2.0
+                && (cy(&answer_text_after) - cy(&answer_band_after)).abs() <= 2.0,
+            "viewport {w}x{h}: answer must be centered in answer-band: {answer_text_after:?} vs {answer_band_after:?}"
+        );
+        assert!(
+            !hints_after.clipped
+                && hints_after.bounds.origin.y.0 + hints_after.bounds.size.height.0 <= h,
+            "viewport {w}x{h}: hints overflowed below fold: {:?}",
+            hints_after.bounds
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn tall_review_card_expands_downward_without_clipping() -> Result<(), String> {
+    let mut cfg = EngineConfig::new(Root::of::<TallCard>());
+    cfg.viewport = size(px(720.0), px(520.0));
+    let mut app = Headless::start(cfg).unwrap();
+    app.wait_for("role:button[Show answer]")?;
+    app.wait_for("id:prompt-band >> text:/^Prompt paragraph 1$/")?;
+
+    let card_before = layout_of(&app, "id:review-card")?;
+    let prompt_band_before = layout_of(&app, "id:prompt-band")?;
+    let prompt_first_before = layout_of(&app, "id:prompt-band >> text:/^Prompt paragraph 1$/")?;
+
+    app.press("role:button[Show answer]")?;
+    app.wait_for("role:button[Remembered]")?;
+    app.wait_for("id:answer-band >> text:/^Answer paragraph 20$/")?;
+
+    let card_after = layout_of(&app, "id:review-card")?;
+    let prompt_band_after = layout_of(&app, "id:prompt-band")?;
+    let divider_after = layout_of(&app, "id:review-divider")?;
+    let answer_band_after = layout_of(&app, "id:answer-band")?;
+    let prompt_first_after = layout_of(&app, "id:prompt-band >> text:/^Prompt paragraph 1$/")?;
+    let prompt_last_after = layout_of(&app, "id:prompt-band >> text:/^Prompt paragraph 20$/")?;
+    let answer_first_after = layout_of(&app, "id:answer-band >> text:/^Answer paragraph 1$/")?;
+    let answer_last_after = layout_of(&app, "id:answer-band >> text:/^Answer paragraph 20$/")?;
+
+    assert!(
+        card_after.bounds.size.height.0 > 320.0,
+        "tall card must expand beyond 220pt/320pt min height: {:?}",
+        card_after.bounds
+    );
+    // Card expands to contain both bands plus padding and divider rather than clipping internally.
+    assert!(
+        card_after.bounds.size.height.0
+            >= prompt_band_after.bounds.size.height.0
+                + divider_after.bounds.size.height.0
+                + answer_band_after.bounds.size.height.0
+                - 0.5,
+        "card height ({}) smaller than bands + divider ({} + {} + {})",
+        card_after.bounds.size.height.0,
+        prompt_band_after.bounds.size.height.0,
+        divider_after.bounds.size.height.0,
+        answer_band_after.bounds.size.height.0
+    );
+    assert_eq!(
+        card_after.bounds.origin.y, card_before.bounds.origin.y,
+        "tall card top edge must not move on reveal"
+    );
+    assert_eq!(
+        card_after.bounds.size.width, card_before.bounds.size.width,
+        "tall card width must not change on reveal"
+    );
+    assert_eq!(
+        prompt_band_after.bounds.origin.y, prompt_band_before.bounds.origin.y,
+        "tall prompt-band y must not move on reveal"
+    );
+    assert_eq!(
+        prompt_first_after.bounds.origin.y, prompt_first_before.bounds.origin.y,
+        "tall prompt first paragraph y must not move on reveal"
+    );
+    assert!(
+        prompt_first_after.bounds.origin.y.0 >= prompt_band_after.bounds.origin.y.0 - 0.5,
+        "prompt first paragraph overflowed above prompt-band"
+    );
+    let prompt_last_bottom =
+        prompt_last_after.bounds.origin.y.0 + prompt_last_after.bounds.size.height.0;
+    let divider_top = divider_after.bounds.origin.y.0;
+    let divider_bottom = divider_top + divider_after.bounds.size.height.0;
+    assert!(
+        prompt_last_bottom <= divider_top + 0.5,
+        "prompt text overlapped divider: prompt_last_bottom={prompt_last_bottom}, divider_top={divider_top}"
+    );
+    assert!(
+        prompt_band_after.bounds.origin.y.0 + prompt_band_after.bounds.size.height.0
+            <= divider_top + 0.5,
+        "prompt-band overlapped divider: {:?} vs {:?}",
+        prompt_band_after.bounds,
+        divider_after.bounds
+    );
+    assert!(
+        answer_band_after.bounds.origin.y.0 >= divider_bottom - 0.5,
+        "answer-band overlapped divider: {:?} vs {:?}",
+        answer_band_after.bounds,
+        divider_after.bounds
+    );
+    assert!(
+        answer_first_after.bounds.origin.y.0 >= divider_bottom - 0.5,
+        "answer first paragraph overlapped divider: {:?} vs {:?}",
+        answer_first_after.bounds,
+        divider_after.bounds
+    );
+    let answer_last_bottom =
+        answer_last_after.bounds.origin.y.0 + answer_last_after.bounds.size.height.0;
+    assert!(
+        answer_last_bottom
+            <= answer_band_after.bounds.origin.y.0 + answer_band_after.bounds.size.height.0 + 0.5,
+        "answer last paragraph overflowed answer-band: answer_last_bottom={answer_last_bottom}, band={:?}",
+        answer_band_after.bounds
+    );
+    assert!(
+        prompt_first_after.bounds.size.height.0 > 0.0
+            && prompt_last_after.bounds.size.height.0 > 0.0
+            && answer_first_after.bounds.size.height.0 > 0.0
+            && answer_last_after.bounds.size.height.0 > 0.0
+    );
+
+    // Scroll the outer page container down to confirm the expanded answer reaches the viewport unclipped.
+    app.scroll("id:review-canvas", px(2000.0))?;
+    app.first_render()?;
+    let scrolled_answer_last = layout_of(&app, "id:answer-band >> text:/^Answer paragraph 20$/")?;
+    assert!(
+        !scrolled_answer_last.clipped,
+        "Answer paragraph 20 should scroll cleanly into view without clipping: {:?}",
+        scrolled_answer_last.bounds
+    );
+    Ok(())
+}
+
+#[test]
+fn tall_diagram_card_expands_without_clipping_or_moving_prompt_on_reveal() -> Result<(), String> {
+    let one_at_a_time = DIAGRAM.lock().unwrap_or_else(|e| e.into_inner());
+    *ATTACHMENTS.lock().unwrap() = std::env::temp_dir().join("typr-no-such-attachments");
+    *GROUP.lock().unwrap() = "mask:1";
+    let mut cfg = EngineConfig::new(Root::of::<Diagram>());
+    cfg.viewport = size(px(1440.0), px(900.0));
+    let mut app = Headless::start(cfg).unwrap();
+    app.wait_for("id:review-diagram")?;
+    app.wait_for("id:prompt-band")?;
+
+    let card_before = layout_of(&app, "id:review-card")?;
+    let prompt_band_before = layout_of(&app, "id:prompt-band")?;
+    let diagram_before = layout_of(&app, "id:review-diagram")?;
+    let divider_before = layout_of(&app, "id:review-divider")?;
+
+    assert!(
+        card_before.bounds.size.height.0 > 320.0,
+        "diagram card should exceed 320pt: {:?}",
+        card_before.bounds
+    );
+    assert!(!card_before.clipped && !prompt_band_before.clipped && !diagram_before.clipped);
+    assert!(
+        diagram_before.bounds.origin.y.0 + diagram_before.bounds.size.height.0
+            <= divider_before.bounds.origin.y.0 + 0.5,
+        "diagram overlapped divider: {:?} vs {:?}",
+        diagram_before.bounds,
+        divider_before.bounds
+    );
+
+    app.press("role:button[Show answer]")?;
+    app.wait_for("role:button[Remembered]")?;
+
+    let card_after = layout_of(&app, "id:review-card")?;
+    let prompt_band_after = layout_of(&app, "id:prompt-band")?;
+    let diagram_after = layout_of(&app, "id:review-diagram")?;
+    assert_eq!(card_after.bounds.origin.y, card_before.bounds.origin.y);
+    assert_eq!(
+        prompt_band_after.bounds.origin.y,
+        prompt_band_before.bounds.origin.y
+    );
+    assert_eq!(
+        diagram_after.bounds.origin.y,
+        diagram_before.bounds.origin.y
+    );
+    assert!(!card_after.clipped && !diagram_after.clipped);
+    drop(one_at_a_time);
+    Ok(())
+}
+
+#[test]
+fn multiparagraph_card_above_min_height_expands_unclipped_on_desktop() -> Result<(), String> {
+    let mut cfg = EngineConfig::new(Root::of::<MediumTallCard>());
+    cfg.viewport = size(px(1440.0), px(900.0));
+    let mut app = Headless::start(cfg).unwrap();
+    app.wait_for("role:button[Show answer]")?;
+    app.wait_for("id:prompt-band >> text:/^Prompt section 1$/")?;
+
+    let card_before = layout_of(&app, "id:review-card")?;
+    let prompt_band_before = layout_of(&app, "id:prompt-band")?;
+    let prompt_first_before = layout_of(&app, "id:prompt-band >> text:/^Prompt section 1$/")?;
+
+    app.press("role:button[Show answer]")?;
+    app.wait_for("role:button[Remembered]")?;
+    app.wait_for("id:answer-band >> text:/^Answer section 5$/")?;
+
+    let card_after = layout_of(&app, "id:review-card")?;
+    let prompt_band_after = layout_of(&app, "id:prompt-band")?;
+    let divider_after = layout_of(&app, "id:review-divider")?;
+    let answer_band_after = layout_of(&app, "id:answer-band")?;
+    let prompt_first_after = layout_of(&app, "id:prompt-band >> text:/^Prompt section 1$/")?;
+    let prompt_last_after = layout_of(&app, "id:prompt-band >> text:/^Prompt section 5$/")?;
+    let answer_first_after = layout_of(&app, "id:answer-band >> text:/^Answer section 1$/")?;
+
+    assert!(
+        card_after.bounds.size.height.0 > 320.0,
+        "multi-paragraph card should expand past 320pt: {:?}",
+        card_after.bounds
+    );
+    assert!(
+        !card_after.clipped && !prompt_band_after.clipped && !answer_band_after.clipped,
+        "desktop multi-paragraph card should not clip: card={} prompt={} answer={}",
+        card_after.clipped,
+        prompt_band_after.clipped,
+        answer_band_after.clipped
+    );
+    assert_eq!(card_after.bounds.origin.y, card_before.bounds.origin.y);
+    assert_eq!(card_after.bounds.size.width, card_before.bounds.size.width);
+    assert_eq!(
+        prompt_band_after.bounds.origin.y,
+        prompt_band_before.bounds.origin.y
+    );
+    assert_eq!(
+        prompt_first_after.bounds.origin.y,
+        prompt_first_before.bounds.origin.y
+    );
+    assert!(
+        prompt_last_after.bounds.origin.y.0 + prompt_last_after.bounds.size.height.0
+            <= divider_after.bounds.origin.y.0 + 0.5
+    );
+    assert!(
+        answer_first_after.bounds.origin.y.0
+            >= divider_after.bounds.origin.y.0 + divider_after.bounds.size.height.0 - 0.5
+    );
+    Ok(())
+}
+
+#[test]
+fn review_progress_matches_reading_column_width() -> Result<(), String> {
+    for (w, h) in [(1440.0_f32, 900.0_f32), (720.0, 520.0)] {
+        let mut cfg = EngineConfig::new(Root::of::<TwoLineCard>());
+        cfg.viewport = size(px(w), px(h));
+        let mut app = Headless::start(cfg).unwrap();
+        app.wait_for("id:review-progress")?;
+        app.wait_for("id:review-counter")?;
+        app.wait_for("id:review-card")?;
+
+        let progress = layout_of(&app, "id:review-progress")?.bounds;
+        let counter = layout_of(&app, "id:review-counter")?.bounds;
+        let card = layout_of(&app, "id:review-card")?.bounds;
+        let bar = layout_of(&app, "role:progressbar")?.bounds;
+
+        let progress_right = progress.origin.x.0 + progress.size.width.0;
+        let counter_right = counter.origin.x.0 + counter.size.width.0;
+        let card_right = card.origin.x.0 + card.size.width.0;
+        let span = counter_right - progress.origin.x.0;
+
+        assert!(
+            span <= 708.5,
+            "viewport {w}x{h}: progress + counter span {span} exceeded 708pt"
+        );
+        assert!(
+            (progress.origin.x.0 - card.origin.x.0).abs() <= 1.0,
+            "viewport {w}x{h}: progress left ({}) did not align with card left ({})",
+            progress.origin.x.0,
+            card.origin.x.0
+        );
+        assert!(
+            (counter_right - card_right).abs() <= 1.0,
+            "viewport {w}x{h}: counter right ({counter_right}) did not align with card right ({card_right})"
+        );
+        let gap = counter.origin.x.0 - progress_right;
+        assert!(
+            gap > 0.0 && gap <= 16.0,
+            "viewport {w}x{h}: counter must sit adjacent to progress track (gap={gap})"
+        );
+        assert!(
+            (bar.size.height.0 - 6.0).abs() <= 0.5,
+            "viewport {w}x{h}: progress track height was {}",
+            bar.size.height.0
+        );
+    }
+    Ok(())
+}

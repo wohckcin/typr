@@ -268,7 +268,7 @@ fn diagram_face(
         }
         layer.into_element()
     });
-    let mut face = view().gap_2().child(frame.child(covers));
+    let mut face = view().w_full().gap_2().child(frame.child(covers));
     if let Some(caption) = caption {
         face = face.child(text(caption).text_sm().text_color(tokens::muted_foreground));
     }
@@ -464,8 +464,8 @@ fn study_view(
             done as f32 / total as f32 * 100.0
         };
         view()
+            .w_full()
             .flex_row()
-            .flex_1()
             .items_center()
             .gap_3()
             .child(
@@ -484,19 +484,29 @@ fn study_view(
             )
             .into_element()
     });
-    let header = view()
+    let top_bar = view()
+        .w_full()
         .flex_row()
         .items_center()
+        .justify_between()
         .gap_4()
         .px_4()
-        .py_2()
+        .pt_2()
+        .pb_1()
         .child(
             text(review.title.clone())
                 .text_sm()
                 .text_color(tokens::muted_foreground),
         )
-        .child(progress_row)
         .child(menu);
+    let header = view().w_full().items_center().child(top_bar).child(
+        view().w_full().items_center().px_4().pb_2().child(
+            view()
+                .w_full()
+                .max_w(tokens::reading_max_width)
+                .child(progress_row),
+        ),
+    );
     let attachments = review.attachments.clone();
     let preview_font_size = review.preview_font_size.clone();
     let body = view()
@@ -580,34 +590,80 @@ fn study_view(
                     .map(|(t, _)| t.to_string())
                     .collect()
             });
-            // The prompt, then each revealed side under a hairline; a new side grows the card down.
-            let mut card = surface()
-                .p_8()
-                .gap_6()
-                .min_h(move || tokens::review_card_min_height_for(window().height))
-                .test_id("review-card");
-            if let Some((image, caption, masks, shown)) = picture {
-                card = card.child(diagram_face(&attachments, &image, caption, masks, shown));
-            }
-            for (i, line) in lines.into_iter().enumerate() {
-                if i > 0 {
-                    card = card.child(separator());
-                }
+            // Two reserved bands keep the prompt anchored on reveal while tall sides grow downward.
+            let make_text = |line: String| {
                 let preview_font_size = preview_font_size.clone();
-                card = card.child(
-                    text_view()
-                        .text_size(move || {
-                            let size = match (preview_font_size)() {
-                                0 => Settings::DEFAULT_PREVIEW_FONT_SIZE,
-                                chosen => chosen,
-                            };
-                            tokens::points(size as f32)
-                        })
-                        .text_color(tokens::foreground)
-                        .source(move || SharedString::from(line.clone())),
-                );
+                text_view()
+                    .text_size(move || {
+                        let size = match (preview_font_size)() {
+                            0 => Settings::DEFAULT_PREVIEW_FONT_SIZE,
+                            chosen => chosen,
+                        };
+                        tokens::points(size as f32)
+                    })
+                    .text_color(tokens::foreground)
+                    .source(move || SharedString::from(line.clone()))
+            };
+            let mut lines_iter = lines.into_iter();
+            let prompt_line = lines_iter.next();
+            let answer_lines: Vec<String> = lines_iter.collect();
+            let has_answer = !answer_lines.is_empty();
+
+            // Each band reserves half the card's minimum inner height (minus p_8 padding, borders,
+            // and 1pt divider) so short cards split evenly and tall content grows naturally without
+            // crushing either band.
+            let band_min_h = move || {
+                let card_min = tokens::review_card_min_height_for(window().height).0;
+                tokens::points(((card_min - 68.0) * 0.5).max(0.0))
+            };
+
+            let mut prompt_band = view()
+                .test_id("prompt-band")
+                .w_full()
+                .min_h(band_min_h)
+                .items_center()
+                .justify_center()
+                .py_4()
+                .gap_4();
+            if let Some((image, caption, masks, shown)) = picture {
+                prompt_band =
+                    prompt_band.child(diagram_face(&attachments, &image, caption, masks, shown));
             }
-            card.into_element()
+            if let Some(prompt_text) = prompt_line {
+                prompt_band = prompt_band.child(make_text(prompt_text));
+            }
+
+            let divider = view()
+                .test_id("review-divider")
+                .w_full()
+                .flex_shrink_0()
+                .opacity(if has_answer { 1.0 } else { 0.0 })
+                .child(separator());
+
+            let mut answer_band = view()
+                .test_id("answer-band")
+                .w_full()
+                .min_h(band_min_h)
+                .items_center()
+                .justify_center()
+                .py_4()
+                .gap_4();
+            for (i, line) in answer_lines.into_iter().enumerate() {
+                if i > 0 {
+                    answer_band = answer_band.child(separator());
+                }
+                answer_band = answer_band.child(make_text(line));
+            }
+
+            surface()
+                .p_8()
+                .gap_0()
+                .min_h(move || tokens::review_card_min_height_for(window().height))
+                .test_id("review-card")
+                .child(prompt_band)
+                .child(divider)
+                .child(answer_band)
+                .into_element()
         }))
         .child(
             view()
