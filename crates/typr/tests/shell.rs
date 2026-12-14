@@ -5248,8 +5248,12 @@ fn application_menu_covers_every_keymap_command_and_standard_roles() {
     };
 
     let library_state = MenuState {
+        overlay_open: false,
+        screen_is_library: true,
+        screen_is_dashboard: false,
         screen_is_study: false,
         screen_is_editor: false,
+        editor_can_save: false,
         has_selection: true,
         has_due: true,
         has_new: true,
@@ -5355,6 +5359,8 @@ fn application_menu_covers_every_keymap_command_and_standard_roles() {
     assert!(find_cmd(&descriptors, Command::StartNewSession).enabled);
     assert!(find_cmd(&descriptors, Command::StartDueSession).enabled);
     assert!(find_cmd(&descriptors, Command::EditCard).enabled);
+    assert!(find_cmd(&descriptors, Command::FocusSearch).enabled);
+    assert!(find_cmd(&descriptors, Command::SelectionNext).enabled);
     assert!(!find_cmd(&descriptors, Command::Reveal).enabled);
     assert!(!find_cmd(&descriptors, Command::Save).enabled);
     assert!(!find_cmd(&descriptors, Command::PreviewCard).enabled);
@@ -5375,8 +5381,49 @@ fn application_menu_covers_every_keymap_command_and_standard_roles() {
     });
     assert!(!find_cmd(&closed_lib, Command::StartNewSession).enabled);
     assert!(!find_cmd(&closed_lib, Command::NewCard).enabled);
+    assert!(!find_cmd(&closed_lib, Command::FocusSearch).enabled);
+    assert!(!find_cmd(&closed_lib, Command::SelectionNext).enabled);
+
+    let dashboard_state = describe_application_menu(&MenuState {
+        screen_is_library: false,
+        screen_is_dashboard: true,
+        ..library_state.clone()
+    });
+    assert!(find_cmd(&dashboard_state, Command::NewCard).enabled);
+    assert!(find_cmd(&dashboard_state, Command::StartDueSession).enabled);
+    assert!(find_cmd(&dashboard_state, Command::StartNewSession).enabled);
+    assert!(!find_cmd(&dashboard_state, Command::CramSession).enabled);
+    assert!(!find_cmd(&dashboard_state, Command::FocusSearch).enabled);
+    assert!(!find_cmd(&dashboard_state, Command::SelectionNext).enabled);
+    assert!(!find_cmd(&dashboard_state, Command::EditCard).enabled);
+
+    let trash_state = describe_application_menu(&MenuState {
+        screen_is_library: false,
+        screen_is_dashboard: false,
+        ..library_state.clone()
+    });
+    assert!(find_cmd(&trash_state, Command::Settings).enabled);
+    assert!(find_cmd(&trash_state, Command::ToggleSidebar).enabled);
+    assert!(find_cmd(&trash_state, Command::ShowPalette).enabled);
+    assert!(find_cmd(&trash_state, Command::ShowShortcuts).enabled);
+    assert!(!find_cmd(&trash_state, Command::NewCard).enabled);
+    assert!(!find_cmd(&trash_state, Command::StartDueSession).enabled);
+    assert!(!find_cmd(&trash_state, Command::FocusSearch).enabled);
+    assert!(!find_cmd(&trash_state, Command::SelectionNext).enabled);
+
+    let overlay_state = describe_application_menu(&MenuState {
+        overlay_open: true,
+        ..library_state.clone()
+    });
+    for &cmd in ALL {
+        assert!(
+            !find_cmd(&overlay_state, cmd).enabled,
+            "{cmd:?} must be disabled when overlay_open is true"
+        );
+    }
 
     let study_state = describe_application_menu(&MenuState {
+        screen_is_library: false,
         screen_is_study: true,
         ..library_state.clone()
     });
@@ -5394,12 +5441,14 @@ fn application_menu_covers_every_keymap_command_and_standard_roles() {
     assert!(!find_cmd(&study_state, Command::StartDueSession).enabled);
     assert!(!find_cmd(&study_state, Command::NewCard).enabled);
 
-    let editor_state = describe_application_menu(&MenuState {
+    let editor_clean_state = describe_application_menu(&MenuState {
+        screen_is_library: false,
         screen_is_editor: true,
-        ..library_state
+        editor_can_save: false,
+        ..library_state.clone()
     });
+    assert!(!find_cmd(&editor_clean_state, Command::Save).enabled);
     for cmd in [
-        Command::Save,
         Command::ToggleHistory,
         Command::AddRectangle,
         Command::WiderRectangle,
@@ -5407,10 +5456,21 @@ fn application_menu_covers_every_keymap_command_and_standard_roles() {
         Command::TallerRectangle,
         Command::ShorterRectangle,
     ] {
-        assert!(find_cmd(&editor_state, cmd).enabled, "{cmd:?} in Editor");
+        assert!(
+            find_cmd(&editor_clean_state, cmd).enabled,
+            "{cmd:?} in Editor"
+        );
     }
-    assert!(!find_cmd(&editor_state, Command::StartDueSession).enabled);
-    assert!(!find_cmd(&editor_state, Command::NewCard).enabled);
+    assert!(!find_cmd(&editor_clean_state, Command::StartDueSession).enabled);
+    assert!(!find_cmd(&editor_clean_state, Command::NewCard).enabled);
+
+    let editor_dirty_state = describe_application_menu(&MenuState {
+        screen_is_library: false,
+        screen_is_editor: true,
+        editor_can_save: true,
+        ..library_state
+    });
+    assert!(find_cmd(&editor_dirty_state, Command::Save).enabled);
 }
 
 #[test]
@@ -5609,7 +5669,7 @@ fn application_menu_emits_set_menu_reactively_and_triggers_actions() -> Result<(
         EventPayload::Map(vec![("id", PayloadValue::Number(f64::from(settings_id)))]),
     );
     app.wait_for("id:settings-modal")?;
-    app.press_key("escape")?;
+    app.press("role:button[Close settings]")?;
     app.wait_for_gone("id:settings-modal", FIVE)?;
 
     // Triggering Review cards that are due enters Study and updates Study items reactively.
@@ -5658,7 +5718,7 @@ fn application_menu_emits_set_menu_reactively_and_triggers_actions() -> Result<(
     app.press("role:button[gato]")?;
     app.wait_for("Attach image…")?;
     let editor_menu = latest_menu();
-    assert!(find_action(&editor_menu, "Save the card").enabled);
+    assert!(!find_action(&editor_menu, "Save the card").enabled);
     assert!(find_action(&editor_menu, "Show this card's history").enabled);
     assert!(find_action(&editor_menu, "Add a rectangle").enabled);
     assert!(!find_action(&editor_menu, "Review cards that are due").enabled);
@@ -5674,13 +5734,16 @@ fn application_menu_emits_set_menu_reactively_and_triggers_actions() -> Result<(
     app.wait_for("text:/^Review history$/")?;
     app.type_text("label:Card source", "hola ")?;
     app.wait_for("Unsaved")?;
-    let save_id = find_action(&latest_menu(), "Save the card").id;
+    let save_menu = latest_menu();
+    assert!(find_action(&save_menu, "Save the card").enabled);
+    let save_id = find_action(&save_menu, "Save the card").id;
     app.engine().control().dispatch_event(
         ROOT_ID,
         EventKind::Menu,
         EventPayload::Map(vec![("id", PayloadValue::Number(f64::from(save_id)))]),
     );
     app.wait_for("text:Saved")?;
+    assert!(!find_action(&latest_menu(), "Save the card").enabled);
     Ok(())
 }
 
@@ -5728,5 +5791,233 @@ fn single_key_menu_shortcuts_do_not_hijack_typing_in_input_or_editor() -> Result
     }
     app.wait_for("sncfj/gato")?;
     assert!(!app.screen().shows("Show answer"));
+    Ok(())
+}
+
+#[test]
+fn application_menu_gates_overlays_dashboard_and_trash() -> Result<(), String> {
+    use nsh_core::{
+        Command as NshCommand, EventKind, EventPayload, MountItem, PayloadValue, ROOT_ID,
+        desktop::{DesktopCommand, MenuAction, MenuItem},
+    };
+    use std::sync::{Arc, Mutex};
+
+    fn find_action<'a>(items: &'a [MenuItem], wanted: &str) -> &'a MenuAction {
+        items
+            .iter()
+            .find_map(|item| match item {
+                MenuItem::Action(action) if action.label == wanted => Some(action),
+                MenuItem::Submenu { items, .. } => items.iter().find_map(|sub| match sub {
+                    MenuItem::Action(action) if action.label == wanted => Some(action),
+                    _ => None,
+                }),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("missing menu action {wanted:?}"))
+    }
+
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = due_library_on_disk("menu-guards");
+    unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
+    let mut config = EngineConfig::new(Root::of::<typr::shell::App>());
+    config.environment.os = nsh_core::platform::Os::MacOs;
+    config.environment.idiom = nsh_core::platform::Idiom::Desktop;
+    let mut app = Headless::start(config).unwrap();
+
+    let menus: Arc<Mutex<Vec<Vec<MenuItem>>>> = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&menus);
+    app.observe(move |_, batch| {
+        for item in &batch.items {
+            if let MountItem::Command {
+                command: NshCommand::Desktop(desktop),
+                ..
+            } = item
+                && let DesktopCommand::SetMenu(Some(items)) = desktop.as_ref()
+            {
+                sink.lock().unwrap().push(items.to_vec());
+            }
+        }
+    });
+
+    in_the_real_window(&mut app)?;
+    app.wait_for("Reviewed today")?;
+    let latest_menu = || menus.lock().unwrap().last().cloned().expect("SetMenu");
+
+    // On Dashboard, library-grid-only actions are disabled and cannot hijack Dashboard.
+    let dash_menu = latest_menu();
+    assert!(find_action(&dash_menu, "New card").enabled);
+    assert!(find_action(&dash_menu, "Review cards that are due").enabled);
+    assert!(!find_action(&dash_menu, "Focus the search field").enabled);
+    assert!(!find_action(&dash_menu, "Select the next card").enabled);
+    assert!(!find_action(&dash_menu, "Cram the cards the filter selects").enabled);
+    let focus_id = find_action(&dash_menu, "Focus the search field").id;
+    let next_id = find_action(&dash_menu, "Select the next card").id;
+    app.engine().control().dispatch_event(
+        ROOT_ID,
+        EventKind::Menu,
+        EventPayload::Map(vec![("id", PayloadValue::Number(f64::from(focus_id)))]),
+    );
+    app.engine().control().dispatch_event(
+        ROOT_ID,
+        EventKind::Menu,
+        EventPayload::Map(vec![("id", PayloadValue::Number(f64::from(next_id)))]),
+    );
+    app.wait_for("Reviewed today")?;
+
+    // With Settings modal open, app menu commands are disabled and programmatic dispatch is blocked.
+    let new_card_id = find_action(&dash_menu, "New card").id;
+    let palette_id = find_action(&dash_menu, "Command palette").id;
+    app.press("Settings")?;
+    app.wait_for("id:settings-modal")?;
+    let settings_menu = latest_menu();
+    assert!(!find_action(&settings_menu, "Settings…").enabled);
+    assert!(!find_action(&settings_menu, "Toggle Sidebar").enabled);
+    assert!(!find_action(&settings_menu, "Command palette").enabled);
+    assert!(!find_action(&settings_menu, "Keyboard shortcuts").enabled);
+    assert!(!find_action(&settings_menu, "New card").enabled);
+    assert!(!find_action(&settings_menu, "Review cards that are due").enabled);
+    app.engine().control().dispatch_event(
+        ROOT_ID,
+        EventKind::Menu,
+        EventPayload::Map(vec![("id", PayloadValue::Number(f64::from(new_card_id)))]),
+    );
+    app.engine().control().dispatch_event(
+        ROOT_ID,
+        EventKind::Menu,
+        EventPayload::Map(vec![("id", PayloadValue::Number(f64::from(palette_id)))]),
+    );
+    app.wait_for("id:settings-modal")?;
+    assert!(!app.screen().shows("Attach image…"));
+    assert!(!app.screen().shows(JUMP));
+    app.press("role:button[Close settings]")?;
+    app.wait_for_gone("id:settings-modal", FIVE)?;
+
+    // With Jump to… (palette_open) open, app menu commands are disabled and dispatch is blocked.
+    app.press_key("cmd+k")?;
+    app.wait_for(JUMP)?;
+    let palette_menu = latest_menu();
+    assert!(!find_action(&palette_menu, "Settings…").enabled);
+    assert!(!find_action(&palette_menu, "New card").enabled);
+    assert!(!find_action(&palette_menu, "Toggle Sidebar").enabled);
+    app.engine().control().dispatch_event(
+        ROOT_ID,
+        EventKind::Menu,
+        EventPayload::Map(vec![("id", PayloadValue::Number(f64::from(new_card_id)))]),
+    );
+    app.wait_for(JUMP)?;
+    assert!(!app.screen().shows("Attach image…"));
+    app.press_key("escape")?;
+    app.wait_for_gone(JUMP, FIVE)?;
+
+    // On Screen::Trash, New card, Study, FocusSearch, and Selection* are disabled and blocked.
+    app.press("Trash")?;
+    app.wait_for("Trash is empty")?;
+    let trash_menu = latest_menu();
+    assert!(!find_action(&trash_menu, "New card").enabled);
+    assert!(!find_action(&trash_menu, "Review cards that are due").enabled);
+    assert!(!find_action(&trash_menu, "Focus the search field").enabled);
+    assert!(!find_action(&trash_menu, "Select the next card").enabled);
+    let trash_new_id = find_action(&trash_menu, "New card").id;
+    app.engine().control().dispatch_event(
+        ROOT_ID,
+        EventKind::Menu,
+        EventPayload::Map(vec![("id", PayloadValue::Number(f64::from(trash_new_id)))]),
+    );
+    app.wait_for("Trash is empty")?;
+    assert!(!app.screen().shows("Attach image…"));
+    let reader = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();
+    assert_eq!(reader.snapshot().unwrap().cards.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn editor_menu_save_requires_non_empty_content() -> Result<(), String> {
+    use nsh_core::{
+        Command as NshCommand, EventKind, EventPayload, MountItem, PayloadValue, ROOT_ID,
+        desktop::{DesktopCommand, MenuAction, MenuItem},
+    };
+    use std::sync::{Arc, Mutex};
+
+    fn find_action<'a>(items: &'a [MenuItem], wanted: &str) -> &'a MenuAction {
+        items
+            .iter()
+            .find_map(|item| match item {
+                MenuItem::Action(action) if action.label == wanted => Some(action),
+                MenuItem::Submenu { items, .. } => items.iter().find_map(|sub| match sub {
+                    MenuItem::Action(action) if action.label == wanted => Some(action),
+                    _ => None,
+                }),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("missing menu action {wanted:?}"))
+    }
+
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = library_on_disk("editor-menu-save-guard");
+    unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
+    let mut config = EngineConfig::new(Root::of::<typr::shell::App>());
+    config.environment.os = nsh_core::platform::Os::MacOs;
+    config.environment.idiom = nsh_core::platform::Idiom::Desktop;
+    let mut app = Headless::start(config).unwrap();
+
+    let menus: Arc<Mutex<Vec<Vec<MenuItem>>>> = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&menus);
+    app.observe(move |_, batch| {
+        for item in &batch.items {
+            if let MountItem::Command {
+                command: NshCommand::Desktop(desktop),
+                ..
+            } = item
+                && let DesktopCommand::SetMenu(Some(items)) = desktop.as_ref()
+            {
+                sink.lock().unwrap().push(items.to_vec());
+            }
+        }
+    });
+
+    in_the_real_window(&mut app)?;
+    open_all_cards(&mut app)?;
+    app.wait_for("role:button[gato]")?;
+    app.press("role:button[gato]")?;
+    app.wait_for("Attach image…")?;
+    let latest_menu = || menus.lock().unwrap().last().cloned().expect("SetMenu");
+
+    // Clean card has Save the card disabled.
+    assert!(!find_action(&latest_menu(), "Save the card").enabled);
+
+    // Replace text with whitespace only: Save the card remains disabled and dispatching it does
+    // not send an invalid SaveCard command or surface an error.
+    app.clear("label:Card source")?;
+    app.type_text("label:Card source", "   ")?;
+    app.wait_for("Unsaved")?;
+    let whitespace_menu = latest_menu();
+    assert!(!find_action(&whitespace_menu, "Save the card").enabled);
+    let save_id = find_action(&whitespace_menu, "Save the card").id;
+    app.engine().control().dispatch_event(
+        ROOT_ID,
+        EventKind::Menu,
+        EventPayload::Map(vec![("id", PayloadValue::Number(f64::from(save_id)))]),
+    );
+    app.wait_for("Unsaved")?;
+    assert!(!app.screen().shows("Not saved"));
+    let reader = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();
+    assert_eq!(reader.snapshot().unwrap().cards[0].markdown, "gato\n---\ncat");
+
+    // Type valid content: Save the card enables and saves cleanly.
+    app.clear("label:Card source")?;
+    app.type_text("label:Card source", "valido\n---\nvalid")?;
+    let valid_menu = latest_menu();
+    assert!(find_action(&valid_menu, "Save the card").enabled);
+    let save_id = find_action(&valid_menu, "Save the card").id;
+    app.engine().control().dispatch_event(
+        ROOT_ID,
+        EventKind::Menu,
+        EventPayload::Map(vec![("id", PayloadValue::Number(f64::from(save_id)))]),
+    );
+    app.wait_for("text:Saved")?;
+    assert_eq!(
+        reader.snapshot().unwrap().cards[0].markdown.trim(),
+        "valido\n---\nvalid"
+    );
     Ok(())
 }

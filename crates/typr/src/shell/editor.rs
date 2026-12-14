@@ -44,8 +44,10 @@ pub(super) struct EditorController {
     attachments: PathBuf,
     /// The stored draft and the card it is for: an editor shows only its own card's draft.
     draft: Rc<RefCell<Option<(Id, String)>>>,
+    /// Bumped whenever `draft` or `fields` changes so reactive menu state tracks save eligibility.
+    draft_version: Signal<u32>,
     save_error: Signal<Option<SharedString>>,
-    save_in_flight: Rc<Cell<bool>>,
+    save_in_flight: Signal<bool>,
     leave_after_save: Rc<Cell<bool>>,
     /// How the open card is shown; resets to a modal on every open.
     presentation: Signal<EditorPresentation>,
@@ -83,34 +85,65 @@ impl EditorController {
         self.info_open.update(|open| *open = !*open);
     }
 
-    /// Saves any pending draft or field edits on the card currently open in `Screen::Editor`.
+    /// Returns whether the open `Screen::Editor` currently has valid, unsaved edits ready to save.
+    pub(super) fn can_save(&self, snapshot: &Snapshot) -> bool {
+        self.draft_version.get();
+        if self.save_in_flight.get() {
+            return false;
+        }
+        let Screen::Editor(id) = self.screen.get() else {
+            return false;
+        };
+        self.pending_save(id, snapshot).is_some()
+    }
+
+    /// Saves any pending valid draft or field edits on the card currently open in `Screen::Editor`.
     pub(super) fn save_active(&self) {
+        if self.save_in_flight.get_untracked() {
+            return;
+        }
         let Screen::Editor(id) = self.screen.get_untracked() else {
             return;
         };
-        let send_save = self.save_dispatcher(id);
-        if let Some((_, rows)) = self
-            .fields
-            .borrow()
-            .as_ref()
-            .filter(|(card, _)| *card == id)
-            .cloned()
-        {
-            send_save(Command::SetFields {
+        let Some(command) = self
+            .snapshot_signal
+            .with_untracked(|snapshot| self.pending_save(id, snapshot))
+        else {
+            return;
+        };
+        self.save_dispatcher(id)(command);
+    }
+
+    fn pending_save(&self, id: Id, snapshot: &Snapshot) -> Option<Command> {
+        let card = snapshot
+            .cards
+            .iter()
+            .find(|card| card.id == id && card.trashed_at.is_none())?;
+        if card.kind == CardKind::Diagram {
+            return None;
+        }
+        if card.template.is_some() {
+            let rows = self
+                .fields
+                .borrow()
+                .as_ref()
+                .filter(|(card_id, _)| *card_id == id)?
+                .1
+                .clone();
+            return (rows != card.fields).then_some(Command::SetFields {
                 card: id,
                 fields: rows,
             });
-            return;
         }
-        if let Some((_, markdown)) = self
+        let markdown = self
             .draft
             .borrow()
             .as_ref()
-            .filter(|(card, _)| *card == id)
-            .cloned()
-        {
-            send_save(Command::SaveCard { id, markdown });
-        }
+            .filter(|(card_id, _)| *card_id == id)?
+            .1
+            .clone();
+        (markdown != card.markdown && typr_core::library::has_content(&markdown))
+            .then_some(Command::SaveCard { id, markdown })
     }
 
     pub(super) fn new(
@@ -129,8 +162,9 @@ impl EditorController {
             sidebar,
             attachments,
             draft: Rc::new(RefCell::new(None)),
+            draft_version: signal(0),
             save_error: signal(None::<SharedString>),
-            save_in_flight: Rc::new(Cell::new(false)),
+            save_in_flight: signal(false),
             leave_after_save: Rc::new(Cell::new(false)),
             presentation: signal(EditorPresentation::Modal),
             mode: signal(EditorMode::Split),
@@ -179,6 +213,7 @@ impl EditorController {
         self.save_in_flight.set(false);
         self.leave_after_save.set(false);
         let draft_done = Rc::clone(&self.draft);
+        let draft_version = self.draft_version;
         let screen = self.screen;
         let presentation = self.presentation;
         let save_error = self.save_error;
@@ -198,12 +233,14 @@ impl EditorController {
                     }
                 };
                 *draft_done.borrow_mut() = loaded.map(|text| (id, text));
+                draft_version.update(|v| *v += 1);
                 presentation.set(shown);
                 screen.set(Screen::Editor(id));
             })),
         );
         if sent.is_none() {
             *self.draft.borrow_mut() = None;
+            self.draft_version.update(|v| *v += 1);
             self.presentation.set(shown);
             self.screen.set(Screen::Editor(id));
         }
@@ -286,6 +323,7 @@ impl EditorController {
     fn reset_view(&self) {
         self.presentation.set(EditorPresentation::Modal);
         *self.fields.borrow_mut() = None;
+        self.draft_version.update(|v| *v += 1);
         // The draft is now another card's, so the inline editor loads its own again.
         self.inline_asked.set(None);
     }
@@ -311,6 +349,7 @@ impl EditorController {
         self.reset_view();
         self.history.set(Vec::new());
         *self.draft.borrow_mut() = None;
+        self.draft_version.update(|v| *v += 1);
         self.save_error.set(None);
         self.save_in_flight.set(false);
         self.leave_after_save.set(false);
@@ -337,15 +376,17 @@ impl EditorController {
             self.inline_asked.set(Some(id));
             self.inline_ready.set(None);
             self.load_history(id);
-            let (draft, ready, asked) = (
+            let (draft, ready, asked, draft_version) = (
                 Rc::clone(&self.draft),
                 self.inline_ready,
                 Rc::clone(&self.inline_asked),
+                self.draft_version,
             );
             let load = move |text: Option<String>| {
                 // A newer choice or a modal open has taken the draft since: drop this answer.
                 if asked.get() == Some(id) {
                     *draft.borrow_mut() = text.map(|text| (id, text));
+                    draft_version.update(|v| *v += 1);
                     ready.set(Some(id));
                 }
             };
@@ -495,6 +536,7 @@ impl EditorController {
             .on_toggle_info(move || info_open.update(|open| *open = !*open))
             .on_fields({
                 let fields = Rc::clone(&self.fields);
+                let draft_version = self.draft_version;
                 move |values: &editor::FieldValues| {
                     *fields.borrow_mut() = Some((
                         id,
@@ -504,6 +546,7 @@ impl EditorController {
                             .map(|field| (field.name.clone(), field.value.clone()))
                             .collect(),
                     ));
+                    draft_version.update(|v| *v += 1);
                 }
             })
             .on_move({
@@ -600,9 +643,11 @@ impl EditorController {
             .on_draft({
                 let bridge = self.bridge.clone();
                 let draft_ref = Rc::clone(&self.draft);
+                let draft_version = self.draft_version;
                 move |draft: &editor::CardText| {
                     save_error.set(None);
                     *draft_ref.borrow_mut() = Some((id, draft.text.clone()));
+                    draft_version.update(|v| *v += 1);
                     bridge.quiet_apply(Command::SetDraft {
                         card: id,
                         text: Some(draft.text.clone()),
@@ -610,7 +655,7 @@ impl EditorController {
                 }
             })
             .on_leave({
-                let save_in_flight = Rc::clone(&self.save_in_flight);
+                let save_in_flight = self.save_in_flight;
                 let leave_after_save = Rc::clone(&self.leave_after_save);
                 let screen = self.screen;
                 let this = self.clone();
@@ -618,7 +663,7 @@ impl EditorController {
                     if inline {
                         return;
                     }
-                    if save_in_flight.get() {
+                    if save_in_flight.get_untracked() {
                         leave_after_save.set(true);
                     } else if save_error.get_untracked().is_none() {
                         screen.set(this.return_screen());
@@ -629,6 +674,7 @@ impl EditorController {
                 let bridge = self.bridge.clone();
                 let draft_ref = Rc::clone(&self.draft);
                 let fields = Rc::clone(&self.fields);
+                let draft_version = self.draft_version;
                 let screen = self.screen;
                 let this = self.clone();
                 move || {
@@ -636,6 +682,7 @@ impl EditorController {
                     // Discarding drops the stored draft, so the next open is the card.
                     *draft_ref.borrow_mut() = None;
                     *fields.borrow_mut() = None;
+                    draft_version.update(|v| *v += 1);
                     bridge.quiet_apply(Command::SetDraft {
                         card: id,
                         text: None,
@@ -646,12 +693,14 @@ impl EditorController {
             .on_delete({
                 let bridge = self.bridge.clone();
                 let draft_ref = Rc::clone(&self.draft);
+                let draft_version = self.draft_version;
                 let leave_after_save = Rc::clone(&self.leave_after_save);
                 let screen = self.screen;
                 let this = self.clone();
                 move || {
                     tracing::info!(card = id, "trashing card from editor");
                     *draft_ref.borrow_mut() = None;
+                    draft_version.update(|v| *v += 1);
                     save_error.set(None);
                     leave_after_save.set(false);
                     bridge.quiet_apply(Command::SetDraft {
@@ -749,17 +798,18 @@ impl EditorController {
 
     fn save_dispatcher(&self, id: Id) -> Rc<dyn Fn(Command)> {
         let bridge = self.bridge.clone();
-        let save_in_flight = Rc::clone(&self.save_in_flight);
+        let save_in_flight = self.save_in_flight;
         let leave_after_save = Rc::clone(&self.leave_after_save);
         let draft_ref = Rc::clone(&self.draft);
         let fields = Rc::clone(&self.fields);
+        let draft_version = self.draft_version;
         let save_error = self.save_error;
         let screen = self.screen;
         let this = self.clone();
         Rc::new(move |command: Command| {
             save_in_flight.set(true);
             save_error.set(None);
-            let save_in_flight_done = Rc::clone(&save_in_flight);
+            let save_in_flight_done = save_in_flight;
             let leave_after_save_done = Rc::clone(&leave_after_save);
             let draft_done = Rc::clone(&draft_ref);
             let fields_done = Rc::clone(&fields);
@@ -779,6 +829,7 @@ impl EditorController {
                                 .is_some_and(|(card, _)| *card == id)
                             {
                                 *draft_done.borrow_mut() = None;
+                                draft_version.update(|v| *v += 1);
                             }
                             if fields_done
                                 .borrow()
@@ -786,6 +837,7 @@ impl EditorController {
                                 .is_some_and(|(card, _)| *card == id)
                             {
                                 *fields_done.borrow_mut() = None;
+                                draft_version.update(|v| *v += 1);
                             }
                             if leave_after_save_done.replace(false) {
                                 screen.set(this.return_screen());

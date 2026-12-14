@@ -277,6 +277,8 @@ pub fn shell_over(
         study_ctl.clone(),
         state,
         screen,
+        stopped,
+        Rc::clone(&is_overlay_active),
         selection,
         settings_open,
         palette_open,
@@ -361,25 +363,34 @@ pub fn shell_over(
     });
     let tiles_empty = computed(move || tiles.with(Vec::is_empty));
     {
+        let menu_editor = editor_ctl.clone();
         let menu_state = computed(move || {
             let current_screen = screen.get();
-            let blocked = overlay_open.get();
             let selected_key = state.selected_key();
-            let (due, new) = snapshot_signal.with(|snapshot| {
+            let (due, new, editor_can_save) = snapshot_signal.with(|snapshot| {
                 let (due, new) =
                     review_counts(snapshot, selected_key.as_deref(), SystemClock.now_ms());
-                (due, new.min(snapshot.settings.new_per_day as usize))
+                (
+                    due,
+                    new.min(snapshot.settings.new_per_day as usize),
+                    menu_editor.can_save(snapshot),
+                )
             });
+            let screen_is_library = matches!(current_screen, Screen::Library);
+            let screen_is_dashboard = matches!(current_screen, Screen::Dashboard);
+            let screen_is_study = matches!(current_screen, Screen::Study(_));
+            let screen_is_editor = matches!(current_screen, Screen::Editor(_));
             self::menu::MenuState {
-                screen_is_study: !blocked && matches!(current_screen, Screen::Study(_)),
-                screen_is_editor: !blocked && matches!(current_screen, Screen::Editor(_)),
-                has_selection: !blocked
-                    && matches!(current_screen, Screen::Library)
-                    && selection.get().is_some(),
-                has_due: !blocked && !matches!(current_screen, Screen::Trash) && due > 0,
-                has_new: !blocked && !matches!(current_screen, Screen::Trash) && new > 0,
-                can_cram: !blocked
-                    && matches!(current_screen, Screen::Library)
+                overlay_open: overlay_open.get(),
+                screen_is_library,
+                screen_is_dashboard,
+                screen_is_study,
+                screen_is_editor,
+                editor_can_save,
+                has_selection: screen_is_library && selection.get().is_some(),
+                has_due: (screen_is_library || screen_is_dashboard) && due > 0,
+                has_new: (screen_is_library || screen_is_dashboard) && new > 0,
+                can_cram: screen_is_library
                     && can_cram(selected_key.as_deref())
                     && !tiles_empty.get(),
                 library_open: !stopped.get(),
@@ -1134,6 +1145,8 @@ fn command_runner(
     study: StudyController,
     state: Sidebar,
     screen: Signal<Screen>,
+    stopped: Signal<bool>,
+    is_overlay_active: Rc<dyn Fn() -> bool>,
     selection: Signal<Option<Id>>,
     settings_open: Signal<bool>,
     palette_open: Signal<bool>,
@@ -1143,56 +1156,63 @@ fn command_runner(
     insert_card: Rc<dyn Fn(Id, bool)>,
 ) -> Rc<dyn Fn(Key)> {
     Rc::new(move |command: Key| {
+        if is_overlay_active() {
+            return;
+        }
+        let current = screen.get_untracked();
+        let library_open = !stopped.get_untracked();
+        let in_library = matches!(current, Screen::Library);
+        let in_dashboard = matches!(current, Screen::Dashboard);
+        let in_study = matches!(current, Screen::Study(_));
+        let in_editor = matches!(current, Screen::Editor(_));
         tracing::debug!(command = command.name(), "keymap command");
         match command {
-            Key::StartDueSession => study.start(Queue::Due, deck_on_screen(state)),
-            Key::StartNewSession => study.start(Queue::New, deck_on_screen(state)),
-            Key::CramSession => cram(),
-            Key::NewCard => editor.new_card(state),
-            Key::DeleteCard => nav.delete_card(),
-            Key::EditCard => {
-                if let Some(id) = selection.get_untracked() {
-                    editor.open(id);
-                }
-            }
-            Key::Save => editor.save_active(),
-            Key::ToggleHistory => editor.toggle_info(),
-            Key::Reveal => study.reveal(),
-            Key::GradeRemembered => study.grade_active(Grade::Remembered),
-            Key::GradeForgot => study.grade_active(Grade::Forgot),
-            Key::Forward => study.forward(),
-            Key::Back => study.backward(),
-            Key::Shuffle => study.shuffle(),
-            Key::Leave => match screen.get_untracked() {
-                Screen::Study(_) => study.leave(),
-                Screen::Editor(_) => editor.dismiss(),
-                _ => {}
-            },
-            Key::AddCardBelow | Key::AddCardAbove => {
-                if let Some(id) = selection.get_untracked() {
-                    insert_card(id, command == Key::AddCardBelow);
-                }
-            }
-            Key::MoveCardUp | Key::MoveCardDown => {
-                if let Some(id) = selection.get_untracked() {
-                    nav.shift(id, command == Key::MoveCardUp);
-                }
-            }
-            Key::FocusSearch => nav.focus_search(),
-            Key::SelectionNext => nav.step(1),
-            Key::SelectionPrevious => nav.step(-1),
-            Key::SelectionFirst => nav.select_end(true),
-            Key::SelectionLast => nav.select_end(false),
             Key::Settings => settings_open.set(true),
             Key::ShowPalette => palette_open.update(|open| *open = !*open),
             Key::ShowShortcuts => panel_open.update(|open| *open = !*open),
             Key::ToggleSidebar => sidebar_open.update(|open| *open = !*open),
-            Key::PreviewCard
-            | Key::AddRectangle
-            | Key::WiderRectangle
-            | Key::NarrowerRectangle
-            | Key::TallerRectangle
-            | Key::ShorterRectangle => {}
+            Key::StartDueSession if library_open && (in_library || in_dashboard) => {
+                study.start(Queue::Due, deck_on_screen(state));
+            }
+            Key::StartNewSession if library_open && (in_library || in_dashboard) => {
+                study.start(Queue::New, deck_on_screen(state));
+            }
+            Key::NewCard if library_open && (in_library || in_dashboard) => {
+                editor.new_card(state);
+            }
+            Key::CramSession if library_open && in_library => cram(),
+            Key::DeleteCard if library_open && in_library => nav.delete_card(),
+            Key::EditCard if library_open && in_library => {
+                if let Some(id) = selection.get_untracked() {
+                    editor.open(id);
+                }
+            }
+            Key::AddCardBelow | Key::AddCardAbove if library_open && in_library => {
+                if let Some(id) = selection.get_untracked() {
+                    insert_card(id, command == Key::AddCardBelow);
+                }
+            }
+            Key::MoveCardUp | Key::MoveCardDown if library_open && in_library => {
+                if let Some(id) = selection.get_untracked() {
+                    nav.shift(id, command == Key::MoveCardUp);
+                }
+            }
+            Key::FocusSearch if library_open && in_library => nav.focus_search(),
+            Key::SelectionNext if library_open && in_library => nav.step(1),
+            Key::SelectionPrevious if library_open && in_library => nav.step(-1),
+            Key::SelectionFirst if library_open && in_library => nav.select_end(true),
+            Key::SelectionLast if library_open && in_library => nav.select_end(false),
+            Key::Save if library_open && in_editor => editor.save_active(),
+            Key::ToggleHistory if in_editor => editor.toggle_info(),
+            Key::Reveal if in_study => study.reveal(),
+            Key::GradeRemembered if in_study => study.grade_active(Grade::Remembered),
+            Key::GradeForgot if in_study => study.grade_active(Grade::Forgot),
+            Key::Forward if in_study => study.forward(),
+            Key::Back if in_study => study.backward(),
+            Key::Shuffle if in_study => study.shuffle(),
+            Key::Leave if in_study => study.leave(),
+            Key::Leave if in_editor => editor.dismiss(),
+            _ => {}
         }
     })
 }

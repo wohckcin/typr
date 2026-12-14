@@ -12,8 +12,12 @@ use crate::pages::keymap::keystroke;
 /// Reactive shell state driving which application menu items are enabled or checked.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MenuState {
+    pub overlay_open: bool,
+    pub screen_is_library: bool,
+    pub screen_is_dashboard: bool,
     pub screen_is_study: bool,
     pub screen_is_editor: bool,
+    pub editor_can_save: bool,
     pub has_selection: bool,
     pub has_due: bool,
     pub has_new: bool,
@@ -97,9 +101,13 @@ fn command_item(surface: Surface, command: Command, enabled: bool) -> SpecItem {
 }
 
 fn menu_specs(state: &MenuState) -> Vec<SubmenuSpec> {
-    let in_library = !state.screen_is_study && !state.screen_is_editor;
-    let can_study_start = state.library_open && in_library;
-    let can_act_on_card = state.library_open && state.has_selection && in_library;
+    let unobstructed = !state.overlay_open;
+    let on_library = unobstructed && state.screen_is_library;
+    let on_dashboard = unobstructed && state.screen_is_dashboard;
+    let on_study = unobstructed && state.screen_is_study;
+    let on_editor = unobstructed && state.screen_is_editor;
+    let can_study_start = state.library_open && (on_library || on_dashboard);
+    let can_act_on_card = state.library_open && state.has_selection && on_library;
 
     vec![
         SubmenuSpec {
@@ -111,7 +119,7 @@ fn menu_specs(state: &MenuState) -> Vec<SubmenuSpec> {
                     command: Command::Settings,
                     label: "Settings…",
                     shortcut: Some("mod+,".to_owned()),
-                    enabled: true,
+                    enabled: unobstructed,
                     checked: None,
                     when: When::Auto,
                 },
@@ -143,11 +151,11 @@ fn menu_specs(state: &MenuState) -> Vec<SubmenuSpec> {
                     label: "Toggle Sidebar",
                     shortcut: chord_of(Surface::Library, Command::ToggleSidebar)
                         .map(chord_to_shortcut_str),
-                    enabled: true,
+                    enabled: unobstructed,
                     checked: Some(state.sidebar_open),
                     when: When::Auto,
                 },
-                command_item(Surface::Library, Command::ShowPalette, true),
+                command_item(Surface::Library, Command::ShowPalette, unobstructed),
                 SpecItem::Separator,
                 SpecItem::Role(MenuRole::ToggleFullScreen),
             ],
@@ -168,40 +176,28 @@ fn menu_specs(state: &MenuState) -> Vec<SubmenuSpec> {
                 command_item(
                     Surface::Library,
                     Command::CramSession,
-                    can_study_start && state.can_cram,
+                    state.library_open && on_library && state.can_cram,
                 ),
                 SpecItem::Separator,
-                command_item(Surface::Session, Command::Reveal, state.screen_is_study),
-                command_item(
-                    Surface::Session,
-                    Command::GradeRemembered,
-                    state.screen_is_study,
-                ),
-                command_item(
-                    Surface::Session,
-                    Command::GradeForgot,
-                    state.screen_is_study,
-                ),
-                command_item(Surface::Session, Command::Forward, state.screen_is_study),
-                command_item(Surface::Session, Command::Back, state.screen_is_study),
-                command_item(Surface::Session, Command::Shuffle, state.screen_is_study),
-                command_item(Surface::Session, Command::Leave, state.screen_is_study),
+                command_item(Surface::Session, Command::Reveal, on_study),
+                command_item(Surface::Session, Command::GradeRemembered, on_study),
+                command_item(Surface::Session, Command::GradeForgot, on_study),
+                command_item(Surface::Session, Command::Forward, on_study),
+                command_item(Surface::Session, Command::Back, on_study),
+                command_item(Surface::Session, Command::Shuffle, on_study),
+                command_item(Surface::Session, Command::Leave, on_study),
             ],
         },
         SubmenuSpec {
             title: "Cards",
             items: vec![
-                command_item(
-                    Surface::Library,
-                    Command::NewCard,
-                    state.library_open && in_library,
-                ),
+                command_item(Surface::Library, Command::NewCard, can_study_start),
                 command_item(Surface::Library, Command::EditCard, can_act_on_card),
                 command_item(Surface::Library, Command::PreviewCard, false),
                 command_item(
                     Surface::Editor,
                     Command::Save,
-                    state.library_open && state.screen_is_editor,
+                    state.library_open && on_editor && state.editor_can_save,
                 ),
                 command_item(Surface::Library, Command::DeleteCard, can_act_on_card),
                 SpecItem::Separator,
@@ -213,43 +209,35 @@ fn menu_specs(state: &MenuState) -> Vec<SubmenuSpec> {
                 command_item(
                     Surface::Library,
                     Command::FocusSearch,
-                    state.library_open && in_library,
+                    state.library_open && on_library,
                 ),
-                command_item(Surface::Library, Command::SelectionNext, in_library),
-                command_item(Surface::Library, Command::SelectionPrevious, in_library),
-                command_item(Surface::Library, Command::SelectionFirst, in_library),
-                command_item(Surface::Library, Command::SelectionLast, in_library),
+                command_item(
+                    Surface::Library,
+                    Command::SelectionNext,
+                    state.library_open && on_library,
+                ),
+                command_item(
+                    Surface::Library,
+                    Command::SelectionPrevious,
+                    state.library_open && on_library,
+                ),
+                command_item(
+                    Surface::Library,
+                    Command::SelectionFirst,
+                    state.library_open && on_library,
+                ),
+                command_item(
+                    Surface::Library,
+                    Command::SelectionLast,
+                    state.library_open && on_library,
+                ),
                 SpecItem::Separator,
-                command_item(
-                    Surface::Editor,
-                    Command::ToggleHistory,
-                    state.screen_is_editor,
-                ),
-                command_item(
-                    Surface::Editor,
-                    Command::AddRectangle,
-                    state.screen_is_editor,
-                ),
-                command_item(
-                    Surface::Editor,
-                    Command::WiderRectangle,
-                    state.screen_is_editor,
-                ),
-                command_item(
-                    Surface::Editor,
-                    Command::NarrowerRectangle,
-                    state.screen_is_editor,
-                ),
-                command_item(
-                    Surface::Editor,
-                    Command::TallerRectangle,
-                    state.screen_is_editor,
-                ),
-                command_item(
-                    Surface::Editor,
-                    Command::ShorterRectangle,
-                    state.screen_is_editor,
-                ),
+                command_item(Surface::Editor, Command::ToggleHistory, on_editor),
+                command_item(Surface::Editor, Command::AddRectangle, on_editor),
+                command_item(Surface::Editor, Command::WiderRectangle, on_editor),
+                command_item(Surface::Editor, Command::NarrowerRectangle, on_editor),
+                command_item(Surface::Editor, Command::TallerRectangle, on_editor),
+                command_item(Surface::Editor, Command::ShorterRectangle, on_editor),
             ],
         },
         SubmenuSpec {
@@ -263,7 +251,11 @@ fn menu_specs(state: &MenuState) -> Vec<SubmenuSpec> {
         },
         SubmenuSpec {
             title: "Help",
-            items: vec![command_item(Surface::Library, Command::ShowShortcuts, true)],
+            items: vec![command_item(
+                Surface::Library,
+                Command::ShowShortcuts,
+                unobstructed,
+            )],
         },
     ]
 }
