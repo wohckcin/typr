@@ -78,6 +78,41 @@ impl EditorController {
         self.leave_request.update(|asked| *asked += 1);
     }
 
+    /// Toggles the open card's info/history drawer.
+    pub(super) fn toggle_info(&self) {
+        self.info_open.update(|open| *open = !*open);
+    }
+
+    /// Saves any pending draft or field edits on the card currently open in `Screen::Editor`.
+    pub(super) fn save_active(&self) {
+        let Screen::Editor(id) = self.screen.get_untracked() else {
+            return;
+        };
+        let send_save = self.save_dispatcher(id);
+        if let Some((_, rows)) = self
+            .fields
+            .borrow()
+            .as_ref()
+            .filter(|(card, _)| *card == id)
+            .cloned()
+        {
+            send_save(Command::SetFields {
+                card: id,
+                fields: rows,
+            });
+            return;
+        }
+        if let Some((_, markdown)) = self
+            .draft
+            .borrow()
+            .as_ref()
+            .filter(|(card, _)| *card == id)
+            .cloned()
+        {
+            send_save(Command::SaveCard { id, markdown });
+        }
+    }
+
     pub(super) fn new(
         bridge: StoreBridge,
         snapshot_signal: Signal<Snapshot>,

@@ -252,6 +252,126 @@ impl StudyController {
         self.last_cram.get_untracked()
     }
 
+    /// Reveals the active prompt in the open study session.
+    pub(super) fn reveal(&self) {
+        if let Screen::Study(session) = self.screen.get_untracked() {
+            session.borrow_mut().reveal();
+            self.version.update(|v| *v += 1);
+        }
+    }
+
+    /// Grades the active prompt in the open study session (cram locally, or through the store).
+    pub(super) fn grade_active(&self, grade: Grade) {
+        let Screen::Study(session) = self.screen.get_untracked() else {
+            return;
+        };
+        let sent = session.borrow_mut().grade(grade);
+        if let Some((id, key, grade)) = sent {
+            if session.borrow().mode() == typr_core::session::Mode::Cram {
+                session.borrow_mut().answer_here();
+            } else {
+                match self.grade_entry(&session, id, key, grade) {
+                    Some(command_id) => {
+                        self.refused.set(false);
+                        session.borrow_mut().sent(command_id);
+                    }
+                    None => {
+                        self.refused.set(true);
+                        session.borrow_mut().refuse(0);
+                    }
+                }
+            }
+            self.version.update(|v| *v += 1);
+        }
+    }
+
+    /// Steps forward in the active study session.
+    pub(super) fn forward(&self) {
+        if let Screen::Study(session) = self.screen.get_untracked() {
+            session.borrow_mut().forward();
+            self.version.update(|v| *v += 1);
+        }
+    }
+
+    /// Steps backward in the active study session.
+    pub(super) fn backward(&self) {
+        if let Screen::Study(session) = self.screen.get_untracked() {
+            session.borrow_mut().backward();
+            self.version.update(|v| *v += 1);
+        }
+    }
+
+    /// Reshuffles the remaining queue of the active study session.
+    pub(super) fn shuffle(&self) {
+        if let Screen::Study(session) = self.screen.get_untracked() {
+            session.borrow_mut().reshuffle(SystemClock.now_ms() as u64);
+            self.version.update(|v| *v += 1);
+        }
+    }
+
+    /// Exits the active study session back to the selected sidebar scope.
+    pub(super) fn leave(&self) {
+        if matches!(self.screen.get_untracked(), Screen::Study(_)) {
+            self.screen
+                .set(screen_for_key(self.sidebar.selected_key().as_ref()));
+            self.bridge.reopen_if_stale();
+        }
+    }
+
+    fn grade_entry(
+        &self,
+        session: &Rc<RefCell<Session>>,
+        card: Id,
+        key: String,
+        grade: Grade,
+    ) -> Option<u64> {
+        tracing::debug!(card, key = %key, ?grade, "study card graded");
+        let command = Command::Grade {
+            card,
+            key,
+            grade,
+            duration_ms: None,
+        };
+        let session_done = Rc::clone(session);
+        let bridge_ack = self.bridge.clone();
+        let refused = self.refused;
+        let version = self.version;
+        let screen = self.screen;
+        let id_cell = Rc::new(Cell::new(0_u64));
+        let id_for_done = Rc::clone(&id_cell);
+        let sent = self.bridge.submit(
+            command,
+            false,
+            Some(Box::new(move |result| {
+                let cmd_id = id_for_done.get();
+                match result {
+                    Ok(_) => {
+                        refused.set(false);
+                        session_done
+                            .borrow_mut()
+                            .acknowledge(cmd_id, SystemClock.now_ms());
+                    }
+                    Err(_) => {
+                        refused.set(true);
+                        session_done.borrow_mut().refuse(cmd_id);
+                    }
+                }
+                version.update(|v| *v += 1);
+                // Grades do not republish, so the summary's due count (or Dashboard if
+                // left mid-grade) is stale until this.
+                if session_done.borrow().finished()
+                    || !matches!(screen.get_untracked(), Screen::Study(_))
+                {
+                    bridge_ack.reopen();
+                }
+            })),
+        );
+        if let Some(cmd_id) = sent {
+            id_cell.set(cmd_id);
+        }
+        sent
+    }
+
     /// Renders an active study session wired to async grading through the store worker.
     pub(super) fn render(
         &self,
@@ -279,68 +399,21 @@ impl StudyController {
             },
             blocked: Rc::clone(&self.blocked),
         };
-        let bridge = self.bridge.clone();
-        let bridge_leave = self.bridge.clone();
-        let bridge_ack = self.bridge.clone();
+        let this = self.clone();
+        let leave_this = self.clone();
         let session_for_grade = Rc::clone(&session);
-        let version = self.version;
-        let refused = self.refused;
-        let screen = self.screen;
-        let sidebar = self.sidebar;
         let settings_open = self.settings_open;
         study_async(
             session,
-            version,
-            refused,
+            self.version,
+            self.refused,
             review,
             move |card: Id, key: String, grade: Grade| {
-                tracing::debug!(card, key = %key, ?grade, "study card graded");
-                let command = Command::Grade {
-                    card,
-                    key,
-                    grade,
-                    duration_ms: None,
-                };
-                let session_done = Rc::clone(&session_for_grade);
-                let bridge_ack = bridge_ack.clone();
-                let id_cell = Rc::new(Cell::new(0_u64));
-                let id_for_done = Rc::clone(&id_cell);
-                let sent = bridge.submit(
-                    command,
-                    false,
-                    Some(Box::new(move |result| {
-                        let cmd_id = id_for_done.get();
-                        match result {
-                            Ok(_) => {
-                                refused.set(false);
-                                session_done
-                                    .borrow_mut()
-                                    .acknowledge(cmd_id, SystemClock.now_ms());
-                            }
-                            Err(_) => {
-                                refused.set(true);
-                                session_done.borrow_mut().refuse(cmd_id);
-                            }
-                        }
-                        version.update(|v| *v += 1);
-                        // Grades do not republish, so the summary's due count (or Dashboard if
-                        // left mid-grade) is stale until this.
-                        if session_done.borrow().finished()
-                            || !matches!(screen.get_untracked(), Screen::Study(_))
-                        {
-                            bridge_ack.reopen();
-                        }
-                    })),
-                );
-                if let Some(cmd_id) = sent {
-                    id_cell.set(cmd_id);
-                }
-                sent
+                this.grade_entry(&session_for_grade, card, key, grade)
             },
             move || {
                 tracing::debug!("leaving study session");
-                screen.set(screen_for_key(sidebar.selected_key().as_ref()));
-                bridge_leave.reopen_if_stale();
+                leave_this.leave();
             },
             move || settings_open.set(true),
         )

@@ -5237,3 +5237,496 @@ fn empty_library_offers_new_card_action() -> Result<(), String> {
     app.wait_for("Attach image…")?;
     Ok(())
 }
+
+#[test]
+fn application_menu_covers_every_keymap_command_and_standard_roles() {
+    use nsh_core::desktop::MenuRole;
+    use nsh_core::keymap::When;
+    use typr::keymap::{ALL, Command, Surface, chord_of};
+    use typr::shell::menu::{
+        MenuDescriptor, MenuState, chord_to_shortcut_str, describe_application_menu,
+    };
+
+    let library_state = MenuState {
+        screen_is_study: false,
+        screen_is_editor: false,
+        has_selection: true,
+        has_due: true,
+        has_new: true,
+        can_cram: true,
+        library_open: true,
+        sidebar_open: true,
+    };
+    let descriptors: Vec<MenuDescriptor> = describe_application_menu(&library_state);
+
+    let mut top_menus: Vec<&str> = Vec::new();
+    for desc in &descriptors {
+        if top_menus.last().copied() != Some(desc.menu) {
+            top_menus.push(desc.menu);
+        }
+    }
+    assert_eq!(
+        top_menus,
+        vec!["typr", "Edit", "View", "Study", "Cards", "Window", "Help"]
+    );
+
+    fn find_cmd(list: &[MenuDescriptor], cmd: Command) -> &MenuDescriptor {
+        list.iter()
+            .find(|d| d.command == Some(cmd))
+            .unwrap_or_else(|| panic!("missing menu descriptor for {cmd:?}"))
+    }
+    fn find_role(list: &[MenuDescriptor], role: MenuRole) -> &MenuDescriptor {
+        list.iter()
+            .find(|d| d.role == Some(role))
+            .unwrap_or_else(|| panic!("missing menu descriptor for role {role:?}"))
+    }
+
+    // Every command in typr::keymap::ALL appears with its shortcut string.
+    for &cmd in ALL {
+        let desc = find_cmd(&descriptors, cmd);
+        let expected_shortcut = if cmd == Command::Settings {
+            "mod+,".to_owned()
+        } else {
+            let chord = chord_of(Surface::Library, cmd)
+                .or_else(|| chord_of(Surface::Session, cmd))
+                .or_else(|| chord_of(Surface::Editor, cmd))
+                .unwrap_or_else(|| panic!("no chord for {cmd:?}"));
+            chord_to_shortcut_str(chord)
+        };
+        assert_eq!(
+            desc.shortcut.as_deref(),
+            Some(expected_shortcut.as_str()),
+            "shortcut mismatch for {cmd:?}"
+        );
+        // Review Focus #4 (R5): every non-mod shortcut uses When::NotEditing.
+        if !expected_shortcut.starts_with("mod+") {
+            assert_eq!(
+                desc.when,
+                When::NotEditing,
+                "single/non-mod shortcut {expected_shortcut:?} for {cmd:?} must use When::NotEditing"
+            );
+        } else {
+            assert!(
+                matches!(desc.when, When::Auto | When::Always),
+                "mod shortcut {expected_shortcut:?} for {cmd:?} should allow global dispatch"
+            );
+        }
+    }
+
+    // Standard macOS roles and items.
+    let about = find_role(&descriptors, MenuRole::About);
+    assert_eq!(about.menu, "typr");
+    let settings = find_cmd(&descriptors, Command::Settings);
+    assert_eq!(settings.menu, "typr");
+    assert_eq!(settings.label, "Settings…");
+    assert_eq!(settings.shortcut.as_deref(), Some("mod+,"));
+    for role in [
+        MenuRole::Hide,
+        MenuRole::HideOthers,
+        MenuRole::ShowAll,
+        MenuRole::Quit,
+    ] {
+        assert_eq!(find_role(&descriptors, role).menu, "typr");
+    }
+    for role in [
+        MenuRole::Undo,
+        MenuRole::Redo,
+        MenuRole::Cut,
+        MenuRole::Copy,
+        MenuRole::Paste,
+        MenuRole::SelectAll,
+    ] {
+        assert_eq!(find_role(&descriptors, role).menu, "Edit");
+    }
+    assert_eq!(find_cmd(&descriptors, Command::ToggleSidebar).menu, "View");
+    assert_eq!(find_cmd(&descriptors, Command::ShowPalette).menu, "View");
+    assert_eq!(
+        find_role(&descriptors, MenuRole::ToggleFullScreen).menu,
+        "View"
+    );
+    for role in [MenuRole::Minimize, MenuRole::Zoom, MenuRole::Close] {
+        assert_eq!(find_role(&descriptors, role).menu, "Window");
+    }
+    let shortcuts = find_cmd(&descriptors, Command::ShowShortcuts);
+    assert_eq!(shortcuts.menu, "Help");
+    assert_eq!(shortcuts.label, "Keyboard shortcuts");
+
+    // Enabled state transitions across MenuState.
+    assert!(find_cmd(&descriptors, Command::StartNewSession).enabled);
+    assert!(find_cmd(&descriptors, Command::StartDueSession).enabled);
+    assert!(find_cmd(&descriptors, Command::EditCard).enabled);
+    assert!(!find_cmd(&descriptors, Command::Reveal).enabled);
+    assert!(!find_cmd(&descriptors, Command::Save).enabled);
+    assert!(!find_cmd(&descriptors, Command::PreviewCard).enabled);
+
+    let no_new_no_sel = describe_application_menu(&MenuState {
+        has_new: false,
+        has_due: false,
+        has_selection: false,
+        ..library_state.clone()
+    });
+    assert!(!find_cmd(&no_new_no_sel, Command::StartNewSession).enabled);
+    assert!(!find_cmd(&no_new_no_sel, Command::StartDueSession).enabled);
+    assert!(!find_cmd(&no_new_no_sel, Command::EditCard).enabled);
+
+    let closed_lib = describe_application_menu(&MenuState {
+        library_open: false,
+        ..library_state.clone()
+    });
+    assert!(!find_cmd(&closed_lib, Command::StartNewSession).enabled);
+    assert!(!find_cmd(&closed_lib, Command::NewCard).enabled);
+
+    let study_state = describe_application_menu(&MenuState {
+        screen_is_study: true,
+        ..library_state.clone()
+    });
+    for cmd in [
+        Command::Reveal,
+        Command::GradeRemembered,
+        Command::GradeForgot,
+        Command::Forward,
+        Command::Back,
+        Command::Shuffle,
+        Command::Leave,
+    ] {
+        assert!(find_cmd(&study_state, cmd).enabled, "{cmd:?} in Study");
+    }
+    assert!(!find_cmd(&study_state, Command::StartDueSession).enabled);
+    assert!(!find_cmd(&study_state, Command::NewCard).enabled);
+
+    let editor_state = describe_application_menu(&MenuState {
+        screen_is_editor: true,
+        ..library_state
+    });
+    for cmd in [
+        Command::Save,
+        Command::ToggleHistory,
+        Command::AddRectangle,
+        Command::WiderRectangle,
+        Command::NarrowerRectangle,
+        Command::TallerRectangle,
+        Command::ShorterRectangle,
+    ] {
+        assert!(find_cmd(&editor_state, cmd).enabled, "{cmd:?} in Editor");
+    }
+    assert!(!find_cmd(&editor_state, Command::StartDueSession).enabled);
+    assert!(!find_cmd(&editor_state, Command::NewCard).enabled);
+}
+
+#[test]
+fn application_menu_emits_set_menu_reactively_and_triggers_actions() -> Result<(), String> {
+    use nsh_core::{
+        Command as NshCommand, EventKind, EventPayload, MountItem, PayloadValue, ROOT_ID,
+        desktop::{DesktopCommand, Key as DesktopKey, MenuAction, MenuItem, MenuRole, Shortcut},
+        keymap::When,
+    };
+    use std::sync::{Arc, Mutex};
+
+    fn find_submenu<'a>(items: &'a [MenuItem], title: &str) -> &'a [MenuItem] {
+        items
+            .iter()
+            .find_map(|item| match item {
+                MenuItem::Submenu { label, items, .. } if label == title => Some(items.as_slice()),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("missing submenu {title:?}"))
+    }
+
+    fn find_action<'a>(items: &'a [MenuItem], wanted: &str) -> &'a MenuAction {
+        items
+            .iter()
+            .find_map(|item| match item {
+                MenuItem::Action(action) if action.label == wanted => Some(action),
+                MenuItem::Submenu { items, .. } => items.iter().find_map(|sub| match sub {
+                    MenuItem::Action(action) if action.label == wanted => Some(action),
+                    _ => None,
+                }),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("missing menu action {wanted:?}"))
+    }
+
+    fn has_role(items: &[MenuItem], role: MenuRole) -> bool {
+        items.iter().any(|item| match item {
+            MenuItem::Action(action) => action.role == Some(role),
+            MenuItem::Submenu { items, .. } => has_role(items, role),
+            MenuItem::Separator => false,
+        })
+    }
+
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = due_library_on_disk("app-menu-reactive");
+    {
+        let db = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();
+        let deck = db.snapshot().unwrap().decks[0].id;
+        db.apply(
+            &typr_core::store::Command::CreateCard {
+                deck,
+                markdown: "nuevo\n---\nnew".to_owned(),
+            },
+            0,
+        )
+        .unwrap();
+    }
+
+    unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
+    let mut config = EngineConfig::new(Root::of::<typr::shell::App>());
+    config.environment.os = nsh_core::platform::Os::MacOs;
+    config.environment.idiom = nsh_core::platform::Idiom::Desktop;
+    let mut app = Headless::start(config).unwrap();
+
+    let menus: Arc<Mutex<Vec<Vec<MenuItem>>>> = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&menus);
+    app.observe(move |_, batch| {
+        for item in &batch.items {
+            if let MountItem::Command {
+                command: NshCommand::Desktop(desktop),
+                ..
+            } = item
+                && let DesktopCommand::SetMenu(Some(items)) = desktop.as_ref()
+            {
+                sink.lock().unwrap().push(items.to_vec());
+            }
+        }
+    });
+
+    in_the_real_window(&mut app)?;
+    app.wait_for("Reviewed today")?;
+
+    let latest_menu = || -> Vec<MenuItem> {
+        menus
+            .lock()
+            .unwrap()
+            .last()
+            .cloned()
+            .expect("SetMenu command was emitted")
+    };
+
+    let initial = latest_menu();
+    let titles: Vec<&str> = initial
+        .iter()
+        .filter_map(|item| match item {
+            MenuItem::Submenu { label, .. } => Some(label.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        titles,
+        vec!["typr", "Edit", "View", "Study", "Cards", "Window", "Help"]
+    );
+
+    let app_menu = find_submenu(&initial, "typr");
+    assert!(has_role(app_menu, MenuRole::About));
+    assert!(has_role(app_menu, MenuRole::Hide));
+    assert!(has_role(app_menu, MenuRole::HideOthers));
+    assert!(has_role(app_menu, MenuRole::ShowAll));
+    assert!(has_role(app_menu, MenuRole::Quit));
+    let settings_item = find_action(app_menu, "Settings…");
+    assert_eq!(
+        settings_item.shortcut,
+        Some(Shortcut {
+            meta: true,
+            ..Shortcut::key(DesktopKey::Char(','))
+        })
+    );
+
+    let edit_menu = find_submenu(&initial, "Edit");
+    for role in [
+        MenuRole::Undo,
+        MenuRole::Redo,
+        MenuRole::Cut,
+        MenuRole::Copy,
+        MenuRole::Paste,
+        MenuRole::SelectAll,
+    ] {
+        assert!(has_role(edit_menu, role));
+    }
+
+    let window_menu = find_submenu(&initial, "Window");
+    for role in [MenuRole::Minimize, MenuRole::Zoom, MenuRole::Close] {
+        assert!(has_role(window_menu, role));
+    }
+
+    // Check R5: every unmodified bare-key shortcut in the emitted menu uses When::NotEditing.
+    MenuItem::each_action(&initial, &mut |action| {
+        if let Some(shortcut) = action.shortcut
+            && !shortcut.meta
+            && !shortcut.ctrl
+        {
+            assert_eq!(
+                action.when,
+                When::NotEditing,
+                "menu item {:?} with shortcut {:?} must use When::NotEditing",
+                action.label,
+                shortcut
+            );
+        }
+    });
+
+    assert!(find_action(&initial, "Review cards that are due").enabled);
+    assert!(find_action(&initial, "Review new cards").enabled);
+    assert!(find_action(&initial, "New card").enabled);
+    assert!(!find_action(&initial, "Edit the selected card").enabled);
+    assert!(!find_action(&initial, "Reveal the side").enabled);
+    assert_eq!(find_action(&initial, "Toggle Sidebar").checked, Some(true));
+
+    // Selecting a card enables Edit the selected card reactively.
+    open_all_cards(&mut app)?;
+    app.wait_for("role:button[gato]")?;
+    app.press_key("j")?;
+    let after_select = latest_menu();
+    assert!(find_action(&after_select, "Edit the selected card").enabled);
+
+    // Triggering Toggle Sidebar via EventKind::Menu updates checked state reactively.
+    let toggle_id = find_action(&after_select, "Toggle Sidebar").id;
+    app.engine().control().dispatch_event(
+        ROOT_ID,
+        EventKind::Menu,
+        EventPayload::Map(vec![("id", PayloadValue::Number(f64::from(toggle_id)))]),
+    );
+    app.wait_for_gone("Jump to…", FIVE)?;
+    assert_eq!(
+        find_action(&latest_menu(), "Toggle Sidebar").checked,
+        Some(false)
+    );
+    let toggle_id = find_action(&latest_menu(), "Toggle Sidebar").id;
+    app.engine().control().dispatch_event(
+        ROOT_ID,
+        EventKind::Menu,
+        EventPayload::Map(vec![("id", PayloadValue::Number(f64::from(toggle_id)))]),
+    );
+    app.wait_for("Jump to…")?;
+    assert_eq!(
+        find_action(&latest_menu(), "Toggle Sidebar").checked,
+        Some(true)
+    );
+
+    // Triggering Settings… via EventKind::Menu opens the Settings modal.
+    let settings_id = find_action(&latest_menu(), "Settings…").id;
+    app.engine().control().dispatch_event(
+        ROOT_ID,
+        EventKind::Menu,
+        EventPayload::Map(vec![("id", PayloadValue::Number(f64::from(settings_id)))]),
+    );
+    app.wait_for("id:settings-modal")?;
+    app.press_key("escape")?;
+    app.wait_for_gone("id:settings-modal", FIVE)?;
+
+    // Triggering Review cards that are due enters Study and updates Study items reactively.
+    let due_id = find_action(&latest_menu(), "Review cards that are due").id;
+    app.engine().control().dispatch_event(
+        ROOT_ID,
+        EventKind::Menu,
+        EventPayload::Map(vec![("id", PayloadValue::Number(f64::from(due_id)))]),
+    );
+    app.wait_for("role:button[Show answer]")?;
+    let study_menu = latest_menu();
+    assert!(find_action(&study_menu, "Reveal the side").enabled);
+    assert!(find_action(&study_menu, "Remembered").enabled);
+    assert!(find_action(&study_menu, "Forgot").enabled);
+    assert!(find_action(&study_menu, "Back to the library").enabled);
+    assert!(!find_action(&study_menu, "Review cards that are due").enabled);
+    assert!(!find_action(&study_menu, "New card").enabled);
+
+    // Trigger Reveal and Remembered from the menu.
+    let reveal_id = find_action(&study_menu, "Reveal the side").id;
+    app.engine().control().dispatch_event(
+        ROOT_ID,
+        EventKind::Menu,
+        EventPayload::Map(vec![("id", PayloadValue::Number(f64::from(reveal_id)))]),
+    );
+    app.wait_for("role:button[Remembered]")?;
+    let remembered_id = find_action(&latest_menu(), "Remembered").id;
+    app.engine().control().dispatch_event(
+        ROOT_ID,
+        EventKind::Menu,
+        EventPayload::Map(vec![("id", PayloadValue::Number(f64::from(remembered_id)))]),
+    );
+    app.wait_for("text:You're done!")?;
+
+    // Leave Study via menu.
+    let leave_id = find_action(&latest_menu(), "Back to the library").id;
+    app.engine().control().dispatch_event(
+        ROOT_ID,
+        EventKind::Menu,
+        EventPayload::Map(vec![("id", PayloadValue::Number(f64::from(leave_id)))]),
+    );
+    app.wait_for("role:button[gato]")?;
+    assert!(!find_action(&latest_menu(), "Reveal the side").enabled);
+
+    // Open Editor and verify Save/History/Diagram menu items enable reactively.
+    app.press("role:button[gato]")?;
+    app.wait_for("Attach image…")?;
+    let editor_menu = latest_menu();
+    assert!(find_action(&editor_menu, "Save the card").enabled);
+    assert!(find_action(&editor_menu, "Show this card's history").enabled);
+    assert!(find_action(&editor_menu, "Add a rectangle").enabled);
+    assert!(!find_action(&editor_menu, "Review cards that are due").enabled);
+    assert!(!find_action(&editor_menu, "New card").enabled);
+
+    // Triggering Show this card's history and Save the card via menu works cleanly.
+    let history_id = find_action(&editor_menu, "Show this card's history").id;
+    app.engine().control().dispatch_event(
+        ROOT_ID,
+        EventKind::Menu,
+        EventPayload::Map(vec![("id", PayloadValue::Number(f64::from(history_id)))]),
+    );
+    app.wait_for("text:/^Review history$/")?;
+    app.type_text("label:Card source", "hola ")?;
+    app.wait_for("Unsaved")?;
+    let save_id = find_action(&latest_menu(), "Save the card").id;
+    app.engine().control().dispatch_event(
+        ROOT_ID,
+        EventKind::Menu,
+        EventPayload::Map(vec![("id", PayloadValue::Number(f64::from(save_id)))]),
+    );
+    app.wait_for("text:Saved")?;
+    Ok(())
+}
+
+#[test]
+fn single_key_menu_shortcuts_do_not_hijack_typing_in_input_or_editor() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = due_library_on_disk("menu-not-editing");
+    {
+        let db = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();
+        let deck = db.snapshot().unwrap().decks[0].id;
+        db.apply(
+            &typr_core::store::Command::CreateCard {
+                deck,
+                markdown: "nuevo\n---\nnew".to_owned(),
+            },
+            0,
+        )
+        .unwrap();
+    }
+    let mut app = open_desktop_library(&root);
+    open_all_cards(&mut app)?;
+    app.wait_for("role:button[gato]")?;
+
+    // Typing single-key shortcuts ('s', 'n', 'c', 'f', 'j', '/') via press_key while Search
+    // has keyboard focus inserts characters rather than firing menu commands.
+    app.type_text("text:/^Search cards/", "")?;
+    for key in ["s", "n", "c", "f", "j", "/"] {
+        app.press_key(key)?;
+    }
+    app.wait_for("No cards match this filter")?;
+    assert_eq!(app.screen().input_text("text:/^sncfj/")?, Some("sncfj/"));
+    assert!(!app.screen().shows("Show answer"));
+    assert!(!app.screen().shows("Attach image…"));
+
+    app.press("Reset filter")?;
+    app.wait_for("role:button[gato]")?;
+
+    // Typing single-key shortcuts via press_key into the card Editor inserts text instead of
+    // triggering Save or Study commands.
+    app.press("role:button[gato]")?;
+    app.wait_for("Attach image…")?;
+    app.type_text("label:Card source", "")?;
+    for key in ["s", "n", "c", "f", "j", "/"] {
+        app.press_key(key)?;
+    }
+    app.wait_for("sncfj/gato")?;
+    assert!(!app.screen().shows("Show answer"));
+    Ok(())
+}

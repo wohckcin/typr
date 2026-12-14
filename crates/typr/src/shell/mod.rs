@@ -5,6 +5,7 @@
 
 mod dashboard;
 mod editor;
+pub mod menu;
 mod navigation;
 mod screen;
 mod store_bridge;
@@ -18,7 +19,7 @@ use std::sync::Arc;
 use crate::keymap::{Command as Key, Surface, bindings_of};
 use nsh_core::prelude::*;
 use typr_core::library::{deck_contents, selection_after_deck_delete};
-use typr_core::model::{CardMode, Id, SettingKey, SettingValue, Snapshot, Sort, Theme, ViewMode};
+use typr_core::model::{CardMode, Grade, Id, SettingKey, SettingValue, Snapshot, Sort, Theme, ViewMode};
 use typr_core::session::Queue;
 use typr_core::store::{Command, Handle, Outcome, Store};
 use typr_core::time::{Clock, SystemClock};
@@ -275,6 +276,7 @@ pub fn shell_over(
         editor_ctl.clone(),
         study_ctl.clone(),
         state,
+        screen,
         selection,
         settings_open,
         palette_open,
@@ -358,6 +360,41 @@ pub fn shell_over(
             || filter.with(|f| f.mode == CardMode::Archived)
     });
     let tiles_empty = computed(move || tiles.with(Vec::is_empty));
+    {
+        let menu_state = computed(move || {
+            let current_screen = screen.get();
+            let blocked = overlay_open.get();
+            let selected_key = state.selected_key();
+            let (due, new) = snapshot_signal.with(|snapshot| {
+                let (due, new) =
+                    review_counts(snapshot, selected_key.as_deref(), SystemClock.now_ms());
+                (due, new.min(snapshot.settings.new_per_day as usize))
+            });
+            self::menu::MenuState {
+                screen_is_study: !blocked && matches!(current_screen, Screen::Study(_)),
+                screen_is_editor: !blocked && matches!(current_screen, Screen::Editor(_)),
+                has_selection: !blocked
+                    && matches!(current_screen, Screen::Library)
+                    && selection.get().is_some(),
+                has_due: !blocked && !matches!(current_screen, Screen::Trash) && due > 0,
+                has_new: !blocked && !matches!(current_screen, Screen::Trash) && new > 0,
+                can_cram: !blocked
+                    && matches!(current_screen, Screen::Library)
+                    && can_cram(selected_key.as_deref())
+                    && !tiles_empty.get(),
+                library_open: !stopped.get(),
+                sidebar_open: sidebar_open.get(),
+            }
+        });
+        let menu_run = run.clone();
+        effect(move || {
+            let current = menu_state.get();
+            nsh_core::element::desktop::set_application_menu(self::menu::build_application_menu(
+                &current,
+                menu_run.clone(),
+            ));
+        });
+    }
     let filtered = computed(move || {
         snapshot_signal
             .with(|s| key_memo.with(|k| filter.with(|f| !f.is_default_for(s, k.as_deref()))))
@@ -1096,6 +1133,7 @@ fn command_runner(
     editor: EditorController,
     study: StudyController,
     state: Sidebar,
+    screen: Signal<Screen>,
     selection: Signal<Option<Id>>,
     settings_open: Signal<bool>,
     palette_open: Signal<bool>,
@@ -1117,6 +1155,19 @@ fn command_runner(
                     editor.open(id);
                 }
             }
+            Key::Save => editor.save_active(),
+            Key::ToggleHistory => editor.toggle_info(),
+            Key::Reveal => study.reveal(),
+            Key::GradeRemembered => study.grade_active(Grade::Remembered),
+            Key::GradeForgot => study.grade_active(Grade::Forgot),
+            Key::Forward => study.forward(),
+            Key::Back => study.backward(),
+            Key::Shuffle => study.shuffle(),
+            Key::Leave => match screen.get_untracked() {
+                Screen::Study(_) => study.leave(),
+                Screen::Editor(_) => editor.dismiss(),
+                _ => {}
+            },
             Key::AddCardBelow | Key::AddCardAbove => {
                 if let Some(id) = selection.get_untracked() {
                     insert_card(id, command == Key::AddCardBelow);
@@ -1136,7 +1187,12 @@ fn command_runner(
             Key::ShowPalette => palette_open.update(|open| *open = !*open),
             Key::ShowShortcuts => panel_open.update(|open| *open = !*open),
             Key::ToggleSidebar => sidebar_open.update(|open| *open = !*open),
-            _ => {}
+            Key::PreviewCard
+            | Key::AddRectangle
+            | Key::WiderRectangle
+            | Key::NarrowerRectangle
+            | Key::TallerRectangle
+            | Key::ShorterRectangle => {}
         }
     })
 }
