@@ -156,13 +156,14 @@ base element owns the keyboard model, the states it reports and what a screen re
 | Card source, embeds | `editor`, `text_view` | `ui/components/editor.rs`, `ui/components/text_view` |
 | Dialogs, menus, popovers, toasts | `dialog`, `menu`, `popover`, `toast` | `ui/components/dialog.rs`, `ui/components/menu.rs`, `ui/components/popover.rs`, `ui/components/toast.rs`, `ui/components/status.rs` |
 | Progress indicators and tooltips | `progress`, `tooltip` | `ui/components/progress.rs`, `ui/components/tooltip.rs` |
-| Deck header | `28pt` bold title, breadcrumbs, toolbar and view tabs | `components/deck_header.rs` |
+| Deck header | `28pt` bold title, Lucide `ChevronRight` breadcrumbs, `Search cards` with trailing `/` keycap, toolbar and centered `ToggleVariant::Segment` view tabs | `components/deck_header.rs` |
 | Filter & Sort popover | `popover` over `select` and `input` | `components/filter_popover.rs` |
 | Child decks | tiles with a `2pt` stacked rim | `components/child_decks.rs` |
 | Selection bar | the app's buttons in a floating pill | `components/selection_bar.rs` |
 | Card table | base `data_table` with sortable columns (virtualised) | `ui/components/data_table.rs`, `pages/table.rs` |
 | Dashboard | `surface` stat cards, `select` year picker, `tooltip`-wrapped heatmap cells, `progress` bars, `badge` counts, and `tile` / `button` deck actions | `pages/dashboard.rs` |
-| Buttons, icon buttons, dashed cards, and tiles | `button` under the app's props | `ui/components/button.rs`, `ui/components/surface.rs` |
+| Buttons, icon buttons, dashed cards, and tiles | `button` under the app's props (`Variant::{Default,Inverted,QuietDestructive,Destructive,Ghost,OnInverted}`, `disabled_surface`/`disabled_foreground` without half-opacity) | `ui/components/button.rs`, `ui/components/surface.rs` |
+| Application menu | `nsh_core::element::desktop::set_application_menu` with reactive `MenuState` (`typr`, `Edit`, `View`, `Study`, `Cards`, `Window`, `Help`) and `When::NotEditing` single-key shortcuts | `shell/menu.rs`, `shell/mod.rs` |
 
 Hand-built, and why:
 
@@ -248,3 +249,34 @@ Run on the macOS development host via `nsh test nsh.json --target macos` against
 | `Settings → Shortcuts` | Pass | Pass | Pass | **Fixed during audit:** `Settings → Shortcuts` previously duplicated `"Shortcuts"` + `"Keyboard shortcuts"` and showed `"Run a command"`. Added `keymap::shortcuts_panel` (omitting the nested heading and using `"Filter shortcuts"`) |
 | `Trash` + `Empty trash` dialog | Pass | Pass | Pass | Centered `708pt` `record-row` list shows card title, deck badge, `Deleted YYYY-MM-DD HH:MM`, and `Restore`; `Empty trash` opens centered `dialog_dismissed` confirmation (`Destroy 3 cards? This cannot be undone.`) with `Cancel` and `Destroy` |
 | Accessibility & Keyboard (`tests/a11y.rs`, `tests/appearance.rs`, `tests/desktop.test.tsx`) | Pass | Pass | Pass | Headless checks verify accessible roles/labels/keyboard navigation across Settings (all 6 sections + Escape/Arrow/Tab), Trash (`Empty trash`, `Restore`, confirmation Escape dismissal), Light/Dark `sidebar_bg`/`modal`/`foreground`/`badge`/`timestamp` resolution, and macOS host hover/modal Escape (`tests/desktop.test.tsx`) |
+
+### Review on the macOS host — Post-Design-Review audit (`1440 × 900` Light/Dark and `720 × 520` Light)
+
+Verified on branch `2026-12-13-design-review` after Tasks 1–9 via:
+- `bash scripts/check-tokens.sh` (exit `0` across all 33 screen files and `crates/typr/src/ui/*.rs`)
+- `cargo check --all-targets` (exit `0`)
+- `rtk bypass cargo test` (**1,013 passed, 0 failed, 0 ignored** across 42 test suites in `typr` and `typr-core`, including WCAG 2.1 contrast assertions in `tests/ui_theme.rs` and `When::NotEditing` menu checks in `tests/shell.rs`)
+- `nsh test tests/desktop.test.tsx --target macos` (**5 passed, 0 failed**)
+- **42 macOS host screenshots** captured via `nsh test nsh.json --target macos` into `/tmp/typr-review-after/` against seeded throwaway `TYPR_DATA_DIR` libraries (nested `Languages -> Spanish, Japanese` + leaf `Anatomy`, 2 trashed cards, 2026 heatmap history + 6-day streak, due & new cards, tall multi-paragraph card, and a `0 due / 0 new` library), every PNG opened and inspected via `read_file`
+- Live focused `typr_nsh` macOS application menu bar and real `NSEvent` typing check via `System Events` (`osascript`)
+
+#### Chrome, contrast, layout, and menu notes
+
+- **Full-height titlebar-less chrome (`shell/mod.rs`, `components/sidebar.rs`, `pages/study.rs`):** `TitleBarStyle::Hidden` with `sidebar_bg` + right divider and Study `review_backdrop` extending continuously to `y = 0` in both Light and Dark; live `Theme` toggle (`Light ↔ Dark`) repaints the `title_bar().top` band cleanly in place; collapsed `faux-unhide-sidebar` clears macOS traffic lights at `title_bar().left`.
+- **WCAG 2.1 contrast & non-opacity disabled states (`theme.json`, `tokens.rs`, `button.rs`, `toggle.rs`, `switch.rs`):** All text roles meet `≥ 4.5:1` (`muted-foreground` light/dark spread `<= 2.0`) and active indicators/tracks meet `≥ 3:1`; disabled controls use `disabled_surface` + `disabled_foreground` with zero elevation and zero `opacity(0.5)`.
+- **Unified primary CTA (`Variant::Inverted`) & quiet negative/on-inverted actions (`selection_bar.rs`, `pages/`):** Zero `Variant::Primary` calls remain in screen modules; `Study new` promotes to `Variant::Inverted` only when `due_today == 0 && new_available > 0`; `Forgot` uses `Variant::QuietDestructive`; `selection_bar.rs` uses `Variant::OnInverted`.
+- **Aligned spines, centered segments & `28pt` editor header (`rows.rs`, `tree.rs`, `sidebar.rs`, `toggle.rs`, `select.rs`, `editor/mod.rs`):** `Local Library`, `Archived`, `Settings`, and `Trash` share one icon-center and label-start spine with trailing badges (`Local`, `2`) inside `list_row()` press targets; conditional `Tree` disclosure lane aligns sibling folder (`Languages`) and leaf (`Anatomy`) decks; `Views` omits `0`; `ToggleVariant::Segment` centers icon-only glyphs inside distinct `segment-track` / `segment-selected` fills; `Split` editor separates `Preview` from the splitter (`pr_3` / `pl_3`) with uniform `28pt` header controls (`Select`, `ToggleGroup`, `Save`, `IconButton`).
+- **Two-band review card & narrow `720 × 520` framing (`pages/study.rs`, `pages/dashboard.rs`, `deck_header.rs`):** Fixed `prompt-band` / `review-divider` / `answer-band` keeps prompts vertically stationary on reveal and expands downward cleanly on tall multi-paragraph cards at `1440×900` and `720×520`; progress bar aligns with card edges; at `720×520`, `snapped_heatmap_width` stops cleanly before `Jul` without mid-glyph clipping and `search_min_width` (`140pt`) keeps `Search cards` + `/` keycap unclipped.
+- **Native macOS application menu (`shell/menu.rs`):** Focused `typr_nsh` exposes `typr`, `Edit`, `View`, `Study`, `Cards`, `Window`, and `Help` with live reactive `enabled` state updates across Library, Editor, and Study. Real OS `keystroke` events inside focused `Search cards` (`AXTextField`: `"qnc"`) and `Card source` (`AXTextArea`: `"shncfj/sh"`) insert characters cleanly without bare-key shortcut hijacking (note: `nsh test`'s synthetic `app.keyboard.press` bypasses native AppKit text editing on `--target macos`, whereas `app.type`, `Headless`, and real `typr_nsh` OS events all respect `When::NotEditing`).
+
+| Screen / State | `1440 × 900` Light | `1440 × 900` Dark | `720 × 520` Light | Verified Highlights |
+|---|---|---|---|---|
+| `Dashboard` (`0 due / 7 new` & `3 due / 4 new`) | Pass | Pass | Pass | Full-height `sidebar_bg` + divider to `y = 0`; disabled `Review` (`disabled_surface`/`disabled_foreground`), singular `Variant::Inverted` `Study new` (or `Review` when due > 0); aligned `Languages` folder + `Anatomy` leaf + footer spine (`Trash 2`), no `Views 0`; `720×520` heatmap stops cleanly at `Jun` with zero `Jul` clipping |
+| `Deck Workspace` (`Grid`, `Spanish`) | Pass | Pass | Pass | Centered icon-only view switcher with distinct track vs active pill; `Search cards` with trailing `/` keycap; Lucide `ChevronRight` breadcrumbs; at `720×520`, `Search cards` + `/` renders unclipped |
+| `Card Editor` (Modal `Split`) | Pass | Pass | Pass | Symmetric gutter between vertical splitter and `Preview`; `28pt` aligned header controls (`Select`, `ToggleGroup`, `IconButton`, `Save`, `×`); crisp Light/Dark surfaces |
+| `Study` (Prompt, Revealed, Tall Multi-Paragraph) | Pass | Pass | Pass | Full-height `review_backdrop` to `y = 0`; card-aligned progress bar; centered prompt/answer in reserved bands with zero shift on reveal; `Show answer` & `Remembered` `Variant::Inverted`, `Forgot` `Variant::QuietDestructive`; tall 5-paragraph/4-section card expands downward without clipping or divider overlap |
+| `Settings` (`General`, `Review & FSRS`, Live Toggle) | Pass | Pass | Pass | Distinct `System \| Light \| Dark` and `Fixed \| FSRS-5` segment contrast; readable `switch-off` tracks; live Light→Dark toggle repaints `sidebar_bg`, `title_bar().top`, and `work_area` cleanly without stale strip |
+| `Trash` (`2` cards) | Pass | Pass | Pass | `Trash` `2` badge inside footer row press/selection fill; `Empty trash` (`Variant::Destructive`) and `Restore` actions aligned on `reading_max_width` spine |
+| `Due today` (`0 due / 7 new`, `3 due`, `0 due / 0 new`) | Pass | Pass | Pass | `0 due / 7 new` aligns empty state + `Review new 7` on spine; `3 due` lists cards with `Review due 3`; `0 due / 0 new` renders quiet empty state with disabled `Cram` and no review CTA |
+| `Jump-to` (`⌘K`) & `Collapsed Sidebar` | Pass | Pass | Pass | `⌘K` modal fits cleanly across all viewports; collapsed `Show sidebar` control sits at `title_bar().left` clearing traffic lights |
+| `macOS Menu Bar` (`typr_nsh` + `System Events`) | Pass | — | — | `typr`, `Edit`, `View`, `Study`, `Cards`, `Window`, `Help` present with reactive `enabled` states and shortcuts; real OS typing in `Search cards` (`qnc`) and `Card source` (`shncfj/sh`) unhijacked |
