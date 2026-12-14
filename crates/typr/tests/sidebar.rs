@@ -153,9 +153,7 @@ fn empty_views_section_shows_heading_and_action_without_zero() -> Result<(), Str
     let mut app = open();
     app.wait_for("New view")?;
     assert!(
-        app.screen().shows("Views")
-            && app.screen().shows("New view")
-            && !app.screen().shows("0")
+        app.screen().shows("Views") && app.screen().shows("New view") && !app.screen().shows("0")
     );
     Ok(())
 }

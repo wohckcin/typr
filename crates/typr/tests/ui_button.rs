@@ -1250,9 +1250,7 @@ fn disabled_default_button_and_icon_button_omit_borders_elevation_and_use_disabl
         let disabled_icon_btn_id = node_for_layout("role:button[Disabled icon]")?;
 
         let styles = styles.lock().unwrap();
-        let active_style = styles
-            .get(&active_id)
-            .ok_or("Active missing ViewStyle")?;
+        let active_style = styles.get(&active_id).ok_or("Active missing ViewStyle")?;
         assert!(active_style.borders.is_visible());
         assert_eq!(active_style.borders.widths.bottom.0, 2.0);
         assert!(
@@ -1268,7 +1266,10 @@ fn disabled_default_button_and_icon_button_omit_borders_elevation_and_use_disabl
             .view_style("role:button[LockedDefault]")?
             .ok_or("LockedDefault missing view_style")?;
         assert_eq!(disabled_default_view.effective_opacity, 1.0);
-        assert_eq!(disabled_default_view.background_color, Some(ref_disabled_bg));
+        assert_eq!(
+            disabled_default_view.background_color,
+            Some(ref_disabled_bg)
+        );
         assert_eq!(
             app.screen().span_style("text:LockedDefault")?.color.0,
             ref_disabled_fg

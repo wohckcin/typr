@@ -712,8 +712,8 @@ fn snapped_heatmap_width_avoids_partial_cells_and_clipped_month_labels() {
 }
 
 #[test]
-fn narrow_720x520_heatmap_keeps_weekday_gutter_fixed_and_snaps_scroll_viewport() -> Result<(), String>
-{
+fn narrow_720x520_heatmap_keeps_weekday_gutter_fixed_and_snaps_scroll_viewport()
+-> Result<(), String> {
     for (vp_w, vp_h) in [(720.0_f32, 520.0_f32), (470.0, 520.0)] {
         let mut app = start_probe::<PopulatedProbe>(vp_w, vp_h);
         app.wait_for("Spanish")?;
@@ -728,9 +728,18 @@ fn narrow_720x520_heatmap_keeps_weekday_gutter_fixed_and_snaps_scroll_viewport()
             .screen()
             .layout("id:heatmap-grid")?
             .ok_or("missing heatmap-grid")?;
-        let mon = app.screen().layout("text:Mon")?.ok_or("missing Mon label")?;
-        let wed = app.screen().layout("text:Wed")?.ok_or("missing Wed label")?;
-        let fri = app.screen().layout("text:Fri")?.ok_or("missing Fri label")?;
+        let mon = app
+            .screen()
+            .layout("text:Mon")?
+            .ok_or("missing Mon label")?;
+        let wed = app
+            .screen()
+            .layout("text:Wed")?
+            .ok_or("missing Wed label")?;
+        let fri = app
+            .screen()
+            .layout("text:Fri")?
+            .ok_or("missing Fri label")?;
 
         // Weekday gutter sits outside and strictly to the left of heatmap-scroll.
         for (name, day) in [("Mon", mon), ("Wed", wed), ("Fri", fri)] {
@@ -770,7 +779,11 @@ fn narrow_720x520_heatmap_keeps_weekday_gutter_fixed_and_snaps_scroll_viewport()
         );
 
         // Zero clipping/overflow for stats and deck grid.
-        for id in ["id:dashboard-content", "id:todays-stats", "id:deck-progress-grid"] {
+        for id in [
+            "id:dashboard-content",
+            "id:todays-stats",
+            "id:deck-progress-grid",
+        ] {
             let layout = app
                 .screen()
                 .layout(id)?

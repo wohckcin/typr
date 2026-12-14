@@ -965,7 +965,10 @@ fn gallery_inverted_on_inverted_disabled_controls_and_segments_match_contract() 
         app.wait_for("text:/tokens=ready/")?;
         app.wait_for("role:button[Continue]")?;
 
-        assert_eq!(app.screen().span_style("text:Continue")?.color.0, inverted_fg);
+        assert_eq!(
+            app.screen().span_style("text:Continue")?.color.0,
+            inverted_fg
+        );
         assert_eq!(
             app.screen().span_style("text:Clear selection")?.color.0,
             inverted_fg

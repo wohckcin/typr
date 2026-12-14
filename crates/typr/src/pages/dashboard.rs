@@ -117,6 +117,8 @@ pub fn snapped_heatmap_width(
     if available_width >= full_width {
         return None;
     }
+    // `available_width` is finite, >= 12.0, and < full_width, so the floored column count fits in `1..=week_count`.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let mut cols = (((available_width + 2.0) / 14.0).floor() as usize).clamp(1, week_count);
     loop {
         let right_edge = (cols as f32) * 14.0 - 2.0;

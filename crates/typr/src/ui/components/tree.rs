@@ -263,8 +263,11 @@ pub fn Tree(props: TreeProps, cx: Scope<TreeEvent>) -> impl IntoElement {
         props.items.with(|items| collect_meta(items, &mut map));
         map
     });
-    let has_folders =
-        computed(move || props.items.with(|items| items.iter().any(|i| !i.children.is_empty())));
+    let has_folders = computed(move || {
+        props
+            .items
+            .with(|items| items.iter().any(|i| !i.children.is_empty()))
+    });
     base_tree()
         .items(move || props.items.with(|items| base_items(items)))
         .expanded(move || Some(props.expanded.get()))

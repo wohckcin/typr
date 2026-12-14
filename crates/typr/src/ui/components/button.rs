@@ -302,26 +302,36 @@ fn styled_button(
         .focus_visible(tokens::focus_ring);
 
     match variant {
-        Variant::Primary => styled.style_when(move || !blocked.get(), |style| {
-            elevation::button(style)
-                .border_1()
-                .border_color(tokens::primary_border)
-        }),
-        Variant::Default => styled.style_when(move || !blocked.get(), |style| {
-            elevation::button(style)
-                .border_1()
-                .border_b(px(2.0))
-                .border_color(tokens::button_border)
-        }),
+        Variant::Primary => styled.style_when(
+            move || !blocked.get(),
+            |style| {
+                elevation::button(style)
+                    .border_1()
+                    .border_color(tokens::primary_border)
+            },
+        ),
+        Variant::Default => styled.style_when(
+            move || !blocked.get(),
+            |style| {
+                elevation::button(style)
+                    .border_1()
+                    .border_b(px(2.0))
+                    .border_color(tokens::button_border)
+            },
+        ),
         Variant::Inverted => styled.style_when(move || !blocked.get(), elevation::inverted_button),
-        Variant::QuietDestructive => styled.style_when(move || !blocked.get(), |style| {
-            elevation::button(style)
-                .border_1()
-                .border_color(tokens::button_border)
-        }),
-        Variant::Destructive => styled.style_when(move || !blocked.get(), |style| {
-            style.border_1().border_color(tokens::destructive_border)
-        }),
+        Variant::QuietDestructive => styled.style_when(
+            move || !blocked.get(),
+            |style| {
+                elevation::button(style)
+                    .border_1()
+                    .border_color(tokens::button_border)
+            },
+        ),
+        Variant::Destructive => styled.style_when(
+            move || !blocked.get(),
+            |style| style.border_1().border_color(tokens::destructive_border),
+        ),
         Variant::Ghost | Variant::OnInverted => styled,
     }
 }

@@ -317,10 +317,7 @@ pub fn describe_application_menu(state: &MenuState) -> Vec<MenuDescriptor> {
 }
 
 /// Builds the NSH application menu items for `state`, invoking `dispatch` on selection.
-pub fn build_application_menu(
-    state: &MenuState,
-    dispatch: Rc<dyn Fn(Command)>,
-) -> Vec<MenuItem> {
+pub fn build_application_menu(state: &MenuState, dispatch: Rc<dyn Fn(Command)>) -> Vec<MenuItem> {
     menu_specs(state)
         .into_iter()
         .map(|submenu| {

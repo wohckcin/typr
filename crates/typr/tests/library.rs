@@ -566,8 +566,7 @@ fn library_narrow_720x520_keeps_search_placeholder_readable() -> Result<(), Stri
         .find(|n| n.id == search_box.parent)
         .ok_or("missing Search cards input root")?;
     assert!(
-        search_box.bounds.size.width.0 >= 140.0
-            || search_input.bounds.size.width.0 >= 140.0,
+        search_box.bounds.size.width.0 >= 140.0 || search_input.bounds.size.width.0 >= 140.0,
         "Search cards too narrow at 720x520: box={:?}, input={:?}, text={:?}",
         search_box.bounds,
         search_input.bounds,

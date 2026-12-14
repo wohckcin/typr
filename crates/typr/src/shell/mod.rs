@@ -19,7 +19,9 @@ use std::sync::Arc;
 use crate::keymap::{Command as Key, Surface, bindings_of};
 use nsh_core::prelude::*;
 use typr_core::library::{deck_contents, selection_after_deck_delete};
-use typr_core::model::{CardMode, Grade, Id, SettingKey, SettingValue, Snapshot, Sort, Theme, ViewMode};
+use typr_core::model::{
+    CardMode, Grade, Id, SettingKey, SettingValue, Snapshot, Sort, Theme, ViewMode,
+};
 use typr_core::session::Queue;
 use typr_core::store::{Command, Handle, Outcome, Store};
 use typr_core::time::{Clock, SystemClock};
@@ -37,8 +39,8 @@ use crate::pages::diagnostics::SlowCommand;
 use crate::pages::editor::EditorPresentation;
 use crate::pages::grid::{Tile, both_ways, grid, tile_of};
 use crate::pages::library::{
-    Filter, child_decks, empty_message, offers_new_card, review_counts, spec_for_new_view,
-    view_of, workspace_cards, workspace_spec,
+    Filter, child_decks, empty_message, offers_new_card, review_counts, spec_for_new_view, view_of,
+    workspace_cards, workspace_spec,
 };
 use crate::pages::list::list;
 use crate::pages::notebook::notebook;
@@ -673,20 +675,16 @@ pub fn shell_over(
                 .min_w_0()
                 .min_h_0()
                 .pt(bar)
-                .child(
-                    dashboard_ctl.render(closed, move |action| match action {
-                        DashboardAction::ReviewDue => study_ctl.start(Queue::Due, None),
-                        DashboardAction::StudyNew => study_ctl.start(Queue::New, None),
-                        DashboardAction::ReviewDeck { id, queue } => {
-                            study_ctl.start(queue, Some(id))
-                        }
-                        DashboardAction::OpenDeck(id) => {
-                            state.select(&format!("deck:{id}").into());
-                            screen.set(Screen::Library);
-                        }
-                        DashboardAction::SelectYear(y) => select_year.select_year(y),
-                    }),
-                )
+                .child(dashboard_ctl.render(closed, move |action| match action {
+                    DashboardAction::ReviewDue => study_ctl.start(Queue::Due, None),
+                    DashboardAction::StudyNew => study_ctl.start(Queue::New, None),
+                    DashboardAction::ReviewDeck { id, queue } => study_ctl.start(queue, Some(id)),
+                    DashboardAction::OpenDeck(id) => {
+                        state.select(&format!("deck:{id}").into());
+                        screen.set(Screen::Library);
+                    }
+                    DashboardAction::SelectYear(y) => select_year.select_year(y),
+                }))
                 .into_element()
         }
     };

@@ -187,8 +187,7 @@ pub fn Toggle(props: ToggleProps, cx: Scope<ToggleEvent>) -> impl IntoElement {
                 .map(|glyph| icons::icon(ImageSrc::from(glyph), icon_size).text_color(tone))
         }))
         .child(dynamic(move || {
-            (!props.label.with(|l| l.is_empty()))
-                .then(|| sized.text(props.label).text_color(tone))
+            (!props.label.with(|l| l.is_empty())).then(|| sized.text(props.label).text_color(tone))
         }))
 }
 

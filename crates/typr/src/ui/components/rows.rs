@@ -158,11 +158,7 @@ pub fn ListRow(props: ListRowProps, cx: Scope<ListRowEvent>) -> impl IntoElement
                     .gap_2()
                     .flex_shrink_0()
                     .child(badge().label(label))
-                    .child(
-                        text(words)
-                            .text_xs()
-                            .text_color(tokens::muted_foreground),
-                    )
+                    .child(text(words).text_xs().text_color(tokens::muted_foreground))
                     .into_element(),
                 (Some(label), None) => view()
                     .flex_shrink_0()

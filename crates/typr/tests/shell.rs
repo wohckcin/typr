@@ -5160,7 +5160,8 @@ fn deck_header_uses_icon_breadcrumb_and_keycap_search() -> Result<(), String> {
 }
 
 #[test]
-fn empty_due_today_offers_review_new_when_new_cards_exist_and_omits_when_zero() -> Result<(), String> {
+fn empty_due_today_offers_review_new_when_new_cards_exist_and_omits_when_zero() -> Result<(), String>
+{
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
     let root_with_new = empty_library_on_disk("due-zero-three-new");
     {
@@ -6094,7 +6095,10 @@ fn editor_menu_save_requires_non_empty_content() -> Result<(), String> {
     app.wait_for("Unsaved")?;
     assert!(!app.screen().shows("Not saved"));
     let reader = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();
-    assert_eq!(reader.snapshot().unwrap().cards[0].markdown, "gato\n---\ncat");
+    assert_eq!(
+        reader.snapshot().unwrap().cards[0].markdown,
+        "gato\n---\ncat"
+    );
 
     // Type valid content: Save the card enables and saves cleanly.
     app.clear("label:Card source")?;
@@ -6272,7 +6276,8 @@ fn dashboard_whole_library_review_titles_study_and_window_as_review() -> Result<
 }
 
 #[test]
-fn collapsed_sidebar_unhide_button_has_nonzero_frame_when_title_bar_is_zero() -> Result<(), String> {
+fn collapsed_sidebar_unhide_button_has_nonzero_frame_when_title_bar_is_zero() -> Result<(), String>
+{
     use nsh_core::geometry::Edges;
     use nsh_core::platform::{Idiom, Os};
 

@@ -274,9 +274,9 @@ fn disabled_switch_uses_disabled_tokens_without_half_opacity() -> Result<(), Str
                 .iter()
                 .find(|n| {
                     n.bounds == switch_layout.bounds
-                        && nodes.iter().any(|c| {
-                            c.parent == n.id && (c.bounds.size.width.0 - 28.0).abs() < 0.5
-                        })
+                        && nodes
+                            .iter()
+                            .any(|c| c.parent == n.id && (c.bounds.size.width.0 - 28.0).abs() < 0.5)
                 })
                 .and_then(|switch_node| {
                     nodes.iter().find(|c| {

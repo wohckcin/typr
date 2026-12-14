@@ -227,7 +227,8 @@ fn empty_trash_shares_content_spine_with_heading() -> Result<(), String> {
         heading.bounds.origin.x.0
     );
     assert!(
-        empty_msg.bounds.origin.y.0 >= heading.bounds.origin.y.0 + heading.bounds.size.height.0 + 32.0,
+        empty_msg.bounds.origin.y.0
+            >= heading.bounds.origin.y.0 + heading.bounds.size.height.0 + 32.0,
         "Trash empty message should settle vertically below header: heading={:?}, empty={:?}",
         heading.bounds,
         empty_msg.bounds
