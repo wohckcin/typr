@@ -281,9 +281,12 @@ fn check_theme_contrast(json: &str) -> Result<(), String> {
     let sidebar = theme.sidebar;
     let sidebar_foreground = theme.sidebar_foreground;
     let destructive = theme.destructive;
+    let ring = theme.ring;
     let input = theme.input;
 
+    let button_surface = get_token("button-surface")?;
     let destructive_surface = get_token("destructive-surface")?;
+    let destructive_hover = get_token("destructive-hover")?;
     let tag_surface = get_token("tag-surface")?;
     let tag_foreground = get_token("tag-foreground")?;
     let kbd_surface = get_token("kbd-surface")?;
@@ -303,100 +306,198 @@ fn check_theme_contrast(json: &str) -> Result<(), String> {
         Sidebar,
     }
 
-    let checks: &[(&str, &str, Base, Option<AdaptiveColor>, AdaptiveColor, f32)] = &[
-        ("foreground", "background", Base::Background, None, foreground, 4.5),
-        ("muted-foreground", "background", Base::Background, None, muted_foreground, 4.5),
-        ("muted-foreground", "sidebar", Base::Sidebar, None, muted_foreground, 4.5),
-        ("sidebar-foreground", "sidebar", Base::Sidebar, None, sidebar_foreground, 4.5),
-        ("destructive", "background", Base::Background, None, destructive, 4.5),
-        (
-            "destructive",
-            "destructive-surface",
-            Base::Background,
-            Some(destructive_surface),
-            destructive,
-            4.5,
-        ),
-        (
-            "tag-foreground",
-            "tag-surface on background",
-            Base::Background,
-            Some(tag_surface),
-            tag_foreground,
-            4.5,
-        ),
-        (
-            "tag-foreground",
-            "tag-surface on sidebar",
-            Base::Sidebar,
-            Some(tag_surface),
-            tag_foreground,
-            4.5,
-        ),
-        (
-            "kbd-foreground",
-            "kbd-surface on background",
-            Base::Background,
-            Some(kbd_surface),
-            kbd_foreground,
-            4.5,
-        ),
-        (
-            "kbd-foreground",
-            "kbd-surface on sidebar",
-            Base::Sidebar,
-            Some(kbd_surface),
-            kbd_foreground,
-            4.5,
-        ),
-        (
-            "card-dashed-foreground",
-            "background",
-            Base::Background,
-            None,
-            card_dashed_foreground,
-            4.5,
-        ),
-        ("input-placeholder", "input", Base::Background, Some(input), input_placeholder, 4.5),
-        (
-            "inverted-foreground",
-            "inverted",
-            Base::Background,
-            Some(inverted),
-            inverted_foreground,
-            4.5,
-        ),
-        (
-            "disabled-foreground",
-            "disabled-surface",
-            Base::Background,
-            Some(disabled_surface),
-            disabled_foreground,
-            4.5,
-        ),
-        ("switch-off", "background", Base::Background, None, switch_off, 3.0),
-        ("switch-on", "background", Base::Background, None, switch_on, 3.0),
+    struct ContrastCheck<'a> {
+        role: &'a str,
+        surface_name: &'a str,
+        base: Base,
+        overlay: Option<AdaptiveColor>,
+        fg: AdaptiveColor,
+        floor: f32,
+    }
+
+    let checks: &[ContrastCheck<'_>] = &[
+        ContrastCheck {
+            role: "foreground",
+            surface_name: "background",
+            base: Base::Background,
+            overlay: None,
+            fg: foreground,
+            floor: 4.5,
+        },
+        ContrastCheck {
+            role: "muted-foreground",
+            surface_name: "background",
+            base: Base::Background,
+            overlay: None,
+            fg: muted_foreground,
+            floor: 4.5,
+        },
+        ContrastCheck {
+            role: "muted-foreground",
+            surface_name: "sidebar",
+            base: Base::Sidebar,
+            overlay: None,
+            fg: muted_foreground,
+            floor: 4.5,
+        },
+        ContrastCheck {
+            role: "sidebar-foreground",
+            surface_name: "sidebar",
+            base: Base::Sidebar,
+            overlay: None,
+            fg: sidebar_foreground,
+            floor: 4.5,
+        },
+        ContrastCheck {
+            role: "destructive",
+            surface_name: "background",
+            base: Base::Background,
+            overlay: None,
+            fg: destructive,
+            floor: 4.5,
+        },
+        ContrastCheck {
+            role: "destructive",
+            surface_name: "button-surface",
+            base: Base::Background,
+            overlay: Some(button_surface),
+            fg: destructive,
+            floor: 4.5,
+        },
+        ContrastCheck {
+            role: "destructive",
+            surface_name: "destructive-surface",
+            base: Base::Background,
+            overlay: Some(destructive_surface),
+            fg: destructive,
+            floor: 4.5,
+        },
+        ContrastCheck {
+            role: "destructive",
+            surface_name: "destructive-hover",
+            base: Base::Background,
+            overlay: Some(destructive_hover),
+            fg: destructive,
+            floor: 4.5,
+        },
+        ContrastCheck {
+            role: "ring",
+            surface_name: "background",
+            base: Base::Background,
+            overlay: None,
+            fg: ring,
+            floor: 3.0,
+        },
+        ContrastCheck {
+            role: "ring",
+            surface_name: "sidebar",
+            base: Base::Sidebar,
+            overlay: None,
+            fg: ring,
+            floor: 3.0,
+        },
+        ContrastCheck {
+            role: "tag-foreground",
+            surface_name: "tag-surface on background",
+            base: Base::Background,
+            overlay: Some(tag_surface),
+            fg: tag_foreground,
+            floor: 4.5,
+        },
+        ContrastCheck {
+            role: "tag-foreground",
+            surface_name: "tag-surface on sidebar",
+            base: Base::Sidebar,
+            overlay: Some(tag_surface),
+            fg: tag_foreground,
+            floor: 4.5,
+        },
+        ContrastCheck {
+            role: "kbd-foreground",
+            surface_name: "kbd-surface on background",
+            base: Base::Background,
+            overlay: Some(kbd_surface),
+            fg: kbd_foreground,
+            floor: 4.5,
+        },
+        ContrastCheck {
+            role: "kbd-foreground",
+            surface_name: "kbd-surface on sidebar",
+            base: Base::Sidebar,
+            overlay: Some(kbd_surface),
+            fg: kbd_foreground,
+            floor: 4.5,
+        },
+        ContrastCheck {
+            role: "card-dashed-foreground",
+            surface_name: "background",
+            base: Base::Background,
+            overlay: None,
+            fg: card_dashed_foreground,
+            floor: 4.5,
+        },
+        ContrastCheck {
+            role: "input-placeholder",
+            surface_name: "input",
+            base: Base::Background,
+            overlay: Some(input),
+            fg: input_placeholder,
+            floor: 4.5,
+        },
+        ContrastCheck {
+            role: "inverted-foreground",
+            surface_name: "inverted",
+            base: Base::Background,
+            overlay: Some(inverted),
+            fg: inverted_foreground,
+            floor: 4.5,
+        },
+        ContrastCheck {
+            role: "disabled-foreground",
+            surface_name: "disabled-surface",
+            base: Base::Background,
+            overlay: Some(disabled_surface),
+            fg: disabled_foreground,
+            floor: 4.5,
+        },
+        ContrastCheck {
+            role: "switch-off",
+            surface_name: "background",
+            base: Base::Background,
+            overlay: None,
+            fg: switch_off,
+            floor: 3.0,
+        },
+        ContrastCheck {
+            role: "switch-on",
+            surface_name: "background",
+            base: Base::Background,
+            overlay: None,
+            fg: switch_on,
+            floor: 3.0,
+        },
     ];
 
     let mut failures = Vec::new();
     let mut muted_bg_ratio = |appearance: &str, pick: fn(AdaptiveColor) -> Hsla| -> f32 {
         let mut muted_ratio = 0.0;
-        for &(role, surface_name, base_kind, overlay, fg, floor) in checks {
-            let base = match base_kind {
+        for check in checks {
+            let base = match check.base {
                 Base::Background => pick(background),
                 Base::Sidebar => pick(sidebar),
             };
-            let surface = match overlay {
+            let surface = match check.overlay {
                 Some(ov) => base.blend(pick(ov)),
                 None => base,
             };
-            let ratio = surface.blend(pick(fg)).contrast_ratio(surface);
-            if ratio < floor {
+            let ratio = surface.blend(pick(check.fg)).contrast_ratio(surface);
+            if ratio < check.floor {
                 failures.push(format!(
-                    "{appearance} `{role}` on `{surface_name}` contrast {ratio:.2}:1 is below {floor:.1}:1"
+                    "{appearance} `{}` on `{}` contrast {ratio:.2}:1 is below {:.1}:1",
+                    check.role, check.surface_name, check.floor
                 ));
             }
-            if role == "muted-foreground" && surface_name == "background" {
+            if check.role == "muted-foreground" && check.surface_name == "background" {
                 muted_ratio = ratio;
             }
         }

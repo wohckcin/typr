@@ -526,6 +526,18 @@ pub fn sidebar_top_inset(bar: Points) -> Points {
     if bar.0 > 0.0 { bar } else { px(12.0) }
 }
 
+/// Left inset for the collapsed-sidebar reveal control: clears the OS traffic lights when present,
+/// or falls back to `12pt` when `left` is zero.
+pub fn unhide_sidebar_left(left: Points) -> Points {
+    px(left.0.max(12.0))
+}
+
+/// Strip height for the collapsed-sidebar reveal control: uses the OS title-bar height when
+/// present, or falls back to [`title_bar_height`] (`32pt`) when `bar` is zero.
+pub fn unhide_sidebar_height(bar: Points) -> Points {
+    px(bar.0.max(title_bar_height().0))
+}
+
 /// How far from the window's left edge the title bar's own controls start: past the traffic lights.
 pub fn traffic_light_inset() -> Points {
     px(76.0)

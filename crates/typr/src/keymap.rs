@@ -696,7 +696,17 @@ const TABLE: &[Binding] = &[
     row(
         Surface::Library,
         Command::Settings,
+        Chord::command(Key::Char(',')),
+    ),
+    row(
+        Surface::Library,
+        Command::Settings,
         Chord::key(Key::Char(',')),
+    ),
+    row(
+        Surface::Session,
+        Command::Settings,
+        Chord::command(Key::Char(',')),
     ),
     row(
         Surface::Session,

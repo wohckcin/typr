@@ -207,4 +207,6 @@ pub enum EditorEvent {
     OpenCard(Id),
     /// Reset the review history of each of these prompt keys.
     ResetHistory(Vec<String>),
+    /// Whether an editor-local modal confirmation dialog (`asking`, `resetting`, `asking_clear`) is open.
+    ModalChange(bool),
 }

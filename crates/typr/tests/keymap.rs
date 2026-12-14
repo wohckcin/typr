@@ -265,3 +265,23 @@ fn command_i_toggles_history_in_the_editor() {
     );
     assert!(chords.contains(&Chord::key(Key::Char('h'))), "{chords:?}");
 }
+
+#[test]
+fn settings_binds_command_comma_as_primary_chord_with_comma_fallback() {
+    use typr::keymap::{Chord, Key, chord_of, dispatch};
+    for surface in [Surface::Library, Surface::Session] {
+        assert_eq!(
+            chord_of(surface, Command::Settings),
+            Some(Chord::command(Key::Char(','))),
+            "expected primary mod+, chord for Settings on {surface:?}"
+        );
+        assert_eq!(
+            dispatch(surface, Chord::command(Key::Char(','))),
+            Some(Command::Settings)
+        );
+        assert_eq!(
+            dispatch(surface, Chord::key(Key::Char(','))),
+            Some(Command::Settings)
+        );
+    }
+}

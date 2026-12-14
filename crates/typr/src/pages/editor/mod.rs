@@ -259,6 +259,7 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
         // question keeps one press from throwing the rectangles away.
         let asking_clear = signal(false);
         let resetting = signal(false);
+        track_modal_state(asking_clear, resetting, cx);
         return view()
             .flex_1()
             .p_4()
@@ -299,6 +300,7 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
     let source_handle = editor_handle();
     let asking = signal(false);
     let resetting = signal(false);
+    track_modal_state(asking, resetting, cx);
     // Discarding is the one answer that lets the stored draft go.
     let draft = signal(
         props
@@ -410,7 +412,7 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
     // source holds the keyboard, so typing an h there never opens it.
     for binding in bindings_of(Surface::Editor).filter(|b| b.command == Command::ToggleHistory) {
         on_key(&keystroke_of_chord(binding.chord), move |_| {
-            if overlay_active() {
+            if overlay_active() || asking.get_untracked() || resetting.get_untracked() {
                 return;
             }
             cx.emit(EditorEvent::ToggleInfo)
@@ -789,6 +791,17 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
             },
         ))
         .into_element()
+}
+
+/// Emits `EditorEvent::ModalChange` whenever either editor-local confirmation dialog opens or closes.
+fn track_modal_state(primary: Signal<bool>, secondary: Signal<bool>, cx: Scope<EditorEvent>) {
+    let last_modal = std::cell::Cell::new(false);
+    effect(move || {
+        let open = primary.get() || secondary.get();
+        if last_modal.replace(open) != open {
+            cx.emit(EditorEvent::ModalChange(open));
+        }
+    });
 }
 
 /// The header both kinds of card share: the deck, then (after `lead`) the mode switch and the

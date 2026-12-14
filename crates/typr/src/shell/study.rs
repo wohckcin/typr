@@ -117,14 +117,34 @@ impl StudyController {
     }
 
     /// The header title for a session started from the sidebar's `key`: a deck by name, any other
-    /// scope by its own title.
+    /// scope by its own title. `"home"` represents the whole library from Dashboard, so it falls
+    /// back to `"Review"`.
     pub(super) fn title_of(&self, key: Option<&str>) -> SharedString {
+        let key = key.filter(|k| *k != "home");
         let snapshot = self.snapshot_signal.get_untracked();
         match (key, title_of(&snapshot, key)) {
             (Some(k), name) if deck_of_key(k).is_some() => format!("Reviewing {name}").into(),
             (Some(_), title) if !title.is_empty() => title.into(),
             _ => "Review".into(),
         }
+    }
+
+    /// Returns `(in_session, can_reveal, can_grade)` for the active study screen, reading
+    /// `version` so the application menu reacts to reveals, grades, and reaching the summary.
+    pub(super) fn menu_phase(&self) -> (bool, bool, bool) {
+        self.version.get();
+        let Screen::Study(session) = self.screen.get() else {
+            return (false, false, false);
+        };
+        let Ok(session) = session.try_borrow() else {
+            return (false, false, false);
+        };
+        let finished = session.finished();
+        (
+            !finished,
+            crate::pages::study::can_reveal(&session),
+            !finished && session.gradeable(),
+        )
     }
     /// Requests the due or new queue of `deck` and its sub-decks (the whole library for `None`) from
     /// the store worker and opens the study screen when non-empty.
@@ -156,7 +176,11 @@ impl StudyController {
         let session_deck = Rc::clone(&self.session_deck);
         let scope_key = deck.map(|id| format!("deck:{id}"));
         let selected = self.sidebar.selected_key();
-        let scope_title = self.title_of(scope_key.as_deref().or(selected.as_deref()));
+        let scope_title = self.title_of(
+            scope_key
+                .as_deref()
+                .or_else(|| selected.as_deref().filter(|k| *k != "home")),
+        );
         self.bridge.submit(
             command,
             false,

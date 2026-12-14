@@ -133,14 +133,17 @@ pub fn shell_over(
     let panel_open = signal(false);
     let reset_open = signal(false);
     let trash_confirm_open = signal(false);
+    let editor_modal_open = signal(false);
     let overlay_dismissed_ms: Signal<Option<i64>> = signal(None);
-    let overlay_open = computed(move || {
+    // Shell-owned overlays (outside Editor) also suppress Editor's own Escape/history handlers.
+    let outer_overlay_open = computed(move || {
         settings_open.get()
             || palette_open.get()
             || panel_open.get()
             || reset_open.get()
             || trash_confirm_open.get()
     });
+    let overlay_open = computed(move || outer_overlay_open.get() || editor_modal_open.get());
     let is_overlay_active: Rc<dyn Fn() -> bool> = Rc::new(move || {
         overlay_open.get_untracked()
             || crate::pages::editor::escape_suppressed_ms(
@@ -184,7 +187,8 @@ pub fn shell_over(
         screen,
         state,
         library.attachments.clone(),
-        overlay_open,
+        outer_overlay_open,
+        editor_modal_open,
         overlay_dismissed_ms,
     );
     let sidebar_open = signal(true);
@@ -364,6 +368,7 @@ pub fn shell_over(
     let tiles_empty = computed(move || tiles.with(Vec::is_empty));
     {
         let menu_editor = editor_ctl.clone();
+        let menu_study = study_ctl.clone();
         let menu_state = computed(move || {
             let current_screen = screen.get();
             let selected_key = state.selected_key();
@@ -379,12 +384,16 @@ pub fn shell_over(
             let screen_is_library = matches!(current_screen, Screen::Library);
             let screen_is_dashboard = matches!(current_screen, Screen::Dashboard);
             let screen_is_study = matches!(current_screen, Screen::Study(_));
+            let (study_in_session, study_can_reveal, study_can_grade) = menu_study.menu_phase();
             let screen_is_editor = matches!(current_screen, Screen::Editor(_));
             self::menu::MenuState {
                 overlay_open: overlay_open.get(),
                 screen_is_library,
                 screen_is_dashboard,
                 screen_is_study,
+                study_in_session,
+                study_can_reveal,
+                study_can_grade,
                 screen_is_editor,
                 editor_can_save,
                 has_selection: screen_is_library && selection.get().is_some(),
@@ -872,8 +881,10 @@ pub fn shell_over(
                 view()
                     .absolute()
                     .top_0()
-                    .left(move || nsh_core::element::desktop::title_bar().left)
-                    .h(bar)
+                    .left(move || {
+                        tokens::unhide_sidebar_left(nsh_core::element::desktop::title_bar().left)
+                    })
+                    .h(move || tokens::unhide_sidebar_height(bar()))
                     .flex_row()
                     .items_center()
                     .window_drag(false)
@@ -1236,12 +1247,14 @@ fn bind_library_keys(screen: Signal<Screen>, run: Rc<dyn Fn(Key)>, blocked: Rc<d
         let run = run.clone();
         let blocked = Rc::clone(&blocked);
         let command = binding.command;
+        let is_global_mod_settings = command == Key::Settings && binding.chord.mods_of().cmd;
         on_key(&stroke, move |_| {
             if blocked() {
                 return;
             }
             let current = screen.get();
-            let allowed = command == Key::ToggleSidebar
+            let allowed = matches!(command, Key::ToggleSidebar | Key::ShowPalette)
+                || is_global_mod_settings
                 || matches!(current, Screen::Library)
                 || (matches!(current, Screen::Dashboard) && runs_on_dashboard(command));
             if allowed {
@@ -1668,7 +1681,9 @@ fn window_title_for(
                 return "Cram".to_owned();
             }
             let deck_key = session_deck.map(|id| format!("deck:{id}"));
-            let key = deck_key.as_deref().or(selected_key);
+            let key = deck_key
+                .as_deref()
+                .or_else(|| selected_key.filter(|k| *k != "home"));
             let title = crate::pages::library::title_of(snapshot, key);
             match key {
                 Some(k) if deck_of_key(k).is_some() && !title.is_empty() => {

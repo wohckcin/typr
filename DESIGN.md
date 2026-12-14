@@ -254,8 +254,8 @@ Run on the macOS development host via `nsh test nsh.json --target macos` against
 
 Verified on branch `2026-12-13-design-review` after Tasks 1–9 via:
 - `bash scripts/check-tokens.sh` (exit `0` across all 33 screen files and `crates/typr/src/ui/*.rs`)
-- `cargo check --all-targets` (exit `0`)
-- `rtk bypass cargo test` (**1,013 passed, 0 failed, 0 ignored** across 42 test suites in `typr` and `typr-core`, including WCAG 2.1 contrast assertions in `tests/ui_theme.rs` and `When::NotEditing` menu checks in `tests/shell.rs`)
+- `cargo clippy --all-targets -- -D warnings` (exit `0`)
+- `cargo test` (**1,018 passed, 0 failed, 0 ignored** across 42 test suites in `typr` and `typr-core`, including WCAG 2.1 contrast assertions in `tests/ui_theme.rs` and `When::NotEditing` menu checks in `tests/shell.rs`)
 - `nsh test tests/desktop.test.tsx --target macos` (**5 passed, 0 failed**)
 - **42 macOS host screenshots** captured via `nsh test nsh.json --target macos` into `/tmp/typr-review-after/` against seeded throwaway `TYPR_DATA_DIR` libraries (nested `Languages -> Spanish, Japanese` + leaf `Anatomy`, 2 trashed cards, 2026 heatmap history + 6-day streak, due & new cards, tall multi-paragraph card, and a `0 due / 0 new` library), every PNG opened and inspected via `read_file`
 - Live focused `typr_nsh` macOS application menu bar and real `NSEvent` typing check via `System Events` (`osascript`)

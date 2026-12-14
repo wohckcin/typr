@@ -5252,6 +5252,9 @@ fn application_menu_covers_every_keymap_command_and_standard_roles() {
         screen_is_library: true,
         screen_is_dashboard: false,
         screen_is_study: false,
+        study_in_session: false,
+        study_can_reveal: false,
+        study_can_grade: false,
         screen_is_editor: false,
         editor_can_save: false,
         has_selection: true,
@@ -5288,15 +5291,11 @@ fn application_menu_covers_every_keymap_command_and_standard_roles() {
     // Every command in typr::keymap::ALL appears with its shortcut string.
     for &cmd in ALL {
         let desc = find_cmd(&descriptors, cmd);
-        let expected_shortcut = if cmd == Command::Settings {
-            "mod+,".to_owned()
-        } else {
-            let chord = chord_of(Surface::Library, cmd)
-                .or_else(|| chord_of(Surface::Session, cmd))
-                .or_else(|| chord_of(Surface::Editor, cmd))
-                .unwrap_or_else(|| panic!("no chord for {cmd:?}"));
-            chord_to_shortcut_str(chord)
-        };
+        let chord = chord_of(Surface::Library, cmd)
+            .or_else(|| chord_of(Surface::Session, cmd))
+            .or_else(|| chord_of(Surface::Editor, cmd))
+            .unwrap_or_else(|| panic!("no chord for {cmd:?}"));
+        let expected_shortcut = chord_to_shortcut_str(chord);
         assert_eq!(
             desc.shortcut.as_deref(),
             Some(expected_shortcut.as_str()),
@@ -5422,13 +5421,48 @@ fn application_menu_covers_every_keymap_command_and_standard_roles() {
         );
     }
 
-    let study_state = describe_application_menu(&MenuState {
+    let study_before_reveal = describe_application_menu(&MenuState {
         screen_is_library: false,
         screen_is_study: true,
+        study_in_session: true,
+        study_can_reveal: true,
+        study_can_grade: false,
         ..library_state.clone()
     });
     for cmd in [
         Command::Reveal,
+        Command::Forward,
+        Command::Back,
+        Command::Shuffle,
+        Command::Leave,
+    ] {
+        assert!(
+            find_cmd(&study_before_reveal, cmd).enabled,
+            "{cmd:?} before reveal"
+        );
+    }
+    for cmd in [Command::GradeRemembered, Command::GradeForgot] {
+        assert!(
+            !find_cmd(&study_before_reveal, cmd).enabled,
+            "{cmd:?} must be disabled before reveal"
+        );
+    }
+    assert!(!find_cmd(&study_before_reveal, Command::StartDueSession).enabled);
+    assert!(!find_cmd(&study_before_reveal, Command::NewCard).enabled);
+
+    let study_revealed = describe_application_menu(&MenuState {
+        screen_is_library: false,
+        screen_is_study: true,
+        study_in_session: true,
+        study_can_reveal: false,
+        study_can_grade: true,
+        ..library_state.clone()
+    });
+    assert!(
+        !find_cmd(&study_revealed, Command::Reveal).enabled,
+        "Reveal must be disabled after answer is revealed"
+    );
+    for cmd in [
         Command::GradeRemembered,
         Command::GradeForgot,
         Command::Forward,
@@ -5436,10 +5470,37 @@ fn application_menu_covers_every_keymap_command_and_standard_roles() {
         Command::Shuffle,
         Command::Leave,
     ] {
-        assert!(find_cmd(&study_state, cmd).enabled, "{cmd:?} in Study");
+        assert!(
+            find_cmd(&study_revealed, cmd).enabled,
+            "{cmd:?} after reveal"
+        );
     }
-    assert!(!find_cmd(&study_state, Command::StartDueSession).enabled);
-    assert!(!find_cmd(&study_state, Command::NewCard).enabled);
+
+    let study_summary = describe_application_menu(&MenuState {
+        screen_is_library: false,
+        screen_is_study: true,
+        study_in_session: false,
+        study_can_reveal: false,
+        study_can_grade: false,
+        ..library_state.clone()
+    });
+    assert!(
+        find_cmd(&study_summary, Command::Leave).enabled,
+        "Leave must remain enabled on Summary"
+    );
+    for cmd in [
+        Command::Reveal,
+        Command::GradeRemembered,
+        Command::GradeForgot,
+        Command::Forward,
+        Command::Back,
+        Command::Shuffle,
+    ] {
+        assert!(
+            !find_cmd(&study_summary, cmd).enabled,
+            "{cmd:?} must be disabled on Summary"
+        );
+    }
 
     let editor_clean_state = describe_application_menu(&MenuState {
         screen_is_library: false,
@@ -5448,8 +5509,8 @@ fn application_menu_covers_every_keymap_command_and_standard_roles() {
         ..library_state.clone()
     });
     assert!(!find_cmd(&editor_clean_state, Command::Save).enabled);
+    assert!(find_cmd(&editor_clean_state, Command::ToggleHistory).enabled);
     for cmd in [
-        Command::ToggleHistory,
         Command::AddRectangle,
         Command::WiderRectangle,
         Command::NarrowerRectangle,
@@ -5457,8 +5518,8 @@ fn application_menu_covers_every_keymap_command_and_standard_roles() {
         Command::ShorterRectangle,
     ] {
         assert!(
-            find_cmd(&editor_clean_state, cmd).enabled,
-            "{cmd:?} in Editor"
+            !find_cmd(&editor_clean_state, cmd).enabled,
+            "{cmd:?} must be disabled until diagram menu handlers are wired"
         );
     }
     assert!(!find_cmd(&editor_clean_state, Command::StartDueSession).enabled);
@@ -5682,13 +5743,16 @@ fn application_menu_emits_set_menu_reactively_and_triggers_actions() -> Result<(
     app.wait_for("role:button[Show answer]")?;
     let study_menu = latest_menu();
     assert!(find_action(&study_menu, "Reveal the side").enabled);
-    assert!(find_action(&study_menu, "Remembered").enabled);
-    assert!(find_action(&study_menu, "Forgot").enabled);
+    assert!(!find_action(&study_menu, "Remembered").enabled);
+    assert!(!find_action(&study_menu, "Forgot").enabled);
+    assert!(find_action(&study_menu, "Forward").enabled);
+    assert!(find_action(&study_menu, "Back").enabled);
+    assert!(find_action(&study_menu, "Shuffle the queue").enabled);
     assert!(find_action(&study_menu, "Back to the library").enabled);
     assert!(!find_action(&study_menu, "Review cards that are due").enabled);
     assert!(!find_action(&study_menu, "New card").enabled);
 
-    // Trigger Reveal and Remembered from the menu.
+    // Trigger Reveal: Reveal disables and grading items enable.
     let reveal_id = find_action(&study_menu, "Reveal the side").id;
     app.engine().control().dispatch_event(
         ROOT_ID,
@@ -5696,16 +5760,34 @@ fn application_menu_emits_set_menu_reactively_and_triggers_actions() -> Result<(
         EventPayload::Map(vec![("id", PayloadValue::Number(f64::from(reveal_id)))]),
     );
     app.wait_for("role:button[Remembered]")?;
-    let remembered_id = find_action(&latest_menu(), "Remembered").id;
+    let revealed_menu = latest_menu();
+    assert!(!find_action(&revealed_menu, "Reveal the side").enabled);
+    assert!(find_action(&revealed_menu, "Remembered").enabled);
+    assert!(find_action(&revealed_menu, "Forgot").enabled);
+    assert!(find_action(&revealed_menu, "Forward").enabled);
+    assert!(find_action(&revealed_menu, "Back").enabled);
+    assert!(find_action(&revealed_menu, "Shuffle the queue").enabled);
+    assert!(find_action(&revealed_menu, "Back to the library").enabled);
+
+    // Trigger Remembered -> Surface::Summary: only Leave remains enabled.
+    let remembered_id = find_action(&revealed_menu, "Remembered").id;
     app.engine().control().dispatch_event(
         ROOT_ID,
         EventKind::Menu,
         EventPayload::Map(vec![("id", PayloadValue::Number(f64::from(remembered_id)))]),
     );
     app.wait_for("text:You're done!")?;
+    let summary_menu = latest_menu();
+    assert!(!find_action(&summary_menu, "Reveal the side").enabled);
+    assert!(!find_action(&summary_menu, "Remembered").enabled);
+    assert!(!find_action(&summary_menu, "Forgot").enabled);
+    assert!(!find_action(&summary_menu, "Forward").enabled);
+    assert!(!find_action(&summary_menu, "Back").enabled);
+    assert!(!find_action(&summary_menu, "Shuffle the queue").enabled);
+    assert!(find_action(&summary_menu, "Back to the library").enabled);
 
     // Leave Study via menu.
-    let leave_id = find_action(&latest_menu(), "Back to the library").id;
+    let leave_id = find_action(&summary_menu, "Back to the library").id;
     app.engine().control().dispatch_event(
         ROOT_ID,
         EventKind::Menu,
@@ -5714,13 +5796,24 @@ fn application_menu_emits_set_menu_reactively_and_triggers_actions() -> Result<(
     app.wait_for("role:button[gato]")?;
     assert!(!find_action(&latest_menu(), "Reveal the side").enabled);
 
-    // Open Editor and verify Save/History/Diagram menu items enable reactively.
+    // Open Editor and verify Save/History enable while unwired diagram items remain disabled.
     app.press("role:button[gato]")?;
     app.wait_for("Attach image…")?;
     let editor_menu = latest_menu();
     assert!(!find_action(&editor_menu, "Save the card").enabled);
     assert!(find_action(&editor_menu, "Show this card's history").enabled);
-    assert!(find_action(&editor_menu, "Add a rectangle").enabled);
+    for label in [
+        "Add a rectangle",
+        "Widen the rectangle",
+        "Narrow the rectangle",
+        "Make the rectangle taller",
+        "Make the rectangle shorter",
+    ] {
+        assert!(
+            !find_action(&editor_menu, label).enabled,
+            "{label} must remain disabled until wired"
+        );
+    }
     assert!(!find_action(&editor_menu, "Review cards that are due").enabled);
     assert!(!find_action(&editor_menu, "New card").enabled);
 
@@ -6019,5 +6112,210 @@ fn editor_menu_save_requires_non_empty_content() -> Result<(), String> {
         reader.snapshot().unwrap().cards[0].markdown.trim(),
         "valido\n---\nvalid"
     );
+    Ok(())
+}
+
+#[test]
+fn editor_local_confirmation_dialogs_gate_menu_and_shortcuts() -> Result<(), String> {
+    use nsh_core::{
+        Command as NshCommand, EventKind, EventPayload, MountItem, PayloadValue, ROOT_ID,
+        desktop::{DesktopCommand, MenuAction, MenuItem},
+    };
+    use std::sync::{Arc, Mutex};
+
+    fn find_action<'a>(items: &'a [MenuItem], wanted: &str) -> &'a MenuAction {
+        items
+            .iter()
+            .find_map(|item| match item {
+                MenuItem::Action(action) if action.label == wanted => Some(action),
+                MenuItem::Submenu { items, .. } => items.iter().find_map(|sub| match sub {
+                    MenuItem::Action(action) if action.label == wanted => Some(action),
+                    _ => None,
+                }),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("missing menu action {wanted:?}"))
+    }
+
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = due_library_on_disk("editor-local-modal-gate");
+    unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
+    let mut config = EngineConfig::new(Root::of::<typr::shell::App>());
+    config.environment.os = nsh_core::platform::Os::MacOs;
+    config.environment.idiom = nsh_core::platform::Idiom::Desktop;
+    let mut app = Headless::start(config).unwrap();
+
+    let menus: Arc<Mutex<Vec<Vec<MenuItem>>>> = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&menus);
+    app.observe(move |_, batch| {
+        for item in &batch.items {
+            if let MountItem::Command {
+                command: NshCommand::Desktop(desktop),
+                ..
+            } = item
+                && let DesktopCommand::SetMenu(Some(items)) = desktop.as_ref()
+            {
+                sink.lock().unwrap().push(items.to_vec());
+            }
+        }
+    });
+
+    in_the_real_window(&mut app)?;
+    open_all_cards(&mut app)?;
+    app.wait_for("role:button[gato]")?;
+    app.press("role:button[gato]")?;
+    app.wait_for("Attach image…")?;
+
+    let latest_menu = || menus.lock().unwrap().last().cloned().expect("SetMenu");
+    assert!(find_action(&latest_menu(), "Command palette").enabled);
+    assert!(find_action(&latest_menu(), "Settings…").enabled);
+
+    // 1. Dirty Editor -> Close opens "Save this card before leaving?" (`asking`).
+    app.type_text("label:Card source", " edited")?;
+    app.wait_for("Unsaved")?;
+    let palette_id = find_action(&latest_menu(), "Command palette").id;
+    app.press("role:button[Close]")?;
+    app.wait_for("Save this card before leaving?")?;
+
+    let asking_menu = latest_menu();
+    assert!(
+        !find_action(&asking_menu, "Command palette").enabled,
+        "Command palette must be disabled while Editor leave confirmation is open"
+    );
+    assert!(!find_action(&asking_menu, "Settings…").enabled);
+    assert!(!find_action(&asking_menu, "Toggle Sidebar").enabled);
+    assert!(!find_action(&asking_menu, "Save the card").enabled);
+
+    app.press_key("cmd+k")?;
+    app.engine().control().dispatch_event(
+        ROOT_ID,
+        EventKind::Menu,
+        EventPayload::Map(vec![("id", PayloadValue::Number(f64::from(palette_id)))]),
+    );
+    assert!(!app.screen().shows(JUMP));
+
+    app.press("role:button[Stay]")?;
+    app.wait_for_gone("Save this card before leaving?", FIVE)?;
+    assert!(
+        find_action(&latest_menu(), "Command palette").enabled,
+        "Command palette must re-enable after Stay closes Editor modal"
+    );
+
+    // 2. Inspector -> Reset history… opens "Reset this card's history?" (`resetting`).
+    app.press("role:button[Card info]")?;
+    app.wait_for("role:button[Reset history…]")?;
+    app.press("role:button[Reset history…]")?;
+    app.wait_for("Reset this card's history?")?;
+
+    let resetting_menu = latest_menu();
+    assert!(
+        !find_action(&resetting_menu, "Command palette").enabled,
+        "Command palette must be disabled while Editor reset-history dialog is open"
+    );
+    assert!(!find_action(&resetting_menu, "Settings…").enabled);
+    app.press_key("cmd+k")?;
+    assert!(!app.screen().shows(JUMP));
+
+    app.press("role:button[Cancel]")?;
+    app.wait_for_gone("Reset this card's history?", FIVE)?;
+    assert!(find_action(&latest_menu(), "Command palette").enabled);
+
+    // ⌘K works again once Editor modal dialogs are dismissed.
+    app.press_key("cmd+k")?;
+    app.wait_for(JUMP)?;
+    app.press_key("escape")?;
+    app.wait_for_gone(JUMP, FIVE)?;
+    Ok(())
+}
+
+#[test]
+fn dashboard_whole_library_review_titles_study_and_window_as_review() -> Result<(), String> {
+    use nsh_core::{Command, MountItem, desktop::DesktopCommand};
+    use std::sync::{Arc, Mutex};
+
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = due_library_on_disk("dash-review-title");
+    let mut app = open_desktop_library(&root);
+    app.wait_for("Reviewed today")?;
+
+    let titles: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&titles);
+    app.observe(move |_, batch| {
+        for item in &batch.items {
+            if let MountItem::Command {
+                command: Command::Desktop(desktop),
+                ..
+            } = item
+                && let DesktopCommand::SetAttributes(attrs) = desktop.as_ref()
+                && let Some(title) = &attrs.title
+            {
+                sink.lock().unwrap().push(title.clone());
+            }
+        }
+    });
+
+    app.press("role:button[Review]")?;
+    app.wait_for("role:button[Show answer]")?;
+    app.wait_for("text:/^Review$/")?;
+    assert_eq!(
+        app.screen().count("text:/^Home$/")?,
+        0,
+        "Study header must show Review instead of Home when launched from Dashboard"
+    );
+    assert_eq!(
+        titles.lock().unwrap().last().map(String::as_str),
+        Some("Review"),
+        "OS window title must be Review rather than Home: {:?}",
+        *titles.lock().unwrap()
+    );
+    Ok(())
+}
+
+#[test]
+fn collapsed_sidebar_unhide_button_has_nonzero_frame_when_title_bar_is_zero() -> Result<(), String> {
+    use nsh_core::geometry::Edges;
+    use nsh_core::platform::{Idiom, Os};
+
+    struct NoopWindows;
+    impl nsh_core::desktop::WindowBackend for NoopWindows {
+        fn command(&self, _: nsh_core::NodeId, _: &nsh_core::desktop::DesktopCommand) {}
+    }
+
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = library_on_disk("unhide-zero-titlebar");
+    unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
+
+    let mut config = EngineConfig::new(Root::of::<DesktopShellProbe>());
+    config.environment.os = Os::MacOs;
+    config.environment.idiom = Idiom::Desktop;
+    config.environment.title_bar = Edges::default();
+    config.windows = Some(std::sync::Arc::new(NoopWindows));
+    config.viewport = size(px(1200.0), px(900.0));
+    let mut app = Headless::start(config).unwrap();
+    app.wait_for("Jump to…")?;
+
+    app.press("Hide sidebar")?;
+    app.wait_for("id:faux-unhide-sidebar")?;
+    let unhide = app
+        .screen()
+        .layout("id:faux-unhide-sidebar")?
+        .ok_or("missing faux-unhide-sidebar")?;
+    assert!(
+        unhide.bounds.size.height.0 > 0.0 && unhide.bounds.size.width.0 > 0.0,
+        "faux-unhide-sidebar must keep non-zero size when title_bar() is zero: {:?}",
+        unhide.bounds
+    );
+    assert!(
+        unhide.bounds.origin.x.0 >= 12.0 && unhide.bounds.origin.y.0 >= 0.0,
+        "faux-unhide-sidebar must keep safe non-clipping inset when title_bar() is zero: {:?}",
+        unhide.bounds
+    );
+    assert!(
+        !unhide.clipped,
+        "faux-unhide-sidebar must not be clipped: {:?}",
+        unhide.bounds
+    );
+    app.press("role:button[Show sidebar]")?;
+    app.wait_for("Jump to…")?;
     Ok(())
 }

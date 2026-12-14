@@ -1241,3 +1241,140 @@ fn review_progress_matches_reading_column_width() -> Result<(), String> {
     }
     Ok(())
 }
+
+#[component]
+fn CramSummaryCtaProbe() -> impl IntoElement {
+    typr::ui::tokens::install();
+    let review = Review {
+        on_action: Rc::new(|_| {}),
+        ..Review::default()
+    };
+    view()
+        .h_full()
+        .child(study_with(
+            Rc::new(RefCell::new(Session::cram(vec![Entry::sides(
+                1,
+                ["Front", "Back"],
+                0,
+            )]))),
+            review,
+            |_, _, _| Ok(()),
+            || {},
+            || {},
+        ))
+        .child(
+            view()
+                .test_id("ref-inverted")
+                .size(typr::ui::tokens::points(12.0))
+                .bg(typr::ui::tokens::inverted),
+        )
+        .child(
+            view()
+                .test_id("ref-button-surface")
+                .size(typr::ui::tokens::points(12.0))
+                .bg(typr::ui::tokens::button_surface),
+        )
+        .child(
+            view()
+                .test_id("ref-disabled-surface")
+                .size(typr::ui::tokens::points(12.0))
+                .bg(typr::ui::tokens::disabled_surface),
+        )
+}
+
+#[test]
+fn cram_summary_keeps_at_most_one_inverted_primary_cta() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<CramSummaryCtaProbe>())).unwrap();
+    app.wait_for("role:button[Show answer]")?;
+    app.press("role:button[Show answer]")?;
+    app.press("role:button[Remembered]")?;
+    app.wait_for("id:review-summary")?;
+    app.wait_for("role:button[Back to library]")?;
+    app.wait_for("role:button[Save as view…]")?;
+
+    let inverted_bg = app
+        .screen()
+        .view_style("id:ref-inverted")?
+        .and_then(|s| s.background_color)
+        .ok_or("ref-inverted missing background")?;
+    let default_bg = app
+        .screen()
+        .view_style("id:ref-button-surface")?
+        .and_then(|s| s.background_color)
+        .ok_or("ref-button-surface missing background")?;
+
+    let back_bg_before = app
+        .screen()
+        .view_style("role:button[Back to library]")?
+        .and_then(|s| s.background_color);
+    assert_eq!(
+        back_bg_before,
+        Some(inverted_bg),
+        "Back to library should be Variant::Inverted before Save as view… opens"
+    );
+
+    // Opening Save as view… reveals the inline Save Variant::Inverted CTA and demotes Back to library.
+    app.press("role:button[Save as view…]")?;
+    app.wait_for("role:button[Save]")?;
+
+    let back_bg_during = app
+        .screen()
+        .view_style("role:button[Back to library]")?
+        .and_then(|s| s.background_color);
+    let cram_bg = app
+        .screen()
+        .view_style("role:button[Cram]")?
+        .and_then(|s| s.background_color);
+    let save_bg = app
+        .screen()
+        .view_style("role:button[Save]")?
+        .and_then(|s| s.background_color);
+    let disabled_surface_bg = app
+        .screen()
+        .view_style("id:ref-disabled-surface")?
+        .and_then(|s| s.background_color)
+        .ok_or("ref-disabled-surface missing background")?;
+
+    assert_eq!(
+        back_bg_during,
+        Some(default_bg),
+        "Back to library must demote to Variant::Default while inline Save is open"
+    );
+    assert_eq!(cram_bg, Some(default_bg));
+    assert!(
+        save_bg == Some(inverted_bg) || save_bg == Some(disabled_surface_bg),
+        "Save button should use Inverted (or disabled_surface while empty): {save_bg:?}"
+    );
+    let inverted_count = [back_bg_during, cram_bg, save_bg]
+        .into_iter()
+        .filter(|bg| *bg == Some(inverted_bg))
+        .count();
+    assert!(
+        inverted_count <= 1,
+        "expected at most 1 Variant::Inverted button on review-summary, found {inverted_count}"
+    );
+
+    // Submitting a view name closes naming and restores Back to library as Variant::Inverted.
+    app.type_text("View name", "Exam")?;
+    let save_bg_named = app
+        .screen()
+        .view_style("role:button[Save]")?
+        .and_then(|s| s.background_color);
+    assert_eq!(
+        save_bg_named,
+        Some(inverted_bg),
+        "enabled Save must be Variant::Inverted"
+    );
+    app.press("role:button[Save]")?;
+    app.wait_for_gone("role:button[Save]", std::time::Duration::from_secs(5))?;
+    let back_bg_after = app
+        .screen()
+        .view_style("role:button[Back to library]")?
+        .and_then(|s| s.background_color);
+    assert_eq!(
+        back_bg_after,
+        Some(inverted_bg),
+        "Back to library should restore to Variant::Inverted after saving"
+    );
+    Ok(())
+}

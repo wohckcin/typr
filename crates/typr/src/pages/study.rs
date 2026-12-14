@@ -2,7 +2,7 @@
 //! session's rules (the queue, the order of sides, what a grade schedules) are typr-core's; this
 //! screen shows the session and sends each grade out through `on_grade`, which the caller writes.
 
-use crate::keymap::{Command, Surface};
+use crate::keymap::{Command, Surface, bindings_of};
 use nsh_core::prelude::*;
 use nsh_icon_lucide::Lucide;
 use typr_core::model::{Grade, Id, Settings};
@@ -11,7 +11,7 @@ pub use typr_core::session::{entries_for, entry_for};
 use typr_core::time::{Clock, SystemClock};
 
 use crate::pages::editor::{cover_box, image_reference, resolve_images};
-use crate::pages::keymap::keystroke_of;
+use crate::pages::keymap::{keystroke_of, keystroke_of_chord};
 use crate::ui::{
     button::{Variant, action, button, icon_button},
     icons::{self, IconSize},
@@ -88,8 +88,8 @@ impl Default for Review {
 fn save_as_view(
     on_action: std::rc::Rc<dyn Fn(ReviewAction)>,
     saved: Signal<Option<SharedString>>,
+    naming: Signal<bool>,
 ) -> impl IntoElement {
-    let naming = signal(false);
     let draft = signal(SharedString::default());
     let save = move || {
         let name = draft.get_untracked().trim().to_owned();
@@ -380,9 +380,10 @@ fn study_view(
             },
         );
     }
-    if let Some(key) = keystroke_of(Surface::Session, Command::Settings) {
+    for binding in bindings_of(Surface::Session).filter(|b| b.command == Command::Settings) {
         let open = on_settings.clone();
-        on_key(&key, move |_| {
+        let blocked = blocked.clone();
+        on_key(&keystroke_of_chord(binding.chord), move |_| {
             if blocked() {
                 return;
             }
@@ -536,12 +537,18 @@ fn study_view(
                         )
                     }
                 };
+                let naming = signal(false);
                 let (leave, again) = (on_leave.clone(), review.on_action.clone());
-                let mut buttons = view().flex_row().gap_2().child(action(
-                    Variant::Inverted,
-                    "Back to library",
-                    move || leave.clone()(),
-                ));
+                let back_to_library = dynamic(move || {
+                    let variant = if naming.get() {
+                        Variant::Default
+                    } else {
+                        Variant::Inverted
+                    };
+                    let leave = leave.clone();
+                    action(variant, "Back to library", move || leave.clone()()).into_element()
+                });
+                let mut buttons = view().flex_row().gap_2().child(back_to_library);
                 if review.can_cram {
                     buttons = buttons.child(action(Variant::Default, "Cram", move || {
                         again(ReviewAction::Cram)
@@ -564,7 +571,11 @@ fn study_view(
                     .child(text(stats).text_sm().text_color(tokens::muted_foreground))
                     .child(buttons);
                 if cram {
-                    card = card.child(save_as_view(review.on_action.clone(), review.saved_view));
+                    card = card.child(save_as_view(
+                        review.on_action.clone(),
+                        review.saved_view,
+                        naming,
+                    ));
                 }
                 return card.into_element();
             }

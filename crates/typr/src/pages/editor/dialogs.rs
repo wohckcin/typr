@@ -99,8 +99,8 @@ pub fn clear_question(
                     .flex_row()
                     .gap_2()
                     .child(action(Variant::Destructive, "Clear", move || {
-                        confirmed.clone()();
                         asked.set(false);
+                        confirmed.clone()();
                     }))
                     .child(action(Variant::Default, "Stay", move || asked.set(false))),
             )

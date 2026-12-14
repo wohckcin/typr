@@ -16,6 +16,9 @@ pub struct MenuState {
     pub screen_is_library: bool,
     pub screen_is_dashboard: bool,
     pub screen_is_study: bool,
+    pub study_in_session: bool,
+    pub study_can_reveal: bool,
+    pub study_can_grade: bool,
     pub screen_is_editor: bool,
     pub editor_can_save: bool,
     pub has_selection: bool,
@@ -105,9 +108,11 @@ fn menu_specs(state: &MenuState) -> Vec<SubmenuSpec> {
     let on_library = unobstructed && state.screen_is_library;
     let on_dashboard = unobstructed && state.screen_is_dashboard;
     let on_study = unobstructed && state.screen_is_study;
+    let in_study_session = on_study && state.study_in_session;
     let on_editor = unobstructed && state.screen_is_editor;
     let can_study_start = state.library_open && (on_library || on_dashboard);
     let can_act_on_card = state.library_open && state.has_selection && on_library;
+    let settings_chord = chord_of(Surface::Library, Command::Settings);
 
     vec![
         SubmenuSpec {
@@ -118,10 +123,10 @@ fn menu_specs(state: &MenuState) -> Vec<SubmenuSpec> {
                 SpecItem::Command {
                     command: Command::Settings,
                     label: "Settings…",
-                    shortcut: Some("mod+,".to_owned()),
+                    shortcut: settings_chord.map(chord_to_shortcut_str),
                     enabled: unobstructed,
                     checked: None,
-                    when: When::Auto,
+                    when: settings_chord.map_or(When::NotEditing, when_for_chord),
                 },
                 SpecItem::Separator,
                 SpecItem::Role(MenuRole::Hide),
@@ -179,12 +184,24 @@ fn menu_specs(state: &MenuState) -> Vec<SubmenuSpec> {
                     state.library_open && on_library && state.can_cram,
                 ),
                 SpecItem::Separator,
-                command_item(Surface::Session, Command::Reveal, on_study),
-                command_item(Surface::Session, Command::GradeRemembered, on_study),
-                command_item(Surface::Session, Command::GradeForgot, on_study),
-                command_item(Surface::Session, Command::Forward, on_study),
-                command_item(Surface::Session, Command::Back, on_study),
-                command_item(Surface::Session, Command::Shuffle, on_study),
+                command_item(
+                    Surface::Session,
+                    Command::Reveal,
+                    in_study_session && state.study_can_reveal,
+                ),
+                command_item(
+                    Surface::Session,
+                    Command::GradeRemembered,
+                    in_study_session && state.study_can_grade,
+                ),
+                command_item(
+                    Surface::Session,
+                    Command::GradeForgot,
+                    in_study_session && state.study_can_grade,
+                ),
+                command_item(Surface::Session, Command::Forward, in_study_session),
+                command_item(Surface::Session, Command::Back, in_study_session),
+                command_item(Surface::Session, Command::Shuffle, in_study_session),
                 command_item(Surface::Session, Command::Leave, on_study),
             ],
         },
@@ -233,11 +250,12 @@ fn menu_specs(state: &MenuState) -> Vec<SubmenuSpec> {
                 ),
                 SpecItem::Separator,
                 command_item(Surface::Editor, Command::ToggleHistory, on_editor),
-                command_item(Surface::Editor, Command::AddRectangle, on_editor),
-                command_item(Surface::Editor, Command::WiderRectangle, on_editor),
-                command_item(Surface::Editor, Command::NarrowerRectangle, on_editor),
-                command_item(Surface::Editor, Command::TallerRectangle, on_editor),
-                command_item(Surface::Editor, Command::ShorterRectangle, on_editor),
+                // Diagram rectangle commands are not yet wired to diagram canvas handlers in command_runner.
+                command_item(Surface::Editor, Command::AddRectangle, false),
+                command_item(Surface::Editor, Command::WiderRectangle, false),
+                command_item(Surface::Editor, Command::NarrowerRectangle, false),
+                command_item(Surface::Editor, Command::TallerRectangle, false),
+                command_item(Surface::Editor, Command::ShorterRectangle, false),
             ],
         },
         SubmenuSpec {

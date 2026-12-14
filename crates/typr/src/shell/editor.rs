@@ -66,6 +66,8 @@ pub(super) struct EditorController {
     inline_ready: Signal<Option<Id>>,
     /// Whether a shell modal overlay is currently open above the editor.
     overlay_open: Memo<bool>,
+    /// Whether an editor-local confirmation dialog is currently open.
+    editor_modal_open: Signal<bool>,
     /// Monotonic timestamp (ms) when a shell overlay was last dismissed by Escape or backdrop.
     overlay_dismissed_ms: Signal<Option<i64>>,
 }
@@ -146,6 +148,7 @@ impl EditorController {
             .then_some(Command::SaveCard { id, markdown })
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn new(
         bridge: StoreBridge,
         snapshot_signal: Signal<Snapshot>,
@@ -153,6 +156,7 @@ impl EditorController {
         sidebar: Sidebar,
         attachments: PathBuf,
         overlay_open: Memo<bool>,
+        editor_modal_open: Signal<bool>,
         overlay_dismissed_ms: Signal<Option<i64>>,
     ) -> Self {
         let controller = Self {
@@ -175,8 +179,16 @@ impl EditorController {
             inline_asked: Rc::new(Cell::new(None)),
             inline_ready: signal(None),
             overlay_open,
+            editor_modal_open,
             overlay_dismissed_ms,
         };
+        // Leaving or switching screens/presentations always closes any editor-local confirmation dialog.
+        effect(move || {
+            screen.get();
+            if editor_modal_open.get_untracked() {
+                editor_modal_open.set(false);
+            }
+        });
         // A card can vanish under the open editor (trashed elsewhere, or gone from a refreshed
         // snapshot). The route follows the snapshot rather than the render that noticed.
         effect(move || {
@@ -321,6 +333,7 @@ impl EditorController {
 
     /// A card opens as a modal with no unsaved field values carried over.
     fn reset_view(&self) {
+        self.editor_modal_open.set(false);
         self.presentation.set(EditorPresentation::Modal);
         *self.fields.borrow_mut() = None;
         self.draft_version.update(|v| *v += 1);
@@ -373,6 +386,9 @@ impl EditorController {
             return crate::pages::notebook::sides_view(&markdown).into_element();
         }
         if self.inline_asked.get() != Some(id) {
+            if self.editor_modal_open.get_untracked() {
+                self.editor_modal_open.set(false);
+            }
             self.inline_asked.set(Some(id));
             self.inline_ready.set(None);
             self.load_history(id);
@@ -487,6 +503,7 @@ impl EditorController {
         let expander = self.clone();
         let resetter = self.clone();
         let leave_request = self.leave_request;
+        let editor_modal_open = self.editor_modal_open;
         editor::editor()
             .presentation(if inline {
                 EditorPresentation::Inline
@@ -525,6 +542,7 @@ impl EditorController {
                     *expander.fields.borrow_mut() = kept;
                     return;
                 }
+                editor_modal_open.set(false);
                 presentation.update(|shown| {
                     *shown = if *shown == EditorPresentation::Modal {
                         EditorPresentation::FullScreen
@@ -595,11 +613,13 @@ impl EditorController {
             })
             .on_open_card(move |card: &Id| opener.open(*card))
             .on_reset_history(move |keys: &Vec<String>| resetter.reset_history(id, keys))
+            .on_modal_change(move |open: &bool| editor_modal_open.set(*open))
             .on_archive({
                 let bridge = self.bridge.clone();
                 let screen = self.screen;
                 let this = self.clone();
                 move || {
+                    editor_modal_open.set(false);
                     tracing::info!(card = id, "archiving card from editor");
                     let this = this.clone();
                     bridge.submit(
@@ -663,6 +683,7 @@ impl EditorController {
                     if inline {
                         return;
                     }
+                    editor_modal_open.set(false);
                     if save_in_flight.get_untracked() {
                         leave_after_save.set(true);
                     } else if save_error.get_untracked().is_none() {
@@ -678,6 +699,7 @@ impl EditorController {
                 let screen = self.screen;
                 let this = self.clone();
                 move || {
+                    editor_modal_open.set(false);
                     tracing::debug!(card = id, "discarding card draft");
                     // Discarding drops the stored draft, so the next open is the card.
                     *draft_ref.borrow_mut() = None;
@@ -698,6 +720,7 @@ impl EditorController {
                 let screen = self.screen;
                 let this = self.clone();
                 move || {
+                    editor_modal_open.set(false);
                     tracing::info!(card = id, "trashing card from editor");
                     *draft_ref.borrow_mut() = None;
                     draft_version.update(|v| *v += 1);
@@ -756,7 +779,10 @@ impl EditorController {
             })
             .on_clear_diagram({
                 let bridge = self.bridge.clone();
-                move || bridge.apply(Command::ClearDiagram { card: id })
+                move || {
+                    editor_modal_open.set(false);
+                    bridge.apply(Command::ClearDiagram { card: id });
+                }
             })
             .on_start_diagram({
                 let bridge = self.bridge.clone();
