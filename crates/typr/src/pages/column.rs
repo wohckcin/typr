@@ -56,7 +56,7 @@ fn row(tiles: Memo<Vec<Tile>>, at: Position, chosen: Signal<Option<Id>>) -> impl
     let named = move || -> SharedString {
         at_tile.with(|t| {
             let preview = t.as_ref().map(|t| t.preview.clone()).unwrap_or_default();
-            typr_core::content::embed::plain(&preview).into()
+            typr_core::content::embed::title(&preview).into()
         })
     };
     let is_chosen = move || id().is_some() && id() == chosen.get();

@@ -45,7 +45,7 @@ fn cells(card: &CardSummary, now_ms: i64) -> Vec<SharedString> {
         None => status,
     };
     vec![
-        embed::plain(&tile.preview).into(),
+        embed::title(&tile.preview).into(),
         card.sides.to_string().into(),
         card.tags.join(", ").into(),
         status.into(),

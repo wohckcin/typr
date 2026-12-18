@@ -57,7 +57,7 @@ fn row(
     let tile = computed(move || tiles.with(|t| t.get(at.index()).cloned()));
     let preview = move || tile.with(|t| t.as_ref().map(|t| t.preview.clone()).unwrap_or_default());
     let id = move || tile.with(|t| t.as_ref().map(|t| t.id));
-    let named = move || -> SharedString { embed::plain(&preview()).into() };
+    let named = move || -> SharedString { embed::title(&preview()).into() };
     let on = |act: Rc<dyn Fn(i64)>| {
         move || {
             if let Some(id) = id() {

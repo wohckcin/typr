@@ -89,11 +89,34 @@ pub fn plain(markdown: &str) -> String {
         rest = &after[close + 2 + end + 1..];
     }
     out.push_str(rest);
-    out.replace("**", "")
+    let lines: Vec<&str> = out.lines().map(strip_heading).collect();
+    lines
+        .join(" ")
+        .replace("**", "")
         .replace(['`', '*'], "")
-        .replace('\n', " ")
         .trim()
         .to_owned()
+}
+
+/// A card's title as a one-line column shows it: its first line that has text, read as [`plain`].
+/// A `# Title` heading gives `Title`; the content under it stays out of the column.
+pub fn title(markdown: &str) -> String {
+    plain(
+        markdown
+            .lines()
+            .find(|line| !line.trim().is_empty())
+            .unwrap_or(""),
+    )
+}
+
+/// A line without its heading mark: one to six `#` then a space, as markdown reads a heading.
+fn strip_heading(line: &str) -> &str {
+    let text = line.trim_start();
+    let hashes = text.len() - text.trim_start_matches('#').len();
+    match text[hashes..].strip_prefix(' ') {
+        Some(title) if (1..=6).contains(&hashes) => title,
+        _ => line,
+    }
 }
 
 #[cfg(test)]
@@ -201,5 +224,19 @@ mod tests {
         assert_eq!(plain("foo ![bar"), "foo ![bar");
         assert_eq!(plain("**hi** ![alt](oops"), "hi ![alt](oops");
         assert_eq!(plain("see ![[Card]] here"), "see ![[Card]] here");
+    }
+
+    #[test]
+    fn a_title_is_the_first_line_alone() {
+        assert_eq!(title("# Title\n\nthe card's content"), "Title");
+        assert_eq!(title("\n  **ser** means\nto be"), "ser means");
+        assert_eq!(title(""), "");
+    }
+
+    #[test]
+    fn heading_marks_come_out() {
+        assert_eq!(plain("# ser\nto be"), "ser to be");
+        assert_eq!(plain("### **ser**"), "ser");
+        assert_eq!(plain("#hashtag and C# stay"), "#hashtag and C# stay");
     }
 }
