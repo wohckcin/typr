@@ -499,51 +499,6 @@ pub fn settings_icon_glyph(key: &str) -> AdaptiveColor {
     custom_color(key, |t| t.primary_foreground)
 }
 
-/// Close traffic-light button fill (`traffic-close`).
-pub fn traffic_close() -> AdaptiveColor {
-    custom_color("traffic-close", |t| t.destructive)
-}
-
-/// Close traffic-light button border (`traffic-close-border`).
-pub fn traffic_close_border() -> AdaptiveColor {
-    custom_color("traffic-close-border", |t| t.destructive)
-}
-
-/// Close traffic-light hover glyph color (`traffic-close-glyph`).
-pub fn traffic_close_glyph() -> AdaptiveColor {
-    custom_color("traffic-close-glyph", |t| t.foreground)
-}
-
-/// Minimize traffic-light button fill (`traffic-minimize`).
-pub fn traffic_minimize() -> AdaptiveColor {
-    custom_color("traffic-minimize", |t| t.secondary)
-}
-
-/// Minimize traffic-light button border (`traffic-minimize-border`).
-pub fn traffic_minimize_border() -> AdaptiveColor {
-    custom_color("traffic-minimize-border", |t| t.border)
-}
-
-/// Minimize traffic-light hover glyph color (`traffic-minimize-glyph`).
-pub fn traffic_minimize_glyph() -> AdaptiveColor {
-    custom_color("traffic-minimize-glyph", |t| t.foreground)
-}
-
-/// Enlarge traffic-light button fill (`traffic-enlarge`).
-pub fn traffic_enlarge() -> AdaptiveColor {
-    custom_color("traffic-enlarge", |t| t.primary)
-}
-
-/// Enlarge traffic-light button border (`traffic-enlarge-border`).
-pub fn traffic_enlarge_border() -> AdaptiveColor {
-    custom_color("traffic-enlarge-border", |t| t.primary)
-}
-
-/// Enlarge traffic-light hover glyph color (`traffic-enlarge-glyph`).
-pub fn traffic_enlarge_glyph() -> AdaptiveColor {
-    custom_color("traffic-enlarge-glyph", |t| t.foreground)
-}
-
 /// Activity heatmap cell color for intensity level `0..=4` (`chart-1`..`chart-5`), clamping higher values to level 4.
 pub fn heatmap_level(level: u8) -> AdaptiveColor {
     let t = theme();
@@ -682,32 +637,54 @@ pub fn jump_to_list_max_height() -> Points {
     px(480.0)
 }
 
-/// The height of the app's own title bar strip, the system's window controls centred in it.
+/// The height of the window chrome strip (Rex's): an `11pt` inset, a `28pt` control, `11pt` below.
 pub fn title_bar_height() -> Points {
-    px(32.0)
+    px(50.0)
 }
 
-/// Top padding of the sidebar column: clears the app's `32pt` titlebar window-control strip
-/// even when the OS title bar reports zero height.
-pub fn sidebar_top_inset(bar: Points) -> Points {
-    px(bar.0.max(title_bar_height().0))
+/// Top padding of the sidebar column: clears the window chrome while it shows, and moves the
+/// column up to a `12pt` margin while it is auto-hidden, as Rex does.
+pub fn sidebar_top_inset(chrome_shown: bool) -> Points {
+    if chrome_shown {
+        title_bar_height()
+    } else {
+        px(12.0)
+    }
 }
 
-/// Left inset for the collapsed-sidebar reveal control: clears the OS traffic lights when present,
-/// or falls back to `12pt` when `left` is zero.
-pub fn unhide_sidebar_left(left: Points) -> Points {
-    px(left.0.max(12.0))
+/// Where the close button's top-left corner sits, from the window's top-left corner (`17pt`).
+pub fn traffic_light_origin() -> Points {
+    px(17.0)
 }
 
-/// Strip height for the collapsed-sidebar reveal control: uses the OS title-bar height when
-/// present, or falls back to [`title_bar_height`] (`32pt`) when `bar` is zero.
-pub fn unhide_sidebar_height(bar: Points) -> Points {
-    px(bar.0.max(title_bar_height().0))
+/// Inset of the chrome controls from the window's top and left edges (`11pt`).
+pub fn chrome_inset() -> Points {
+    px(11.0)
 }
 
-/// How far from the window's left edge the title bar's own controls start: past the traffic lights.
-pub fn traffic_light_inset() -> Points {
-    px(76.0)
+/// Height of the traffic-light capsule and diameter of the round sidebar toggle (`28pt`).
+pub fn chrome_control_size() -> Points {
+    px(28.0)
+}
+
+/// Width of the frosted capsule behind the three traffic lights (`73pt`).
+pub fn traffic_light_capsule_width() -> Points {
+    px(73.0)
+}
+
+/// Gap between the traffic-light capsule and the sidebar toggle (`10pt`).
+pub fn chrome_gap() -> Points {
+    px(10.0)
+}
+
+/// Width of the pointer zone that reveals and holds the auto-hidden chrome (`140pt`).
+pub fn chrome_hotspot_width() -> Points {
+    px(140.0)
+}
+
+/// Height of the window's top edge that reveals the auto-hidden chrome (`6pt`).
+pub fn chrome_reveal_edge() -> Points {
+    px(6.0)
 }
 
 /// The main window's content size when it first opens.

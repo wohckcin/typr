@@ -181,15 +181,6 @@ fn MochiAccessorsProbe() -> impl IntoElement {
             ("danger-hover", tokens::danger_hover()),
             ("danger-active", tokens::danger_active()),
             ("danger-foreground", tokens::danger_foreground()),
-            ("traffic-close", tokens::traffic_close()),
-            ("traffic-close-border", tokens::traffic_close_border()),
-            ("traffic-close-glyph", tokens::traffic_close_glyph()),
-            ("traffic-minimize", tokens::traffic_minimize()),
-            ("traffic-minimize-border", tokens::traffic_minimize_border()),
-            ("traffic-minimize-glyph", tokens::traffic_minimize_glyph()),
-            ("traffic-enlarge", tokens::traffic_enlarge()),
-            ("traffic-enlarge-border", tokens::traffic_enlarge_border()),
-            ("traffic-enlarge-glyph", tokens::traffic_enlarge_glyph()),
         ]
         .into_iter()
         .all(|(key, actual)| theme.color(key) == Some(actual));

@@ -241,6 +241,18 @@ pub fn shell_over(
     let interface_style = signal(snapshot_signal.with(|s| s.settings.interface_style));
     glass::provide_interface_style(interface_style);
     bind_interface_style(interface_style, bridge.clone());
+    // The window chrome shows while the pointer is on it, and otherwise only beside the open
+    // sidebar with auto-hide off; the system's traffic lights follow it.
+    let auto_hide_chrome = signal(snapshot_signal.with(|s| s.settings.auto_hide_window_controls));
+    let chrome_hovered = signal(false);
+    let chrome_shown =
+        computed(move || chrome_hovered.get() || (sidebar_open.get() && !auto_hide_chrome.get()));
+    provide_context(window_controls::ChromeShown(chrome_shown));
+    effect(move || {
+        let mut attrs = nsh_core::desktop::WindowAttributes::default();
+        attrs.title_bar = Some(window_controls::title_bar(chrome_shown.get()));
+        nsh_core::element::desktop::current_window().set(attrs);
+    });
 
     let sidebar_width = signal(tokens::sidebar_width());
 
@@ -305,7 +317,6 @@ pub fn shell_over(
         filter,
         settings_open,
         palette_open,
-        sidebar_open,
     );
 
     let key_memo = computed(move || state.selected_key());
@@ -883,10 +894,11 @@ pub fn shell_over(
             sidebar(state, act),
             work_area,
         ))
-        .child(dynamic(move || {
-            (!sidebar_open.get())
-                .then(|| window_controls::collapsed_chrome_overlay(move || sidebar_open.set(true)))
-        }))
+        .child(window_controls::window_chrome(
+            sidebar_open,
+            chrome_shown,
+            chrome_hovered,
+        ))
         .child(dialog::dialog_modal(
             settings_open,
             tokens::settings_modal_width(),
@@ -902,6 +914,7 @@ pub fn shell_over(
                     let mut values = Values::from_settings(&current_settings);
                     values.theme = theme;
                     values.interface_style = interface_style;
+                    values.auto_hide_window_controls = auto_hide_chrome;
                     let mut ctx = SettingsContext::new(library.clone());
                     ctx.decks.set(live_decks.get_untracked());
                     let ctx_decks = ctx.decks;
@@ -1511,7 +1524,6 @@ fn sidebar_actions(
     filter: Signal<Filter>,
     settings_open: Signal<bool>,
     palette_open: Signal<bool>,
-    sidebar_open: Signal<bool>,
 ) -> impl Fn(&Action) + Clone + 'static {
     move |action: &Action| {
         let snapshot = snapshot_signal.get_untracked();
@@ -1526,7 +1538,6 @@ fn sidebar_actions(
                 screen.set(screen_for(key));
             }
             Action::OpenJumpTo => palette_open.set(true),
-            Action::Collapse => sidebar_open.set(false),
             Action::CreateDeck { parent, name } => {
                 tracing::info!(name, "creating deck");
                 let parent = *parent;
@@ -1620,12 +1631,8 @@ pub fn App() -> impl IntoElement {
         }
     }
     // Fields are set one by one: both structs are `#[non_exhaustive]`.
-    let mut bar = nsh_core::desktop::TitleBarOptions::default();
-    bar.style = nsh_core::desktop::TitleBarStyle::Hidden;
-    bar.height = Some(tokens::title_bar_height());
-    bar.controls = nsh_core::desktop::TitleBarControls::App;
     let mut attributes = nsh_core::desktop::WindowAttributes::default();
-    attributes.title_bar = Some(bar);
+    attributes.title_bar = Some(window_controls::title_bar(true));
     attributes.min_size = Some(Some(tokens::min_window_size()));
     #[cfg(target_os = "macos")]
     {

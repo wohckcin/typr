@@ -219,7 +219,7 @@ fn no_screen_module_uses_variant_primary() {
 }
 
 #[test]
-fn shell_uses_app_window_controls_instead_of_hardcoded_inset() {
+fn shell_uses_native_window_controls_instead_of_hardcoded_inset() {
     let shell_source = std::fs::read_to_string(workspace().join("crates/typr/src/shell/mod.rs"))
         .expect("read shell/mod.rs");
     assert!(
@@ -227,8 +227,8 @@ fn shell_uses_app_window_controls_instead_of_hardcoded_inset() {
         "shell/mod.rs must not hardcode traffic_light_inset"
     );
     assert!(
-        shell_source.contains("TitleBarControls::App"),
-        "shell/mod.rs must enable TitleBarControls::App for custom Close/Minimize/Enlarge controls"
+        shell_source.contains("window_controls::title_bar("),
+        "shell/mod.rs must build its title bar with window_controls::title_bar"
     );
 }
 

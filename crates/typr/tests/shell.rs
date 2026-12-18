@@ -4772,15 +4772,15 @@ fn shell_has_no_outer_titlebar_padding_and_sidebar_starts_at_top() -> Result<(),
         work_area.bounds
     );
 
-    let controls = app
+    let chrome = app
         .screen()
-        .layout("id:window-controls")?
-        .ok_or("missing window-controls")?;
+        .layout("id:window-chrome")?
+        .ok_or("missing window-chrome")?;
     assert!(
-        controls.bounds.origin.y.0 >= 0.0
-            && controls.bounds.origin.y.0 + controls.bounds.size.height.0 <= 32.0,
-        "window-controls must sit inside the 32pt titlebar strip: {:?}",
-        controls.bounds
+        chrome.bounds.origin.y.0 >= 0.0
+            && chrome.bounds.origin.y.0 + chrome.bounds.size.height.0 <= 50.0,
+        "window-chrome must sit inside the 50pt titlebar strip: {:?}",
+        chrome.bounds
     );
 
     let work_pane = app
@@ -4835,13 +4835,13 @@ fn shell_has_no_outer_titlebar_padding_and_sidebar_starts_at_top() -> Result<(),
     assert_eq!(collapsed_pane.bounds.size.width.0, 1184.0);
     assert_eq!(collapsed_pane.bounds.size.height.0, 884.0);
 
-    let collapsed_pill = app
+    let collapsed_chrome = app
         .screen()
-        .view_style("id:collapsed-chrome-pill")?
-        .ok_or("missing collapsed-chrome-pill style")?;
+        .view_style("id:window-chrome")?
+        .ok_or("missing window-chrome style")?;
     assert_eq!(
-        collapsed_pill.effective_opacity, 0.0,
-        "collapsed-chrome-pill must auto-hide at rest until hovered"
+        collapsed_chrome.effective_opacity, 0.0,
+        "window-chrome must auto-hide at rest until hovered"
     );
     let unhide = app
         .screen()
@@ -4849,71 +4849,32 @@ fn shell_has_no_outer_titlebar_padding_and_sidebar_starts_at_top() -> Result<(),
         .ok_or("missing faux-unhide-sidebar")?;
     assert!(
         unhide.bounds.origin.y.0 >= 0.0
-            && unhide.bounds.origin.y.0 + unhide.bounds.size.height.0 <= 32.0,
-        "faux-unhide-sidebar must sit inside the top 32pt band: {:?}",
+            && unhide.bounds.origin.y.0 + unhide.bounds.size.height.0 <= 50.0,
+        "faux-unhide-sidebar must sit inside the top 50pt band: {:?}",
         unhide.bounds
     );
     Ok(())
 }
 
 #[test]
-fn window_controls_dispatch_close_minimize_and_enlarge() -> Result<(), String> {
-    use nsh_core::{
-        Command, MountItem,
-        desktop::{DesktopCommand, WindowMode, WindowRequest},
-    };
-    use std::sync::{Arc, Mutex};
+fn title_bar_shows_native_controls_at_rex_offset_only_while_chrome_is_shown() {
+    use nsh_core::desktop::{TitleBarControls, TitleBarStyle};
+    use typr::ui::window_controls::title_bar;
 
-    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
-    let root = library_on_disk("window-controls-dispatch");
-    let mut app = open_desktop_library(&root);
-    app.wait_for("id:window-controls")?;
+    let shown = title_bar(true);
+    assert_eq!(shown.style, TitleBarStyle::Hidden);
+    assert_eq!(shown.controls, TitleBarControls::System);
+    assert_eq!(
+        shown.controls_offset.map(|offset| (offset.x.0, offset.y.0)),
+        Some((17.0, 17.0))
+    );
 
-    let commands: Arc<Mutex<Vec<DesktopCommand>>> = Arc::new(Mutex::new(Vec::new()));
-    let sink = Arc::clone(&commands);
-    app.observe(move |_, batch| {
-        for item in &batch.items {
-            if let MountItem::Command {
-                command: Command::Desktop(desktop),
-                ..
-            } = item
-            {
-                sink.lock().unwrap().push(desktop.as_ref().clone());
-            }
-        }
-    });
-
-    app.press("role:button[Enlarge window]")?;
-    app.wait_for("role:button[Enlarge window]")?;
-    app.press("role:button[Enlarge window]")?;
-    app.press("role:button[Minimize window]")?;
-    app.settle();
-
-    {
-        let recorded = commands.lock().unwrap();
-        assert!(
-            recorded.contains(&DesktopCommand::Request(WindowRequest::SetMode(
-                WindowMode::Maximized
-            ))),
-            "expected WindowRequest::SetMode(Maximized), got {recorded:?}"
-        );
-        assert!(
-            recorded.contains(&DesktopCommand::Request(WindowRequest::SetMode(
-                WindowMode::Normal
-            ))),
-            "expected second Enlarge press to restore WindowMode::Normal, got {recorded:?}"
-        );
-        assert!(
-            recorded.contains(&DesktopCommand::Request(WindowRequest::Minimize)),
-            "expected WindowRequest::Minimize, got {recorded:?}"
-        );
-    }
-
-    let mut close_app = open_desktop_library(&root);
-    close_app.wait_for("id:window-controls")?;
-    close_app.press("role:button[Close window]")?;
-    close_app.wait_for_gone("id:window-controls", FIVE)?;
-    Ok(())
+    let hidden = title_bar(false);
+    assert_eq!(
+        hidden.controls,
+        TitleBarControls::App,
+        "hidden chrome hands the controls to the app, which draws none"
+    );
 }
 
 #[component]
@@ -5118,8 +5079,8 @@ fn theme_switch_repaints_full_height_sidebar_and_study_backdrop() -> Result<(), 
     app.wait_for("id:faux-unhide-sidebar")?;
     assert_eq!(
         app.screen()
-            .view_style("id:collapsed-chrome-pill")?
-            .ok_or("missing collapsed-chrome-pill style")?
+            .view_style("id:window-chrome")?
+            .ok_or("missing window-chrome style")?
             .effective_opacity,
         0.0
     );

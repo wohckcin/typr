@@ -1,11 +1,9 @@
-//! App-drawn titlebar window controls (Close, Minimize, Enlarge) and the collapsed-sidebar
-//! hover pill that reveals them alongside `Show sidebar`.
+//! Rex-style window chrome: the system's own traffic lights sitting in a frosted capsule, beside a
+//! round sidebar toggle. The strip hides until the pointer reaches the window's top edge while the
+//! sidebar is closed, or while it is open and the user has turned on auto-hide.
 
-use nsh_base::button as base_button;
-use nsh_core::desktop::WindowMode;
-use nsh_core::element::desktop::current_window;
+use nsh_core::desktop::{TitleBarControls, TitleBarOptions, TitleBarStyle};
 use nsh_core::prelude::*;
-use nsh_icon::Icon;
 use nsh_icon_lucide::Lucide;
 
 use crate::ui::{
@@ -15,154 +13,106 @@ use crate::ui::{
     tokens,
 };
 
-/// Diameter of each macOS-style traffic-light button (`12pt`).
-const DOT_SIZE: f32 = 12.0;
+/// Whether the window chrome is showing, for views that make room for it.
+#[derive(Clone, Copy)]
+pub struct ChromeShown(pub Memo<bool>);
 
-/// Width/height of the hover glyph inside each dot (`8pt`).
-const GLYPH_SIZE: f32 = 8.0;
+/// Whether the window chrome is showing; `true` outside a shell that provides [`ChromeShown`].
+pub fn chrome_shown() -> bool {
+    use_context::<ChromeShown>().is_none_or(|shown| shown.0.get())
+}
 
-/// One circular window button that reveals its glyph on hover or focus within the traffic-light
-/// group.
-fn dot_button(
-    test_id: &'static str,
-    accessible: &'static str,
-    glyph: Icon,
-    fill: fn() -> AdaptiveColor,
-    border: fn() -> AdaptiveColor,
-    glyph_color: fn() -> AdaptiveColor,
-    on_press: impl Fn() + 'static,
+/// The main window's title bar: the system's traffic lights at Rex's spot when `shown`, none when
+/// hidden (macOS has no fade for them, so hiding hands them to the app, which draws nothing).
+pub fn title_bar(shown: bool) -> TitleBarOptions {
+    // Fields are set one by one: the struct is `#[non_exhaustive]`.
+    let mut bar = TitleBarOptions::default();
+    bar.style = TitleBarStyle::Hidden;
+    bar.height = Some(tokens::title_bar_height());
+    bar.controls = if shown {
+        TitleBarControls::System
+    } else {
+        TitleBarControls::App
+    };
+    let origin = tokens::traffic_light_origin();
+    bar.controls_offset = Some(point(origin, origin));
+    bar
+}
+
+/// The top-left chrome: a frosted capsule behind the system's traffic lights, then a round
+/// `Hide sidebar` / `Show sidebar` toggle. Hovering it sets `hovered`; it is drawn only while
+/// `shown`, though it stays in the tree so keyboard focus can still reach the toggle.
+pub fn window_chrome(
+    sidebar_open: Signal<bool>,
+    shown: Memo<bool>,
+    hovered: Signal<bool>,
 ) -> impl IntoElement {
-    let icon = nsh_icon::icon(glyph)
-        .size(px(GLYPH_SIZE))
-        .text_color(glyph_color)
-        .opacity(0.0)
-        .group_hover_named("traffic-lights", |s| s.opacity(1.0))
-        .group_focus_within_named("traffic-lights", |s| s.opacity(1.0));
-    let icon = if reduce_motion() {
-        icon
-    } else {
-        icon.transition_opacity().duration(motion::INSTANT)
-    };
-
-    let btn = base_button()
-        .test_id(test_id)
-        .accessibility_label(accessible)
-        .size(px(DOT_SIZE))
-        .rounded_full()
-        .flex_row()
-        .items_center()
-        .justify_center()
-        .bg(fill)
-        .border_1()
-        .border_color(border)
-        .focus_visible(tokens::focus_ring)
-        .on_press(on_press)
-        .child(icon);
-
-    if reduce_motion() {
-        btn
-    } else {
-        btn.transition_transform()
-            .duration(motion::INSTANT)
-            .active(|s| s.scale(motion::PRESS_SCALE_ICON))
-    }
-}
-
-/// Toggles window enlargement (`WindowMode::Maximized` vs `WindowMode::Normal`).
-fn toggle_enlarge() {
-    let win = current_window();
-    let next = match win.state().map(|s| s.mode) {
-        Some(WindowMode::Maximized) => WindowMode::Normal,
-        _ => WindowMode::Maximized,
-    };
-    win.set_mode(next);
-}
-
-/// Three circular titlebar buttons for **Close**, **Minimize**, and **Enlarge**.
-pub fn window_controls() -> impl IntoElement {
-    view()
-        .test_id("window-controls")
-        .group_named("traffic-lights")
-        .flex_row()
-        .items_center()
-        .gap_2()
-        .window_drag(false)
-        .child(dot_button(
-            "window-close",
-            "Close window",
-            Lucide::X,
-            tokens::traffic_close,
-            tokens::traffic_close_border,
-            tokens::traffic_close_glyph,
-            || current_window().close(),
-        ))
-        .child(dot_button(
-            "window-minimize",
-            "Minimize window",
-            Lucide::Minus,
-            tokens::traffic_minimize,
-            tokens::traffic_minimize_border,
-            tokens::traffic_minimize_glyph,
-            || current_window().minimize(),
-        ))
-        .child(dot_button(
-            "window-enlarge",
-            "Enlarge window",
-            Lucide::Maximize2,
-            tokens::traffic_enlarge,
-            tokens::traffic_enlarge_border,
-            tokens::traffic_enlarge_glyph,
-            toggle_enlarge,
-        ))
-}
-
-/// Auto-hiding top-left overlay shown when the sidebar is collapsed: invisible at rest, revealing
-/// `window_controls()` alongside the `Show sidebar` toggle on pointer hover or keyboard focus.
-pub fn collapsed_chrome_overlay(on_show_sidebar: impl Fn() + 'static) -> impl IntoElement {
-    let pill = glass::apply_frosted_panel(
+    let capsule = glass::apply_frosted_panel(
         view()
-            .test_id("collapsed-chrome-pill")
-            .rounded_full()
-            .px_2()
-            .py(px(2.0))
-            .flex_row()
-            .items_center()
-            .gap_2()
-            .border_1()
-            .border_color(tokens::border)
-            .opacity(0.0)
-            .group_hover_named("collapsed-chrome", |s| s.opacity(1.0))
-            .group_focus_within_named("collapsed-chrome", |s| s.opacity(1.0)),
+            .test_id("traffic-light-capsule")
+            .w(tokens::traffic_light_capsule_width())
+            .h(tokens::chrome_control_size())
+            .rounded_full(),
         false,
-    )
-    .child(window_controls())
-    .child(view().w(px(1.0)).h(px(14.0)).bg(tokens::border))
-    .child(
-        icon_button()
-            .icon(Lucide::PanelLeftOpen)
-            .accessible("Show sidebar")
-            .test_id("faux-unhide-sidebar")
-            .variant(Variant::Ghost)
-            .size(Size::Sm)
-            .on_press(on_show_sidebar),
     );
 
-    let pill = if reduce_motion() {
-        pill
+    let toggle = glass::apply_frosted_panel(
+        view()
+            .size(tokens::chrome_control_size())
+            .rounded_full()
+            .items_center()
+            .justify_center(),
+        false,
+    )
+    .child(dynamic(move || {
+        let (icon, label, id) = if sidebar_open.get() {
+            (Lucide::PanelLeftClose, "Hide sidebar", "hide-sidebar")
+        } else {
+            (Lucide::PanelLeftOpen, "Show sidebar", "faux-unhide-sidebar")
+        };
+        icon_button()
+            .icon(icon)
+            .accessible(label)
+            .test_id(id)
+            .variant(Variant::Ghost)
+            .size(Size::Sm)
+            .on_press(move || sidebar_open.update(|open| *open = !*open))
+    }));
+
+    let strip = view()
+        .test_id("window-chrome")
+        .flex_row()
+        .items_center()
+        .gap(tokens::chrome_gap())
+        .pl(tokens::chrome_inset())
+        .pt(tokens::chrome_inset())
+        .style_with(move |s| s.opacity(if shown.get() { 1.0 } else { 0.0 }))
+        .group_focus_within_named("window-chrome", |s| s.opacity(1.0))
+        .child(capsule)
+        .child(toggle);
+    let strip = if reduce_motion() {
+        strip
     } else {
-        pill.transition_opacity().duration(motion::INSTANT)
+        strip.transition_opacity().duration(motion::INSTANT)
     };
 
+    // At rest the hot zone is the window's top edge; once shown it covers the whole strip.
     view()
-        .test_id("collapsed-chrome-hotspot")
-        .group_named("collapsed-chrome")
+        .test_id("window-chrome-hotspot")
+        .group_named("window-chrome")
         .absolute()
         .top_0()
         .left_0()
-        .pl(px(12.0))
-        .pt(px(3.0))
-        .pr(px(20.0))
-        .pb(px(16.0))
+        .w(tokens::chrome_hotspot_width())
+        .h(move || {
+            if shown.get() {
+                tokens::title_bar_height()
+            } else {
+                tokens::chrome_reveal_edge()
+            }
+        })
         .window_drag(false)
-        .child(pill)
+        .on_mouse_enter(move |_: &MouseEvent| hovered.set(true))
+        .on_mouse_leave(move |_: &MouseEvent| hovered.set(false))
+        .child(strip)
 }

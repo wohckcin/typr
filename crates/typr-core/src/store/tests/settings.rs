@@ -108,6 +108,7 @@ fn every_setting_round_trips() {
         (SettingKey::Retention, SettingValue::Number(85)),
         (SettingKey::Weights, SettingValue::Weights(weights)),
         (SettingKey::ReverseDefault, SettingValue::Flag(true)),
+        (SettingKey::AutoHideWindowControls, SettingValue::Flag(true)),
         (SettingKey::Theme, SettingValue::Theme(Theme::Light)),
         (SettingKey::PreviewFontSize, SettingValue::Number(18)),
     ];

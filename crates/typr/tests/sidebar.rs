@@ -301,14 +301,6 @@ fn the_account_row_and_utilities_report_selections() -> Result<(), String> {
     Ok(())
 }
 
-#[test]
-fn hide_sidebar_reports_collapse() -> Result<(), String> {
-    let mut app = open();
-    app.press("Hide sidebar")?;
-    app.wait_for("text:last=Collapse")?;
-    Ok(())
-}
-
 /// Empties the field a rename starts with, which holds the old name, by backspacing over it.
 fn clear(app: &mut Headless, selector: &str, old: &str) -> Result<(), String> {
     app.type_text(selector, "")?;

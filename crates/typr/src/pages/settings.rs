@@ -128,6 +128,7 @@ impl SettingsContext {
 pub struct Values {
     pub theme: Signal<Theme>,
     pub interface_style: Signal<InterfaceStyle>,
+    pub auto_hide_window_controls: Signal<bool>,
     pub preview_font_size: Signal<u32>,
     pub preview_font_size_text: Signal<String>,
     pub preview_font_size_error: Signal<Option<SharedString>>,
@@ -164,6 +165,7 @@ impl Values {
         Self {
             theme: signal(settings.theme),
             interface_style: signal(settings.interface_style),
+            auto_hide_window_controls: signal(settings.auto_hide_window_controls),
             preview_font_size: signal(settings.preview_font_size),
             preview_font_size_text: signal(settings.preview_font_size.to_string()),
             preview_font_size_error: signal(None),
@@ -243,6 +245,9 @@ impl Values {
             SettingKey::ReverseDefault => {
                 Some(SettingValue::Flag(self.reverse_default.get_untracked()))
             }
+            SettingKey::AutoHideWindowControls => Some(SettingValue::Flag(
+                self.auto_hide_window_controls.get_untracked(),
+            )),
         }
     }
 
@@ -423,6 +428,7 @@ pub fn check_setting(key: SettingKey, text: &str) -> Result<SettingValue, String
         }
         SettingKey::Scheduler
         | SettingKey::ReverseDefault
+        | SettingKey::AutoHideWindowControls
         | SettingKey::Theme
         | SettingKey::InterfaceStyle => key
             .parse_value(text.trim())
@@ -737,6 +743,19 @@ fn general_section(
         );
     }
 
+    let on_auto_hide = on_setting.clone();
+    let auto_hide_switch = crate::ui::switch::switch()
+        .test_id("auto-hide-window-controls")
+        .checked(move || values.auto_hide_window_controls.get())
+        .accessibility_label(Some(SharedString::from("Auto-hide window controls")))
+        .on_change(move |next: &bool| {
+            values.auto_hide_window_controls.set(*next);
+            on_auto_hide(
+                SettingKey::AutoHideWindowControls,
+                SettingValue::Flag(*next),
+            );
+        });
+
     let font_control = validated_u32_control(
         SettingKey::PreviewFontSize,
         "Preview font size",
@@ -788,6 +807,13 @@ fn general_section(
                         "Interface style",
                         desc("Classic uses opaque chrome; Glass uses translucent Liquid Glass."),
                         style_group,
+                        None,
+                    ))
+                    .child(settings_inset_row(
+                        false,
+                        "Auto-hide window controls",
+                        desc("Hide the window buttons and toolbar until the pointer reaches the top edge."),
+                        auto_hide_switch,
                         None,
                     )),
             ),

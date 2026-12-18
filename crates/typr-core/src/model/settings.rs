@@ -50,6 +50,7 @@ pub enum SettingKey {
     Theme,
     InterfaceStyle,
     PreviewFontSize,
+    AutoHideWindowControls,
 }
 
 /// A setting's value, typed so a caller cannot hand a flag to a number.
@@ -77,6 +78,8 @@ pub struct Settings {
     pub theme: Theme,
     pub interface_style: InterfaceStyle,
     pub preview_font_size: u32,
+    /// Hide the window controls until the pointer reaches the window's top edge.
+    pub auto_hide_window_controls: bool,
 }
 
 impl Settings {
@@ -115,12 +118,13 @@ impl Default for Settings {
             theme: Theme::default(),
             interface_style: InterfaceStyle::default(),
             preview_font_size: Self::DEFAULT_PREVIEW_FONT_SIZE,
+            auto_hide_window_controls: false,
         }
     }
 }
 
 impl SettingKey {
-    pub const ALL: [SettingKey; 10] = [
+    pub const ALL: [SettingKey; 11] = [
         SettingKey::NewPerDay,
         SettingKey::LearningStepMinutes,
         SettingKey::MaxIntervalDays,
@@ -131,6 +135,7 @@ impl SettingKey {
         SettingKey::Theme,
         SettingKey::InterfaceStyle,
         SettingKey::PreviewFontSize,
+        SettingKey::AutoHideWindowControls,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -145,6 +150,7 @@ impl SettingKey {
             SettingKey::Theme => "theme",
             SettingKey::InterfaceStyle => "interface_style",
             SettingKey::PreviewFontSize => "preview_font_size",
+            SettingKey::AutoHideWindowControls => "auto_hide_window_controls",
         }
     }
 
@@ -160,6 +166,7 @@ impl SettingKey {
             "theme" => Some(SettingKey::Theme),
             "interface_style" => Some(SettingKey::InterfaceStyle),
             "preview_font_size" => Some(SettingKey::PreviewFontSize),
+            "auto_hide_window_controls" => Some(SettingKey::AutoHideWindowControls),
             _ => None,
         }
     }
@@ -177,7 +184,9 @@ impl SettingKey {
             SettingKey::Scheduler => SettingValue::Scheduler(SchedulerKind::default()),
             SettingKey::Retention => SettingValue::Number(Settings::DEFAULT_RETENTION),
             SettingKey::Weights => SettingValue::Weights(DEFAULT_WEIGHTS.to_vec()),
-            SettingKey::ReverseDefault => SettingValue::Flag(false),
+            SettingKey::ReverseDefault | SettingKey::AutoHideWindowControls => {
+                SettingValue::Flag(false)
+            }
             SettingKey::Theme => SettingValue::Theme(Theme::default()),
             SettingKey::InterfaceStyle => SettingValue::InterfaceStyle(InterfaceStyle::default()),
             SettingKey::PreviewFontSize => {
@@ -199,6 +208,9 @@ impl SettingKey {
             SettingKey::Theme => SettingValue::Theme(settings.theme),
             SettingKey::InterfaceStyle => SettingValue::InterfaceStyle(settings.interface_style),
             SettingKey::PreviewFontSize => SettingValue::Number(settings.preview_font_size),
+            SettingKey::AutoHideWindowControls => {
+                SettingValue::Flag(settings.auto_hide_window_controls)
+            }
         }
     }
 
@@ -229,7 +241,7 @@ impl SettingKey {
                     .map_err(|_| refused())?;
                 SettingValue::Weights(parsed)
             }
-            SettingKey::ReverseDefault => match text {
+            SettingKey::ReverseDefault | SettingKey::AutoHideWindowControls => match text {
                 "0" => SettingValue::Flag(false),
                 "1" => SettingValue::Flag(true),
                 _ => return Err(refused()),
@@ -260,7 +272,10 @@ impl SettingKey {
                 in_range(*n, MIN_RETENTION, MAX_RETENTION)
             }
             (SettingKey::Weights, SettingValue::Weights(weights)) => are_weights(weights),
-            (SettingKey::ReverseDefault, SettingValue::Flag(_)) => true,
+            (
+                SettingKey::ReverseDefault | SettingKey::AutoHideWindowControls,
+                SettingValue::Flag(_),
+            ) => true,
             (SettingKey::Theme, SettingValue::Theme(_)) => true,
             (SettingKey::InterfaceStyle, SettingValue::InterfaceStyle(_)) => true,
             (SettingKey::PreviewFontSize, SettingValue::Number(n)) => {
@@ -292,6 +307,9 @@ impl SettingKey {
             (SettingKey::Retention, SettingValue::Number(n)) => settings.retention = n,
             (SettingKey::Weights, SettingValue::Weights(weights)) => settings.weights = weights,
             (SettingKey::ReverseDefault, SettingValue::Flag(on)) => settings.reverse_default = on,
+            (SettingKey::AutoHideWindowControls, SettingValue::Flag(on)) => {
+                settings.auto_hide_window_controls = on
+            }
             (SettingKey::Theme, SettingValue::Theme(theme)) => settings.theme = theme,
             (SettingKey::InterfaceStyle, SettingValue::InterfaceStyle(style)) => {
                 settings.interface_style = style

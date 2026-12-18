@@ -35,8 +35,6 @@ pub enum Action {
     Select(SharedString),
     /// The search trigger was pressed.
     OpenJumpTo,
-    /// The hide control was pressed.
-    Collapse,
     /// A new deck was named, under `parent` or at the top.
     CreateDeck { parent: Option<Id>, name: String },
     /// A deck was renamed.
@@ -390,10 +388,10 @@ impl Sidebar {
     }
 }
 
-/// The column: the search and hide controls, the scrolling sections, and the footer. `act` hears
+/// The column: the search control, the scrolling sections, and the footer. `act` hears
 /// every press, so the caller owns what a row opens and what a name becomes.
 pub fn sidebar(state: Sidebar, act: impl Fn(&Action) + Clone + 'static) -> impl IntoElement {
-    let bar = move || nsh_core::element::desktop::title_bar().top;
+    let top = move || tokens::sidebar_top_inset(crate::ui::window_controls::chrome_shown());
     glass::apply_sidebar_surface(
         view()
             .test_id("sidebar-column")
@@ -402,7 +400,7 @@ pub fn sidebar(state: Sidebar, act: impl Fn(&Action) + Clone + 'static) -> impl 
             .h_full()
             .px_3()
             .pb_3()
-            .pt(move || tokens::sidebar_top_inset(bar()))
+            .pt(top)
             .gap_3(),
     )
     .child(
@@ -411,20 +409,8 @@ pub fn sidebar(state: Sidebar, act: impl Fn(&Action) + Clone + 'static) -> impl 
             .top_0()
             .left_0()
             .right_0()
-            .h(move || tokens::sidebar_top_inset(bar()))
+            .h(top)
             .window_drag(true),
-    )
-    .child(
-        view()
-            .absolute()
-            .top_0()
-            .left_0()
-            .h(move || tokens::sidebar_top_inset(bar()))
-            .px_3()
-            .flex_row()
-            .items_center()
-            .window_drag(false)
-            .child(crate::ui::window_controls::window_controls()),
     )
     .child(top_row(act.clone()))
     // One dynamic for every section: one owner for the rows, so a row's controls and the name
@@ -433,56 +419,44 @@ pub fn sidebar(state: Sidebar, act: impl Fn(&Action) + Clone + 'static) -> impl 
     .child(footer(state, act))
 }
 
-/// The search trigger, which opens Jump to, and the control that hides the column.
+/// The search trigger, which opens Jump to. The control that hides the column is in the window chrome.
 fn top_row(act: impl Fn(&Action) + Clone + 'static) -> impl IntoElement {
     let jump = act.clone();
     let chord = chord_of(Surface::Library, Command::ShowPalette)
         .map(|chord| chord.to_string())
         .unwrap_or_default();
-    view()
-        .flex_row()
-        .items_center()
-        .gap_2()
-        .child(
-            view().flex_1().child(
-                tile()
-                    .label("Jump to…")
-                    .on_press(move || jump(&Action::OpenJumpTo))
-                    .child(
-                        view()
-                            .flex_row()
-                            .items_center()
-                            .gap_2()
-                            .w_full()
-                            .px_3()
-                            .py_1()
-                            .rounded_full()
-                            .bg(tokens::input)
-                            .border_1()
-                            .border_color(tokens::border)
-                            .child(
-                                view()
-                                    .text_color(tokens::muted_foreground)
-                                    .child(icons::icon(Lucide::Search, IconSize::Sm)),
-                            )
-                            .child(
-                                text("Jump to…")
-                                    .flex_1()
-                                    .text_sm()
-                                    .text_color(tokens::muted_foreground),
-                            )
-                            .children((!chord.is_empty()).then(|| keycap().chord(chord))),
-                    ),
-            ),
-        )
-        .child(
-            icon_button()
-                .icon(Lucide::PanelLeftClose)
-                .accessible("Hide sidebar")
-                .variant(Variant::Ghost)
-                .size(size::Size::Sm)
-                .on_press(move || act(&Action::Collapse)),
-        )
+    view().flex_row().items_center().gap_2().child(
+        view().flex_1().child(
+            tile()
+                .label("Jump to…")
+                .on_press(move || jump(&Action::OpenJumpTo))
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .w_full()
+                        .px_3()
+                        .py_1()
+                        .rounded_full()
+                        .bg(tokens::input)
+                        .border_1()
+                        .border_color(tokens::border)
+                        .child(
+                            view()
+                                .text_color(tokens::muted_foreground)
+                                .child(icons::icon(Lucide::Search, IconSize::Sm)),
+                        )
+                        .child(
+                            text("Jump to…")
+                                .flex_1()
+                                .text_sm()
+                                .text_color(tokens::muted_foreground),
+                        )
+                        .children((!chord.is_empty()).then(|| keycap().chord(chord))),
+                ),
+        ),
+    )
 }
 
 /// A tree of `group`'s rows: the base element folds them, moves the selection with the arrow keys
