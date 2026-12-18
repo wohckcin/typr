@@ -48,15 +48,14 @@ use crate::pages::settings::{LibraryInfo, SettingsContext, TransferAction, Value
 use crate::pages::study::ReviewAction;
 use crate::pages::table::table;
 use crate::ui::{
-    button::{Variant, action, button, icon_button},
+    button::{Variant, action, button},
     dialog, elevation, glass,
     input::Input,
     resizable::sidebar_split,
     status::{self, EmptyAlign},
     toast::Toasts,
-    tokens,
+    tokens, window_controls,
 };
-use nsh_icon_lucide::Lucide;
 
 pub use store_bridge::{WakeSignal, export_to, import_from};
 pub use study::wake_session;
@@ -852,7 +851,7 @@ pub fn shell_over(
                 .top_0()
                 .left_0()
                 .right_0()
-                .h(bar)
+                .h(tokens::pane_inset)
                 .window_drag(true),
         );
 
@@ -885,28 +884,8 @@ pub fn shell_over(
             work_area,
         ))
         .child(dynamic(move || {
-            // Hidden, the column leaves one way back: in the title bar, right of the window buttons
-            // and after the drag strip, so it paints above it and stays pressable.
-            (!sidebar_open.get()).then(|| {
-                view()
-                    .absolute()
-                    .top_0()
-                    .left(move || {
-                        tokens::unhide_sidebar_left(nsh_core::element::desktop::title_bar().left)
-                    })
-                    .h(move || tokens::unhide_sidebar_height(bar()))
-                    .flex_row()
-                    .items_center()
-                    .window_drag(false)
-                    .child(
-                        icon_button()
-                            .icon(Lucide::PanelLeftOpen)
-                            .accessible("Show sidebar")
-                            .test_id("faux-unhide-sidebar")
-                            .variant(Variant::Ghost)
-                            .on_press(move || sidebar_open.set(true)),
-                    )
-            })
+            (!sidebar_open.get())
+                .then(|| window_controls::collapsed_chrome_overlay(move || sidebar_open.set(true)))
         }))
         .child(dialog::dialog_modal(
             settings_open,
@@ -1644,6 +1623,7 @@ pub fn App() -> impl IntoElement {
     let mut bar = nsh_core::desktop::TitleBarOptions::default();
     bar.style = nsh_core::desktop::TitleBarStyle::Hidden;
     bar.height = Some(tokens::title_bar_height());
+    bar.controls = nsh_core::desktop::TitleBarControls::App;
     let mut attributes = nsh_core::desktop::WindowAttributes::default();
     attributes.title_bar = Some(bar);
     attributes.min_size = Some(Some(tokens::min_window_size()));

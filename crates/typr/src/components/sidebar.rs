@@ -411,8 +411,20 @@ pub fn sidebar(state: Sidebar, act: impl Fn(&Action) + Clone + 'static) -> impl 
             .top_0()
             .left_0()
             .right_0()
-            .h(bar)
+            .h(move || tokens::sidebar_top_inset(bar()))
             .window_drag(true),
+    )
+    .child(
+        view()
+            .absolute()
+            .top_0()
+            .left_0()
+            .h(move || tokens::sidebar_top_inset(bar()))
+            .px_3()
+            .flex_row()
+            .items_center()
+            .window_drag(false)
+            .child(crate::ui::window_controls::window_controls()),
     )
     .child(top_row(act.clone()))
     // One dynamic for every section: one owner for the rows, so a row's controls and the name

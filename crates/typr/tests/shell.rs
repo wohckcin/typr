@@ -4772,33 +4772,147 @@ fn shell_has_no_outer_titlebar_padding_and_sidebar_starts_at_top() -> Result<(),
         work_area.bounds
     );
 
+    let controls = app
+        .screen()
+        .layout("id:window-controls")?
+        .ok_or("missing window-controls")?;
+    assert!(
+        controls.bounds.origin.y.0 >= 0.0
+            && controls.bounds.origin.y.0 + controls.bounds.size.height.0 <= 32.0,
+        "window-controls must sit inside the 32pt titlebar strip: {:?}",
+        controls.bounds
+    );
+
+    let work_pane = app
+        .screen()
+        .layout("id:work-pane")?
+        .ok_or("missing work-pane")?;
+    let right_gap = 1200.0 - (work_pane.bounds.origin.x.0 + work_pane.bounds.size.width.0);
+    let bottom_gap = 900.0 - (work_pane.bounds.origin.y.0 + work_pane.bounds.size.height.0);
+    assert_eq!(
+        work_pane.bounds.origin.y.0, 8.0,
+        "work-pane top gap must equal 8pt: {:?}",
+        work_pane.bounds
+    );
+    assert_eq!(
+        right_gap, 8.0,
+        "work-pane right gap must equal 8pt: {:?}",
+        work_pane.bounds
+    );
+    assert_eq!(
+        bottom_gap, 8.0,
+        "work-pane bottom gap must equal 8pt: {:?}",
+        work_pane.bounds
+    );
+
     let dashboard_content = app
         .screen()
         .layout("id:dashboard-content")?
         .ok_or("missing dashboard-content")?;
-    assert!(
-        dashboard_content.bounds.origin.y.0 >= 32.0,
-        "dashboard-content must sit below title_bar().top (32pt): {:?}",
+    assert_eq!(
+        dashboard_content.bounds.origin.y.0, 9.0,
+        "dashboard-content must start immediately inside work-pane's 8pt top gap + 1pt border: {:?}",
         dashboard_content.bounds
+    );
+    let reviewed = app
+        .screen()
+        .layout("text:Reviewed today")?
+        .ok_or("missing Reviewed today")?;
+    assert!(
+        reviewed.bounds.origin.y.0 >= 32.0,
+        "Dashboard card text must clear 32pt: {:?}",
+        reviewed.bounds
     );
 
     app.press("Hide sidebar")?;
     app.wait_for("id:faux-unhide-sidebar")?;
+    let collapsed_pane = app
+        .screen()
+        .layout("id:work-pane")?
+        .ok_or("missing collapsed work-pane")?;
+    assert_eq!(collapsed_pane.bounds.origin.x.0, 8.0);
+    assert_eq!(collapsed_pane.bounds.origin.y.0, 8.0);
+    assert_eq!(collapsed_pane.bounds.size.width.0, 1184.0);
+    assert_eq!(collapsed_pane.bounds.size.height.0, 884.0);
+
+    let collapsed_pill = app
+        .screen()
+        .view_style("id:collapsed-chrome-pill")?
+        .ok_or("missing collapsed-chrome-pill style")?;
+    assert_eq!(
+        collapsed_pill.effective_opacity, 0.0,
+        "collapsed-chrome-pill must auto-hide at rest until hovered"
+    );
     let unhide = app
         .screen()
         .layout("id:faux-unhide-sidebar")?
         .ok_or("missing faux-unhide-sidebar")?;
-    assert_eq!(
-        unhide.bounds.origin.x.0, 78.0,
-        "faux-unhide-sidebar must use title_bar().left (78pt): {:?}",
-        unhide.bounds
-    );
     assert!(
         unhide.bounds.origin.y.0 >= 0.0
             && unhide.bounds.origin.y.0 + unhide.bounds.size.height.0 <= 32.0,
-        "faux-unhide-sidebar must sit inside the title_bar().top band: {:?}",
+        "faux-unhide-sidebar must sit inside the top 32pt band: {:?}",
         unhide.bounds
     );
+    Ok(())
+}
+
+#[test]
+fn window_controls_dispatch_close_minimize_and_enlarge() -> Result<(), String> {
+    use nsh_core::{
+        Command, MountItem,
+        desktop::{DesktopCommand, WindowMode, WindowRequest},
+    };
+    use std::sync::{Arc, Mutex};
+
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = library_on_disk("window-controls-dispatch");
+    let mut app = open_desktop_library(&root);
+    app.wait_for("id:window-controls")?;
+
+    let commands: Arc<Mutex<Vec<DesktopCommand>>> = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&commands);
+    app.observe(move |_, batch| {
+        for item in &batch.items {
+            if let MountItem::Command {
+                command: Command::Desktop(desktop),
+                ..
+            } = item
+            {
+                sink.lock().unwrap().push(desktop.as_ref().clone());
+            }
+        }
+    });
+
+    app.press("role:button[Enlarge window]")?;
+    app.wait_for("role:button[Enlarge window]")?;
+    app.press("role:button[Enlarge window]")?;
+    app.press("role:button[Minimize window]")?;
+    app.settle();
+
+    {
+        let recorded = commands.lock().unwrap();
+        assert!(
+            recorded.contains(&DesktopCommand::Request(WindowRequest::SetMode(
+                WindowMode::Maximized
+            ))),
+            "expected WindowRequest::SetMode(Maximized), got {recorded:?}"
+        );
+        assert!(
+            recorded.contains(&DesktopCommand::Request(WindowRequest::SetMode(
+                WindowMode::Normal
+            ))),
+            "expected second Enlarge press to restore WindowMode::Normal, got {recorded:?}"
+        );
+        assert!(
+            recorded.contains(&DesktopCommand::Request(WindowRequest::Minimize)),
+            "expected WindowRequest::Minimize, got {recorded:?}"
+        );
+    }
+
+    let mut close_app = open_desktop_library(&root);
+    close_app.wait_for("id:window-controls")?;
+    close_app.press("role:button[Close window]")?;
+    close_app.wait_for_gone("id:window-controls", FIVE)?;
     Ok(())
 }
 
@@ -4967,7 +5081,7 @@ fn theme_switch_repaints_full_height_sidebar_and_study_backdrop() -> Result<(), 
         "work-pane must repaint to dark"
     );
 
-    // Enter Study: review-backdrop fills the inset work-pane cleanly below title_bar().top.
+    // Enter Study: review-backdrop fills the inset work-pane with uniform 8pt outer gaps.
     app.press("role:button[Review]")?;
     app.wait_for("role:button[Show answer]")?;
     app.wait_for("id:study-screen")?;
@@ -4976,8 +5090,8 @@ fn theme_switch_repaints_full_height_sidebar_and_study_backdrop() -> Result<(), 
         .screen()
         .layout("id:study-screen")?
         .ok_or("missing study-screen")?;
-    assert_eq!(study_root.bounds.origin.y.0, 33.0);
-    assert_eq!(study_root.bounds.size.height.0, 858.0);
+    assert_eq!(study_root.bounds.origin.y.0, 9.0);
+    assert_eq!(study_root.bounds.size.height.0, 882.0);
     assert_eq!(
         app.screen()
             .view_style("id:study-screen")?
@@ -5001,11 +5115,14 @@ fn theme_switch_repaints_full_height_sidebar_and_study_backdrop() -> Result<(), 
         "Study header must clear title_bar().top: {:?}",
         progress.bounds
     );
-    let unhide = app
-        .screen()
-        .layout("id:faux-unhide-sidebar")?
-        .ok_or("missing faux-unhide-sidebar")?;
-    assert_eq!(unhide.bounds.origin.x.0, 78.0);
+    app.wait_for("id:faux-unhide-sidebar")?;
+    assert_eq!(
+        app.screen()
+            .view_style("id:collapsed-chrome-pill")?
+            .ok_or("missing collapsed-chrome-pill style")?
+            .effective_opacity,
+        0.0
+    );
 
     // Toggle Dark -> Light live while Study is open.
     app.press_key(",")?;
@@ -5022,7 +5139,7 @@ fn theme_switch_repaints_full_height_sidebar_and_study_backdrop() -> Result<(), 
             .origin
             .y
             .0,
-        33.0
+        9.0
     );
     assert_eq!(
         app.screen()

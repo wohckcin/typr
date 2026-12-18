@@ -138,7 +138,17 @@
       "icon-library-lo": "#141d13",
       "icon-library-glyph": "#5fd068",
       "icon-glyph": "#ffffff",
-      "icon-silver-glyph": "#26313c"
+      "icon-silver-glyph": "#26313c",
+
+      "traffic-close": "#ff5f57",
+      "traffic-close-border": "#e0443e",
+      "traffic-close-glyph": "#4d0000",
+      "traffic-minimize": "#febc2e",
+      "traffic-minimize-border": "#dea123",
+      "traffic-minimize-glyph": "#7a4400",
+      "traffic-enlarge": "#28c840",
+      "traffic-enlarge-border": "#1aab29",
+      "traffic-enlarge-glyph": "#004d00"
     },
     "dark": {
       "background": "#0d1117",
@@ -270,7 +280,17 @@
       "icon-library-lo": "#141d13",
       "icon-library-glyph": "#5fd068",
       "icon-glyph": "#ffffff",
-      "icon-silver-glyph": "#26313c"
+      "icon-silver-glyph": "#26313c",
+
+      "traffic-close": "#ff5f57",
+      "traffic-close-border": "#e0443e",
+      "traffic-close-glyph": "#4d0000",
+      "traffic-minimize": "#febc2e",
+      "traffic-minimize-border": "#dea123",
+      "traffic-minimize-glyph": "#7a4400",
+      "traffic-enlarge": "#28c840",
+      "traffic-enlarge-border": "#1aab29",
+      "traffic-enlarge-glyph": "#004d00"
     }
   }
 }

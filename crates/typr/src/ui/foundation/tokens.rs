@@ -499,6 +499,51 @@ pub fn settings_icon_glyph(key: &str) -> AdaptiveColor {
     custom_color(key, |t| t.primary_foreground)
 }
 
+/// Close traffic-light button fill (`traffic-close`).
+pub fn traffic_close() -> AdaptiveColor {
+    custom_color("traffic-close", |t| t.destructive)
+}
+
+/// Close traffic-light button border (`traffic-close-border`).
+pub fn traffic_close_border() -> AdaptiveColor {
+    custom_color("traffic-close-border", |t| t.destructive)
+}
+
+/// Close traffic-light hover glyph color (`traffic-close-glyph`).
+pub fn traffic_close_glyph() -> AdaptiveColor {
+    custom_color("traffic-close-glyph", |t| t.foreground)
+}
+
+/// Minimize traffic-light button fill (`traffic-minimize`).
+pub fn traffic_minimize() -> AdaptiveColor {
+    custom_color("traffic-minimize", |t| t.secondary)
+}
+
+/// Minimize traffic-light button border (`traffic-minimize-border`).
+pub fn traffic_minimize_border() -> AdaptiveColor {
+    custom_color("traffic-minimize-border", |t| t.border)
+}
+
+/// Minimize traffic-light hover glyph color (`traffic-minimize-glyph`).
+pub fn traffic_minimize_glyph() -> AdaptiveColor {
+    custom_color("traffic-minimize-glyph", |t| t.foreground)
+}
+
+/// Enlarge traffic-light button fill (`traffic-enlarge`).
+pub fn traffic_enlarge() -> AdaptiveColor {
+    custom_color("traffic-enlarge", |t| t.primary)
+}
+
+/// Enlarge traffic-light button border (`traffic-enlarge-border`).
+pub fn traffic_enlarge_border() -> AdaptiveColor {
+    custom_color("traffic-enlarge-border", |t| t.primary)
+}
+
+/// Enlarge traffic-light hover glyph color (`traffic-enlarge-glyph`).
+pub fn traffic_enlarge_glyph() -> AdaptiveColor {
+    custom_color("traffic-enlarge-glyph", |t| t.foreground)
+}
+
 /// Activity heatmap cell color for intensity level `0..=4` (`chart-1`..`chart-5`), clamping higher values to level 4.
 pub fn heatmap_level(level: u8) -> AdaptiveColor {
     let t = theme();
@@ -546,10 +591,10 @@ pub fn pane_inset() -> Points {
     px(8.0)
 }
 
-/// Top inset outside the rounded work pane: `max(bar, pane_inset)` so the pane clears the
-/// OS title bar / drag strip and horizontally aligns with the sidebar top controls.
-pub fn work_area_top_inset(_sidebar_open: bool, bar: Points) -> Points {
-    px(bar.0.max(pane_inset().0))
+/// Top inset outside the rounded work pane (`8pt`), matching the right and bottom `pane_inset`
+/// gaps regardless of whether the sidebar is open.
+pub fn work_area_top_inset(_sidebar_open: bool, _bar: Points) -> Points {
+    pane_inset()
 }
 
 /// Left inset outside the rounded work pane: `0pt` beside the open sidebar (which owns its own
@@ -642,10 +687,10 @@ pub fn title_bar_height() -> Points {
     px(32.0)
 }
 
-/// Top padding of the sidebar column: clears the OS title-bar controls (`bar`) when present, or
-/// falls back to the normal `12pt` (`p_3`) gutter when `bar` is zero.
+/// Top padding of the sidebar column: clears the app's `32pt` titlebar window-control strip
+/// even when the OS title bar reports zero height.
 pub fn sidebar_top_inset(bar: Points) -> Points {
-    if bar.0 > 0.0 { bar } else { px(12.0) }
+    px(bar.0.max(title_bar_height().0))
 }
 
 /// Left inset for the collapsed-sidebar reveal control: clears the OS traffic lights when present,

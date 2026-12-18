@@ -219,16 +219,16 @@ fn no_screen_module_uses_variant_primary() {
 }
 
 #[test]
-fn shell_uses_title_bar_left_instead_of_hardcoded_inset() {
+fn shell_uses_app_window_controls_instead_of_hardcoded_inset() {
     let shell_source = std::fs::read_to_string(workspace().join("crates/typr/src/shell/mod.rs"))
         .expect("read shell/mod.rs");
     assert!(
         !shell_source.contains("traffic_light_inset"),
-        "shell/mod.rs must use title_bar().left instead of traffic_light_inset"
+        "shell/mod.rs must not hardcode traffic_light_inset"
     );
     assert!(
-        shell_source.contains("title_bar().left"),
-        "shell/mod.rs must read title_bar().left for faux-unhide-sidebar"
+        shell_source.contains("TitleBarControls::App"),
+        "shell/mod.rs must enable TitleBarControls::App for custom Close/Minimize/Enlarge controls"
     );
 }
 
