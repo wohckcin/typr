@@ -887,13 +887,32 @@ fn FilterPopoverScreen() -> impl IntoElement {
     )
 }
 
-check!(
-    appearance_filter_popover,
-    "filter_popover",
-    FilterPopoverScreen,
-    "text:Filter & Sort",
-    Token::Foreground
-);
+/// The trigger is an icon, so the words checked are a row of the open menu.
+#[test]
+fn appearance_filter_popover() {
+    let colour = |scheme| {
+        let mut config = EngineConfig::new(Root::of::<FilterPopoverScreen>());
+        config.environment.color_scheme = scheme;
+        let mut app = Headless::start(config).expect("the screen starts");
+        app.first_render().expect("the screen settles");
+        app.press("role:button[Filter & Sort]")
+            .expect("the menu opens");
+        app.wait_for("text:Pinned only")
+            .expect("the menu draws its rows");
+        app.screen()
+            .span_style("text:Pinned only")
+            .expect("the style resolves")
+            .color
+            .0
+    };
+    for scheme in [ColorScheme::Light, ColorScheme::Dark] {
+        assert_eq!(
+            colour(scheme),
+            expected(scheme, Token::Foreground),
+            "filter_popover in {scheme:?}"
+        );
+    }
+}
 
 #[component]
 fn SelectionBarScreen() -> impl IntoElement {

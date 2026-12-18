@@ -151,10 +151,8 @@ fn a_column_without_tags_draws_no_tags_heading() -> Result<(), String> {
 #[test]
 fn empty_views_section_shows_heading_and_action_without_zero() -> Result<(), String> {
     let mut app = open();
-    app.wait_for("New view")?;
-    assert!(
-        app.screen().shows("Views") && app.screen().shows("New view") && !app.screen().shows("0")
-    );
+    app.wait_for("role:button[New view]")?;
+    assert!(app.screen().shows("Views") && !app.screen().shows("0"));
     Ok(())
 }
 
@@ -381,17 +379,17 @@ fn archive_and_delete_report_the_selected_deck() -> Result<(), String> {
 #[test]
 fn a_new_deck_is_named_in_a_field_below_the_decks() -> Result<(), String> {
     let mut app = open();
-    app.wait_for("New Deck")?;
-    app.press("New Deck")?;
+    app.wait_for("role:button[New deck]")?;
+    app.press("role:button[New deck]")?;
     app.type_text("text:Deck name", " Maths ")?;
     app.press_key("enter")?;
     app.wait_for("text:last=CreateDeck { parent: None, name: \"Maths\" }")?;
-    app.wait_for("New Deck")?;
-    // A blank name reports nothing and puts the row back.
-    app.press("New Deck")?;
+    app.wait_for_gone("text:Deck name", GONE)?;
+    // A blank name reports nothing and closes the field.
+    app.press("role:button[New deck]")?;
     app.type_text("text:Deck name", "  ")?;
     app.press_key("enter")?;
-    app.wait_for("New Deck")?;
+    app.wait_for_gone("text:Deck name", GONE)?;
     assert_eq!(
         last(&app),
         "last=CreateDeck { parent: None, name: \"Maths\" }"

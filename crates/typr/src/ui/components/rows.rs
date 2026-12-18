@@ -109,6 +109,7 @@ pub fn ListRow(props: ListRowProps, cx: Scope<ListRowEvent>) -> impl IntoElement
         .gap_2()
         .px_3()
         .py_1()
+        .min_h(tokens::sidebar_row_height())
         .rounded_full()
         .style_when(!outlined, |s| {
             glass::apply_selected_pill(s, move || props.selected.get())

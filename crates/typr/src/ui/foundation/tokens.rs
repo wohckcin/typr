@@ -717,6 +717,16 @@ pub fn tile_preview_max_height() -> Points {
     px(140.0)
 }
 
+/// The height of a sidebar row, as Rex's (`32pt`).
+pub fn sidebar_row_height() -> Points {
+    px(32.0)
+}
+
+/// The height of a sidebar section heading, as Rex's (`25pt`).
+pub fn sidebar_header_height() -> Points {
+    px(25.0)
+}
+
 /// The least height of a list row (`44pt`).
 pub fn list_row_min_height() -> Points {
     px(44.0)

@@ -5,15 +5,14 @@ use nsh_core::prelude::*;
 use typr_core::model::{CardMode, Snapshot, Sort, SortDir};
 
 use crate::pages::library::Filter;
+use nsh_icon_lucide::Lucide;
+
 use crate::ui::{
-    button::{Variant, button},
+    button::{Variant, icon_button},
     input::{InputSubmit, InputValueChange, input},
-    popover::popover_start,
-    select::{SelectItem, select},
+    menu::{Mark, changed_dot, menu_row, menu_rule, menu_width},
+    popover::popover_menu,
     size::Size,
-    switch::switch,
-    toggle::{ToggleVariant, toggle, toggle_group},
-    tokens,
 };
 
 /// A `Filter & Sort` button that opens the controls over `filter`. `key` is the scope on screen:
@@ -31,78 +30,61 @@ pub fn filter_popover(
     let naming = signal(false);
     let draft = signal(SharedString::default());
 
-    // A dot after the label says the filter is not the scope's default; the name stays the same.
-    let trigger = button()
-        .variant(Variant::Ghost)
+    // Icon-only, as Rex's Filter button; a dot at its corner says the filter is not the scope's
+    // default.
+    let trigger = icon_button()
+        .icon(Lucide::ListFilter)
         .accessible("Filter & Sort")
-        .label(move || {
-            if changed.get() {
-                "Filter & Sort •"
-            } else {
-                "Filter & Sort"
-            }
-        })
+        .variant(Variant::Ghost)
         .on_press(|| {});
+    let dot = changed_dot(move || changed.get());
 
-    let heading = |label: &'static str| text(label).text_sm().text_color(tokens::muted_foreground);
-
-    let sort = select()
-        .items(
-            Sort::ALL
-                .into_iter()
-                .map(|sort| SelectItem::new(sort.as_str(), sort.label()))
-                .collect::<Vec<_>>(),
-        )
-        .value(move || Some(SharedString::from(filter.with(|f| f.sort.as_str()))))
-        .accessibility_label("Sort by")
-        .on_change(move |value: &Option<SharedString>| {
-            if let Some(sort) = value.as_deref().and_then(Sort::parse) {
+    let sorts = Sort::ALL.map(|sort| {
+        menu_row(sort_icon(sort), sort.label(), Mark::Check)
+            .selected(move || filter.with(|f| f.sort) == sort)
+            .on_press(move || {
                 filter.update(|f| {
                     f.sort = sort;
                     f.dir = sort.natural();
-                });
-            }
-        });
-
-    let direction = toggle()
-        .label(move || match filter.with(|f| f.dir) {
-            SortDir::Ascending => "Ascending",
-            SortDir::Descending => "Descending",
-        })
-        .pressed(move || filter.with(|f| f.dir) == SortDir::Descending)
-        .on_change(move |_: &bool| filter.update(|f| f.dir = f.dir.flipped()));
-
-    let mut modes = toggle_group();
-    for (mode, label) in [
-        (CardMode::Active, "Active"),
-        (CardMode::Archived, "Archived"),
-    ] {
-        modes = modes.child(
-            toggle()
-                .variant(ToggleVariant::Segment)
-                .label(label)
-                .pressed(move || filter.with(|f| f.mode) == mode)
-                .on_change(move |_: &bool| filter.update(|f| f.mode = mode)),
-        );
-    }
-
-    let pinned = switch()
-        .label("Pinned only")
-        .checked(move || filter.with(|f| f.pinned_only))
-        .on_change(move |on: &bool| filter.update(|f| f.pinned_only = *on));
+                })
+            })
+    });
+    let dirs = [
+        (SortDir::Ascending, Lucide::ArrowUp, "Ascending"),
+        (SortDir::Descending, Lucide::ArrowDown, "Descending"),
+    ]
+    .map(|(dir, glyph, label)| {
+        menu_row(glyph, label, Mark::Check)
+            .selected(move || filter.with(|f| f.dir) == dir)
+            .on_press(move || filter.update(|f| f.dir = dir))
+    });
+    let modes = [
+        (CardMode::Active, Lucide::Layers, "Active"),
+        (CardMode::Archived, Lucide::Archive, "Archived"),
+    ]
+    .map(|(mode, glyph, label)| {
+        menu_row(glyph, label, Mark::Check)
+            .selected(move || filter.with(|f| f.mode) == mode)
+            .on_press(move || filter.update(|f| f.mode = mode))
+    });
+    let pinned = menu_row(Lucide::Pin, "Pinned only", Mark::Box)
+        .selected(move || filter.with(|f| f.pinned_only))
+        .on_press(move || filter.update(|f| f.pinned_only = !f.pinned_only));
 
     let tags = dynamic(move || {
         let roots: Vec<String> =
             snapshot.with(|s| s.tag_tree().into_iter().map(|branch| branch.path).collect());
-        let mut row = view().flex_row().flex_wrap().gap_1();
+        if roots.is_empty() {
+            return view().into_element();
+        }
+        let mut list = view().child(menu_rule());
         for path in roots {
             let on = path.clone();
             let flip = path.clone();
-            row = row.child(
-                toggle()
-                    .label(path)
-                    .pressed(move || filter.with(|f| f.tags.contains(&on)))
-                    .on_change(move |_: &bool| {
+            list = list.child(
+                menu_row(Lucide::Tag, path, Mark::Box)
+                    .selected(move || filter.with(|f| f.tags.contains(&on)))
+                    .on_press(move || {
                         filter.update(|f| match f.tags.iter().position(|t| *t == flip) {
                             Some(at) => {
                                 f.tags.remove(at);
@@ -112,14 +94,12 @@ pub fn filter_popover(
                     }),
             );
         }
-        row.into_element()
+        list.into_element()
     });
 
     let save = dynamic(move || {
         if !naming.get() {
-            return button()
-                .variant(Variant::Ghost)
-                .label("Save as view…")
+            return menu_row(Lucide::BookmarkPlus, "Save as view…", Mark::None)
                 .on_press(move || naming.set(true))
                 .into_element();
         }
@@ -143,9 +123,7 @@ pub fn filter_popover(
             .into_element()
     });
 
-    let reset = button()
-        .variant(Variant::Ghost)
-        .label("Reset filter")
+    let reset = menu_row(Lucide::RotateCcw, "Reset filter", Mark::None)
         .disabled(move || !changed.get())
         .on_press(move || {
             filter.set(
@@ -154,26 +132,34 @@ pub fn filter_popover(
             )
         });
 
-    popover_start(
-        trigger,
-        view()
-            .gap_3()
-            .child(heading("Sort"))
-            .child(sort)
-            .child(direction)
-            .child(heading("Show"))
-            .child(modes)
-            .child(pinned)
-            .child(heading("Tags"))
-            .child(tags)
-            .child(
-                view()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .child(save)
-                    .child(reset),
-            ),
-    )
+    view()
+        .relative()
+        .child(popover_menu(
+            trigger,
+            view()
+                .w(menu_width())
+                .children(sorts)
+                .child(menu_rule())
+                .children(dirs)
+                .child(menu_rule())
+                .children(modes)
+                .child(pinned)
+                .child(tags)
+                .child(menu_rule())
+                .child(save)
+                .child(reset),
+        ))
+        .child(dot)
+}
+
+/// The glyph of each order.
+fn sort_icon(sort: Sort) -> nsh_icon_lucide::Icon {
+    match sort {
+        Sort::Position => Lucide::ListOrdered,
+        Sort::LastEdited => Lucide::Pencil,
+        Sort::Created => Lucide::CalendarPlus,
+        Sort::FirstSide => Lucide::CaseSensitive,
+        Sort::DueDate => Lucide::CalendarClock,
+        Sort::Reviews => Lucide::Repeat,
+    }
 }

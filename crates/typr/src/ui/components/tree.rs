@@ -176,6 +176,7 @@ fn row(
         .pl(px(12.0 + 12.0 * entry.depth as f32))
         .pr_2()
         .py_1()
+        .min_h(tokens::sidebar_row_height())
         .rounded_full()
         .style_with({
             let selected = selected.clone();

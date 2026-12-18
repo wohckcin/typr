@@ -1,9 +1,15 @@
 //! A menu of commands: nsh_base's menu in the app's popup surface.
 
-use nsh_base::{menu as base_menu, menu_item};
+use nsh_base::{button as base_button, menu as base_menu, menu_item};
 use nsh_core::{element::StyleRefinement, prelude::*};
 
-use crate::ui::{popover::popup_surface, tokens};
+use crate::ui::{
+    icons::{self, IconSize},
+    popover::popup_surface,
+    separator::separator,
+    tokens,
+};
+use nsh_icon_lucide::Lucide;
 
 /// The popup surface every anchored overlay shares.
 fn popup() -> StyleRefinement {
@@ -91,4 +97,159 @@ pub fn menu_of(trigger: impl IntoElement, entries: Vec<Entry>) -> impl IntoEleme
         );
     }
     m
+}
+
+/// What a row shows at its trailing edge when it is in force.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Mark {
+    /// Nothing: the row is an action.
+    None,
+    /// A tick, for one choice of several.
+    Check,
+    /// A filled box, for a choice that stands alone.
+    Box,
+}
+
+/// A menu row as Rex's: `28pt`, a glyph, the label, and the mark. Its `selected` state is what a
+/// screen reader hears as checked.
+pub fn menu_row(
+    glyph: nsh_icon_lucide::Icon,
+    label: impl Into<SharedString>,
+    mark: Mark,
+) -> MenuRow {
+    MenuRow {
+        glyph,
+        label: label.into(),
+        mark,
+        selected: None,
+        disabled: None,
+        press: None,
+    }
+}
+
+/// A row built by [`menu_row`].
+pub struct MenuRow {
+    glyph: nsh_icon_lucide::Icon,
+    label: SharedString,
+    mark: Mark,
+    selected: Option<Box<dyn Fn() -> bool>>,
+    disabled: Option<Box<dyn Fn() -> bool>>,
+    press: Option<Box<dyn Fn()>>,
+}
+
+impl MenuRow {
+    /// Shows the mark, and tells a screen reader the row is checked, while `on` holds.
+    pub fn selected(mut self, on: impl Fn() -> bool + 'static) -> Self {
+        self.selected = Some(Box::new(on));
+        self
+    }
+    /// Dims the row and ignores presses while `off` holds.
+    pub fn disabled(mut self, off: impl Fn() -> bool + 'static) -> Self {
+        self.disabled = Some(Box::new(off));
+        self
+    }
+    /// What a press does.
+    pub fn on_press(mut self, press: impl Fn() + 'static) -> Self {
+        self.press = Some(Box::new(press));
+        self
+    }
+}
+
+impl IntoElement for MenuRow {
+    fn into_element(self) -> AnyElement {
+        let on = computed({
+            let selected = self.selected;
+            move || selected.as_ref().is_some_and(|f| f())
+        });
+        let off = computed({
+            let disabled = self.disabled;
+            move || disabled.as_ref().is_some_and(|f| f())
+        });
+        let press = self.press;
+        let mark = self.mark;
+        let label = self.label.clone();
+        base_button()
+            .on_press(move || {
+                if let Some(press) = &press {
+                    press()
+                }
+            })
+            .accessibility_label(move || Some(label.clone()))
+            .selected(move || on.get())
+            .disabled(move || off.get())
+            .w_full()
+            .h(px(28.0))
+            .flex_row()
+            .items_center()
+            .gap_2()
+            .px_2()
+            .rounded(tokens::radius)
+            .text_color(move || {
+                if off.get() {
+                    tokens::muted_foreground()
+                } else {
+                    tokens::foreground()
+                }
+            })
+            .hover(move |s| {
+                s.bg(move || {
+                    if off.get() {
+                        AdaptiveColor::TRANSPARENT
+                    } else {
+                        tokens::glass_hover()
+                    }
+                })
+            })
+            .child(icons::icon(self.glyph, IconSize::Sm).text_color(tokens::muted_foreground))
+            .child(text(self.label).text_sm().flex_1())
+            .child(dynamic(move || match (mark, on.get()) {
+                (Mark::Check, true) => icons::icon(Lucide::Check, IconSize::Sm)
+                    .text_color(tokens::muted_foreground)
+                    .into_element(),
+                (Mark::Box, true) => view()
+                    .size(px(14.0))
+                    .rounded(px(3.0))
+                    .bg(tokens::selection)
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        icons::icon(Lucide::Check, IconSize::Sm)
+                            .size(px(11.0))
+                            .text_color(tokens::selection_foreground),
+                    )
+                    .into_element(),
+                (Mark::Box, false) => view()
+                    .size(px(14.0))
+                    .rounded(px(3.0))
+                    .border_1()
+                    .border_color(tokens::button_border)
+                    .into_element(),
+                _ => view().into_element(),
+            }))
+            .into_element()
+    }
+}
+
+/// The hairline between a menu's groups, inset as Rex's.
+pub fn menu_rule() -> impl IntoElement {
+    view().px_2().py_1().child(separator())
+}
+
+/// A small dot at a menu trigger's corner, shown while `on` holds: the menu's choices are not
+/// their defaults. Its parent is `relative`.
+pub fn changed_dot(on: impl Fn() -> bool + 'static) -> impl IntoElement {
+    when(on, || {
+        view()
+            .absolute()
+            .top(px(4.0))
+            .right(px(4.0))
+            .size(px(6.0))
+            .rounded_full()
+            .bg(tokens::selection)
+    })
+}
+
+/// The width of a menu of rows, as Rex's filter menu (`220pt`).
+pub fn menu_width() -> Points {
+    px(220.0)
 }

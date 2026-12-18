@@ -21,7 +21,6 @@ use crate::ui::{
     input::{InputSubmit, InputValueChange, input},
     menu::{Commands, menu},
     rows::list_row,
-    separator::separator,
     size,
     status::keycap,
     tokens,
@@ -568,8 +567,8 @@ fn view_menu(
     .into_element()
 }
 
-/// A section's heading: one press target that folds the section, with its count when it has one,
-/// and a `+` that starts naming a new member.
+/// A section's heading, as Rex's: a muted label that folds the section when pressed. The chevron and
+/// the `+` that starts naming a new member show only while the pointer or the focus is on the heading.
 fn section_header(
     state: Sidebar,
     group: Group,
@@ -577,9 +576,11 @@ fn section_header(
     add: Option<(&'static str, Naming)>,
 ) -> impl IntoElement {
     view()
+        .group_named(SECTION_HEADER)
         .flex_row()
         .items_center()
         .gap_1()
+        .h(tokens::sidebar_header_height())
         .child(
             view().flex_1().child(
                 tile()
@@ -592,7 +593,13 @@ fn section_header(
                             .gap_1()
                             .px_2()
                             .text_color(tokens::muted_foreground)
-                            .child(dynamic(move || {
+                            .child(
+                                text(group.label())
+                                    .text_xs()
+                                    .font_weight(FontWeight::MEDIUM),
+                            )
+                            .children(count.map(|n| text(n.to_string()).text_xs()))
+                            .child(on_header_hover(dynamic(move || {
                                 icons::icon(
                                     if state.section_open(group) {
                                         Lucide::ChevronDown
@@ -601,25 +608,33 @@ fn section_header(
                                     },
                                     IconSize::Sm,
                                 )
-                            }))
-                            .child(
-                                text(group.label())
-                                    .text_xs()
-                                    .font_weight(FontWeight::MEDIUM),
-                            )
-                            .children(count.map(|n| text(n.to_string()).text_xs())),
+                            }))),
                     ),
             ),
         )
         .children(add.map(|(label, naming)| {
-            icon_button()
-                .icon(Lucide::Plus)
-                .accessible(label)
-                .variant(Variant::Ghost)
-                .size(size::Size::Sm)
-                .disabled(move || !state.library_open.get())
-                .on_press(move || state.start_naming(naming))
+            on_header_hover(
+                icon_button()
+                    .icon(Lucide::Plus)
+                    .accessible(label)
+                    .variant(Variant::Ghost)
+                    .size(size::Size::Sm)
+                    .disabled(move || !state.library_open.get())
+                    .on_press(move || state.start_naming(naming)),
+            )
         }))
+}
+
+/// The group every section heading's hidden controls answer to.
+const SECTION_HEADER: &str = "section-header";
+
+/// `child`, drawn only while its section heading is hovered or holds the focus.
+fn on_header_hover(child: impl IntoElement) -> impl IntoElement {
+    view()
+        .opacity(0.0)
+        .group_hover_named(SECTION_HEADER, |s| s.opacity(1.0))
+        .group_focus_within_named(SECTION_HEADER, |s| s.opacity(1.0))
+        .child(child)
 }
 
 /// Navigation, then the Decks, Tags and Views sections. Tags draws only when there are tags.
@@ -649,11 +664,7 @@ fn sections_view(state: Sidebar, act: impl Fn(&Action) + Clone + 'static) -> imp
                 if rows > 0 {
                     section = section.child(group_tree(state, group, act.clone()));
                 }
-                section = match group {
-                    Group::Decks => section.child(new_deck_row(state, act.clone())),
-                    Group::Views => section.child(new_view_row(state, act.clone(), rows)),
-                    _ => section,
-                };
+                section = section.child(naming_row(state, group, act.clone()));
             }
             column = column.child(section);
         }
@@ -696,44 +707,17 @@ fn naming_field(
         .into_element()
 }
 
-/// `New Deck`, or the field that names a deck.
+/// The field that names a deck or a view in `group`, while one is being named; the header's `+`
+/// starts it.
 ///
 /// Not a `dynamic` of its own: it is read inside the sections' one, so toggling the field rebuilds
 /// the rows under that owner instead of a nested one the next render disposes.
-fn new_deck_row(state: Sidebar, act: impl Fn(&Action) + Clone + 'static) -> AnyElement {
-    match state.naming() {
-        Some(naming @ (Naming::Deck { .. } | Naming::RenameDeck(_))) => {
+fn naming_row(state: Sidebar, group: Group, act: impl Fn(&Action) + Clone + 'static) -> AnyElement {
+    match (group, state.naming()) {
+        (Group::Decks, Some(naming @ (Naming::Deck { .. } | Naming::RenameDeck(_))))
+        | (Group::Views, Some(naming @ (Naming::View | Naming::RenameView(_)))) => {
             naming_field(state, naming, act)
         }
-        _ => list_row()
-            .title("New Deck")
-            .icon(Lucide::Plus)
-            .selected(|| false)
-            .outlined(false)
-            .trailing(|| None::<SharedString>)
-            .disabled(move || !state.library_open.get())
-            .on_press(move || state.start_naming(Naming::Deck { parent: None }))
-            .into_element(),
-    }
-}
-
-/// The field that names a view, or `New view` when there is none to show.
-fn new_view_row(
-    state: Sidebar,
-    act: impl Fn(&Action) + Clone + 'static,
-    rows: usize,
-) -> AnyElement {
-    match state.naming() {
-        Some(naming @ (Naming::View | Naming::RenameView(_))) => naming_field(state, naming, act),
-        _ if rows == 0 => list_row()
-            .title("New view")
-            .icon(Lucide::Plus)
-            .selected(|| false)
-            .outlined(false)
-            .trailing(|| None::<SharedString>)
-            .disabled(move || !state.library_open.get())
-            .on_press(move || state.start_naming(Naming::View))
-            .into_element(),
         _ => view().into_element(),
     }
 }
@@ -742,17 +726,16 @@ fn new_view_row(
 /// command was refused, and, when the library is closed, the state saying so.
 fn footer(state: Sidebar, act: impl Fn(&Action) + Clone + 'static) -> impl IntoElement {
     let account = act.clone();
-    let column = view().gap_1().child(separator()).child(
-        view().pt_2().gap_1().child(
-            list_row()
-                .title("Local Library")
-                .icon(Lucide::User)
-                .outlined(false)
-                .selected(|| false)
-                .trailing(|| None::<SharedString>)
-                .trailing_badge(|| Some(SharedString::from("Local")))
-                .on_press(move || account(&Action::Select("settings".into()))),
-        ),
+    // No rule above it: as in Rex, the foot sits on the glass with nothing drawn between.
+    let column = view().gap_1().child(
+        list_row()
+            .title("Local Library")
+            .icon(Lucide::User)
+            .outlined(false)
+            .selected(|| false)
+            .trailing(|| None::<SharedString>)
+            .trailing_badge(|| Some(SharedString::from("Local")))
+            .on_press(move || account(&Action::Select("settings".into()))),
     );
     let rows = dynamic(move || {
         let mut rows = view().gap_1();

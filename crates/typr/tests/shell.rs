@@ -959,8 +959,8 @@ fn a_named_deck_is_created_and_selected() -> Result<(), String> {
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
     in_the_real_window(&mut app)?;
-    app.wait_for("New Deck")?;
-    app.press("New Deck")?;
+    app.wait_for("role:button[New deck]")?;
+    app.press("role:button[New deck]")?;
     app.type_text("text:Deck name", " Maths ")?;
     app.press_key("enter")?;
     app.wait_for("role:treeitem[Maths]")?;
@@ -978,11 +978,11 @@ fn a_named_deck_is_created_and_selected() -> Result<(), String> {
 #[test]
 fn escape_cancels_naming_a_deck() -> Result<(), String> {
     let mut app = start();
-    app.wait_for("New Deck")?;
-    app.press("New Deck")?;
+    app.wait_for("role:button[New deck]")?;
+    app.press("role:button[New deck]")?;
     app.type_text("text:Deck name", "Spa")?;
     app.press_key("escape")?;
-    app.wait_for("New Deck")?;
+    app.wait_for_gone("text:Deck name", FIVE)?;
     assert!(!app.screen().shows("Spa"));
     Ok(())
 }
@@ -1153,8 +1153,8 @@ fn name_a_duplicate_deck(name: &str) -> Result<Headless, String> {
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
     in_the_real_window(&mut app)?;
-    app.wait_for("New Deck")?;
-    app.press("New Deck")?;
+    app.wait_for("role:button[New deck]")?;
+    app.press("role:button[New deck]")?;
     app.type_text("text:Deck name", "Spanish")?;
     app.press_key("enter")?;
     app.wait_for(r#"a deck under that parent called "Spanish" already exists"#)?;
@@ -1195,13 +1195,13 @@ fn a_snapshot_that_cannot_be_re_read_is_toasted_and_does_not_stop_the_library() 
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
     in_the_real_window(&mut app)?;
-    app.wait_for("New Deck")?;
+    app.wait_for("role:button[New deck]")?;
     // A card of a kind typr never wrote: the next snapshot refuses it, the worker keeps running.
     let other = rusqlite::Connection::open(root.join("typr.sqlite3")).unwrap();
     other
         .execute("UPDATE card SET kind = 'frozen'", [])
         .unwrap();
-    app.press("New Deck")?;
+    app.press("role:button[New deck]")?;
     app.type_text("text:Deck name", " Maths ")?;
     app.press_key("enter")?;
     app.press("Settings")?;
@@ -2229,10 +2229,7 @@ fn sorting_by_due_reorders_the_grid() -> Result<(), String> {
     // All cards opens on the latest edit; alfa is pinned and so first.
     assert_eq!(drawn_order(&app, &names), ["alfa", "gamma", "beta"]);
     open_filter(&mut app)?;
-    app.press("role:combobox[Sort by]")?;
-    app.press("role:option[Due date]")?;
-    app.wait_for_gone("role:option[Due date]", FIVE)?;
-    app.wait_for("role:combobox[Sort by]")?;
+    app.press("role:button[Due date]")?;
     app.press_key("escape")?;
     // alfa stays first (pinned); beta falls due before gamma, which the default order had reversed.
     for _ in 0..40 {
@@ -2251,12 +2248,8 @@ fn the_direction_toggle_flips_the_order() -> Result<(), String> {
     open_all_cards(&mut app)?;
     app.wait_for("gamma")?;
     open_filter(&mut app)?;
-    app.press("role:combobox[Sort by]")?;
-    app.press("role:option[Deck order]")?;
-    app.wait_for_gone("role:option[Deck order]", FIVE)?;
-    app.wait_for("Ascending")?;
-    app.press("role:button[Ascending]")?;
-    app.wait_for("Descending")?;
+    app.press("role:button[Deck order]")?;
+    app.press("role:button[Descending]")?;
     app.press_key("escape")?;
     // Pinned cards still lead; the rest run in reverse deck order.
     let names = ["alfa", "beta", "gamma"];
@@ -2276,7 +2269,7 @@ fn pinned_only_hides_unpinned() -> Result<(), String> {
     open_all_cards(&mut app)?;
     app.wait_for("gamma")?;
     open_filter(&mut app)?;
-    app.press("role:switch[Pinned only]")?;
+    app.press("role:button[Pinned only]")?;
     app.wait_for_gone("gamma", FIVE)?;
     assert!(app.screen().shows("alfa"));
     assert!(!app.screen().shows("beta"));
@@ -2309,10 +2302,8 @@ fn save_as_view_stores_the_whole_filter() -> Result<(), String> {
     app.press("role:treeitem[Spanish]")?;
     app.wait_for("role:button[Rename Spanish]")?;
     open_filter(&mut app)?;
-    app.press("role:combobox[Sort by]")?;
-    app.press("role:option[Created]")?;
-    app.wait_for_gone("role:option[Created]", FIVE)?;
-    app.press("role:switch[Pinned only]")?;
+    app.press("role:button[Created]")?;
+    app.press("role:button[Pinned only]")?;
     app.press("role:button[verbs] >> nth=0")?;
     app.press("role:button[Save as view…]")?;
     app.type_text("text:View name", "Mine")?;
@@ -2338,7 +2329,7 @@ fn reset_filter_restores_the_scope_default() -> Result<(), String> {
     open_all_cards(&mut app)?;
     app.wait_for("gamma")?;
     open_filter(&mut app)?;
-    app.press("role:switch[Pinned only]")?;
+    app.press("role:button[Pinned only]")?;
     app.wait_for_gone("gamma", FIVE)?;
     app.press("role:button[Reset filter]")?;
     app.wait_for("gamma")?;
