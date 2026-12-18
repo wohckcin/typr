@@ -405,20 +405,20 @@ pub fn sidebar(state: Sidebar, act: impl Fn(&Action) + Clone + 'static) -> impl 
             .pt(move || tokens::sidebar_top_inset(bar()))
             .gap_3(),
     )
-        .child(
-            view()
-                .absolute()
-                .top_0()
-                .left_0()
-                .right_0()
-                .h(bar)
-                .window_drag(true),
-        )
-        .child(top_row(act.clone()))
-        // One dynamic for every section: one owner for the rows, so a row's controls and the name
-        // field are not rebuilt under a nested owner that the next render disposes.
-        .child(scroll().flex_1().child(sections_view(state, act.clone())))
-        .child(footer(state, act))
+    .child(
+        view()
+            .absolute()
+            .top_0()
+            .left_0()
+            .right_0()
+            .h(bar)
+            .window_drag(true),
+    )
+    .child(top_row(act.clone()))
+    // One dynamic for every section: one owner for the rows, so a row's controls and the name
+    // field are not rebuilt under a nested owner that the next render disposes.
+    .child(scroll().flex_1().child(sections_view(state, act.clone())))
+    .child(footer(state, act))
 }
 
 /// The search trigger, which opens Jump to, and the control that hides the column.

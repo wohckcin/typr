@@ -555,11 +555,7 @@ pub fn work_area_top_inset(_sidebar_open: bool, bar: Points) -> Points {
 /// Left inset outside the rounded work pane: `0pt` beside the open sidebar (which owns its own
 /// gutter), or `pane_inset` when the sidebar is hidden.
 pub fn work_area_left_inset(sidebar_open: bool) -> Points {
-    if sidebar_open {
-        px(0.0)
-    } else {
-        pane_inset()
-    }
+    if sidebar_open { px(0.0) } else { pane_inset() }
 }
 
 /// Maximum width of a floating modal dialog (`540pt`).

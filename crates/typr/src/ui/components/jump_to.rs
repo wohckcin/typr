@@ -24,11 +24,9 @@ pub struct JumpToProps {
 }
 
 fn row(entry: &CommandEntry) -> AnyElement {
-    let mut label = view().flex_1().child(
-        text(entry.label.clone())
-            .text_sm()
-            .truncate(),
-    );
+    let mut label = view()
+        .flex_1()
+        .child(text(entry.label.clone()).text_sm().truncate());
     // A card's first keyword is the rest of its text; a deck's is its path, which the label owns.
     if entry.group.as_deref() == Some("Cards")
         && let Some(rest) = entry.keywords.first()

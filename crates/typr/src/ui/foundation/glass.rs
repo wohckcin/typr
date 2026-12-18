@@ -21,8 +21,7 @@ pub fn provide_interface_style(style: Signal<InterfaceStyle>) {
 
 /// Returns `true` when the active [`InterfaceStyle`] is [`InterfaceStyle::Glass`].
 pub fn is_glass() -> bool {
-    use_context::<InterfaceStyleContext>()
-        .is_some_and(|ctx| ctx.0.get() == InterfaceStyle::Glass)
+    use_context::<InterfaceStyleContext>().is_some_and(|ctx| ctx.0.get() == InterfaceStyle::Glass)
 }
 
 fn glass_chrome_tint() -> AdaptiveColor {

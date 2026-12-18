@@ -83,7 +83,13 @@ const GLASS_POPUP_DARK: &[BoxShadow] = &[
     layer((0.0, 6.0), 20.0, 0.0, rgba_color(0, 0, 0, 0.32), false),
 ];
 
-const TOOLTIP_LIGHT: &[BoxShadow] = &[layer((0.0, 2.0), 6.0, 0.0, rgba_color(0, 0, 0, 0.22), false)];
+const TOOLTIP_LIGHT: &[BoxShadow] = &[layer(
+    (0.0, 2.0),
+    6.0,
+    0.0,
+    rgba_color(0, 0, 0, 0.22),
+    false,
+)];
 const TOOLTIP_DARK: &[BoxShadow] = &[
     layer((0.0, 4.0), 12.0, -2.0, rgba_color(0, 0, 0, 0.30), false),
     layer((0.0, 0.0), 0.0, 1.0, rgba_color(255, 255, 255, 0.08), true),

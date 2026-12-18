@@ -381,7 +381,10 @@ pub fn Button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl IntoElement {
                 sized
                     .text(props.label)
                     .style_when(
-                        matches!(variant, Variant::Inverted | Variant::Primary | Variant::Danger),
+                        matches!(
+                            variant,
+                            Variant::Inverted | Variant::Primary | Variant::Danger
+                        ),
                         |s| s.font_weight(FontWeight::MEDIUM),
                     )
                     .text_color(move || {

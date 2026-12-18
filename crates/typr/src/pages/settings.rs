@@ -236,9 +236,9 @@ impl Values {
                 }
             }
             SettingKey::Theme => Some(SettingValue::Theme(self.theme.get_untracked())),
-            SettingKey::InterfaceStyle => {
-                Some(SettingValue::InterfaceStyle(self.interface_style.get_untracked()))
-            }
+            SettingKey::InterfaceStyle => Some(SettingValue::InterfaceStyle(
+                self.interface_style.get_untracked(),
+            )),
             SettingKey::Scheduler => Some(SettingValue::Scheduler(self.scheduler.get_untracked())),
             SettingKey::ReverseDefault => {
                 Some(SettingValue::Flag(self.reverse_default.get_untracked()))
@@ -1285,8 +1285,9 @@ fn library_section(ctx: &SettingsContext) -> impl IntoElement {
                                 .text_xs()
                                 .text_color(tokens::destructive)
                                 .into_element(),
-                            None => desc("Background store worker is running normally.")
-                                .into_element(),
+                            None => {
+                                desc("Background store worker is running normally.").into_element()
+                            }
                         }),
                         dynamic(move || {
                             if stopped.get() {

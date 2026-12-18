@@ -113,7 +113,9 @@ pub fn ListRow(props: ListRowProps, cx: Scope<ListRowEvent>) -> impl IntoElement
         .style_when(!outlined, |s| {
             glass::apply_selected_pill(s, move || props.selected.get())
         })
-        .style_when(outlined, |s| s.bg(move || tokens::row_fill(props.selected.get())))
+        .style_when(outlined, |s| {
+            s.bg(move || tokens::row_fill(props.selected.get()))
+        })
         // Hover uses the sidebar hover wash, and a press deepens to the sidebar selection wash; a
         // row does not scale, because its fill is the state.
         .transition_colors()
@@ -161,7 +163,10 @@ pub fn ListRow(props: ListRowProps, cx: Scope<ListRowEvent>) -> impl IntoElement
         .child(
             text(props.title)
                 .text_sm()
-                .style_when(move || props.selected.get(), |s| s.font_weight(FontWeight::MEDIUM))
+                .style_when(
+                    move || props.selected.get(),
+                    |s| s.font_weight(FontWeight::MEDIUM),
+                )
                 .text_color(tone),
         )
         .child(view().flex_1())
@@ -416,24 +421,19 @@ pub fn settings_inset_stacked_row(
     description: &'static str,
     control: impl IntoElement,
 ) -> impl IntoElement {
-    let mut header = view().gap_0p5().child(
-        text(title)
-            .text_sm()
-            .text_color(tokens::foreground),
-    );
+    let mut header = view()
+        .gap_0p5()
+        .child(text(title).text_sm().text_color(tokens::foreground));
     if !description.is_empty() {
-        header = header.child(text(description).text_xs().text_color(tokens::muted_foreground));
+        header = header.child(
+            text(description)
+                .text_xs()
+                .text_color(tokens::muted_foreground),
+        );
     }
     let mut wrapper = view().w_full();
     if !first {
         wrapper = wrapper.child(view().w_full().h(px(1.0)).bg(tokens::border));
     }
-    wrapper.child(
-        view()
-            .w_full()
-            .py_3()
-            .gap_2()
-            .child(header)
-            .child(control),
-    )
+    wrapper.child(view().w_full().py_3().gap_2().child(header).child(control))
 }

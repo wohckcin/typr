@@ -93,9 +93,11 @@ pub fn clear_question(
                             .text_color(tokens::foreground),
                     )
                     .child(
-                        text("Its picture and every rectangle go; it is edited as text afterwards.")
-                            .text_xs()
-                            .text_color(tokens::muted_foreground),
+                        text(
+                            "Its picture and every rectangle go; it is edited as text afterwards.",
+                        )
+                        .text_xs()
+                        .text_color(tokens::muted_foreground),
                     ),
             ))
             .child(dialog_footer(

@@ -6,8 +6,8 @@
 //! ranges below are checked on the way in and on the way out.
 
 use super::{
-    DEFAULT_WEIGHTS, InterfaceStyle, MAX_RETENTION, MIN_RETENTION, SchedulerKind, Theme, are_weights,
-    weight_text,
+    DEFAULT_WEIGHTS, InterfaceStyle, MAX_RETENTION, MIN_RETENTION, SchedulerKind, Theme,
+    are_weights, weight_text,
 };
 use crate::time::{DAY_MS, MINUTE_MS};
 

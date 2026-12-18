@@ -706,7 +706,10 @@ mod tests {
     #[test]
     fn interface_style_parses_known_values_and_defaults_to_classic() {
         assert_eq!(InterfaceStyle::default(), InterfaceStyle::Classic);
-        assert_eq!(InterfaceStyle::parse("classic"), Some(InterfaceStyle::Classic));
+        assert_eq!(
+            InterfaceStyle::parse("classic"),
+            Some(InterfaceStyle::Classic)
+        );
         assert_eq!(InterfaceStyle::parse("glass"), Some(InterfaceStyle::Glass));
         assert_eq!(InterfaceStyle::parse("metal"), None);
         assert_eq!(InterfaceStyle::Classic.as_str(), "classic");

@@ -79,10 +79,7 @@ fn a_typed_value_is_refused_by_the_key_that_does_not_hold_it() {
             SettingKey::Theme,
             SettingValue::Scheduler(SchedulerKind::Fsrs),
         ),
-        (
-            SettingKey::InterfaceStyle,
-            SettingValue::Theme(Theme::Dark),
-        ),
+        (SettingKey::InterfaceStyle, SettingValue::Theme(Theme::Dark)),
         (SettingKey::Weights, SettingValue::Number(19)),
     ];
     for (key, value) in pairs {
@@ -116,8 +113,12 @@ fn every_setting_round_trips() {
     ];
     // Every theme and interface style round-trips.
     let themes = Theme::ALL.map(|theme| (SettingKey::Theme, SettingValue::Theme(theme)));
-    let styles = InterfaceStyle::ALL
-        .map(|style| (SettingKey::InterfaceStyle, SettingValue::InterfaceStyle(style)));
+    let styles = InterfaceStyle::ALL.map(|style| {
+        (
+            SettingKey::InterfaceStyle,
+            SettingValue::InterfaceStyle(style),
+        )
+    });
     for (key, value) in values.into_iter().chain(themes).chain(styles) {
         db.apply(
             &Command::SetSetting {

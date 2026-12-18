@@ -172,7 +172,10 @@ fn MochiAccessorsProbe() -> impl IntoElement {
             ("settings-card", tokens::settings_card()),
             ("dialog-footer", tokens::dialog_footer()),
             ("selection-row", tokens::selection_row()),
-            ("selection-row-foreground", tokens::selection_row_foreground()),
+            (
+                "selection-row-foreground",
+                tokens::selection_row_foreground(),
+            ),
             ("popup-badge", tokens::popup_badge()),
             ("danger", tokens::danger()),
             ("danger-hover", tokens::danger_hover()),
@@ -205,7 +208,9 @@ fn MochiAccessorsProbe() -> impl IntoElement {
 #[test]
 fn mochi_typed_token_accessors_match_theme() -> Result<(), String> {
     let mut app = Headless::start(EngineConfig::new(Root::of::<MochiAccessorsProbe>())).unwrap();
-    app.wait_for("text:/all_match=true std_match=true rc=10 rk=6 mw=540 rw=708 smin=180 smax=360/")?;
+    app.wait_for(
+        "text:/all_match=true std_match=true rc=10 rk=6 mw=540 rw=708 smin=180 smax=360/",
+    )?;
     Ok(())
 }
 /// The tooltip's keycap label reads on its bubble in both appearances (WCAG AA, 4.5:1).
