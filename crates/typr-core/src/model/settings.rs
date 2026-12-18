@@ -6,7 +6,8 @@
 //! ranges below are checked on the way in and on the way out.
 
 use super::{
-    DEFAULT_WEIGHTS, MAX_RETENTION, MIN_RETENTION, SchedulerKind, Theme, are_weights, weight_text,
+    DEFAULT_WEIGHTS, InterfaceStyle, MAX_RETENTION, MIN_RETENTION, SchedulerKind, Theme, are_weights,
+    weight_text,
 };
 use crate::time::{DAY_MS, MINUTE_MS};
 
@@ -47,6 +48,7 @@ pub enum SettingKey {
     Weights,
     ReverseDefault,
     Theme,
+    InterfaceStyle,
     PreviewFontSize,
 }
 
@@ -58,6 +60,7 @@ pub enum SettingValue {
     Scheduler(SchedulerKind),
     Weights(Vec<f64>),
     Theme(Theme),
+    InterfaceStyle(InterfaceStyle),
 }
 
 /// Settings the user can change.
@@ -72,6 +75,7 @@ pub struct Settings {
     pub retention: u32,
     pub weights: Vec<f64>,
     pub theme: Theme,
+    pub interface_style: InterfaceStyle,
     pub preview_font_size: u32,
 }
 
@@ -109,13 +113,14 @@ impl Default for Settings {
             retention: Self::DEFAULT_RETENTION,
             weights: DEFAULT_WEIGHTS.to_vec(),
             theme: Theme::default(),
+            interface_style: InterfaceStyle::default(),
             preview_font_size: Self::DEFAULT_PREVIEW_FONT_SIZE,
         }
     }
 }
 
 impl SettingKey {
-    pub const ALL: [SettingKey; 9] = [
+    pub const ALL: [SettingKey; 10] = [
         SettingKey::NewPerDay,
         SettingKey::LearningStepMinutes,
         SettingKey::MaxIntervalDays,
@@ -124,6 +129,7 @@ impl SettingKey {
         SettingKey::Weights,
         SettingKey::ReverseDefault,
         SettingKey::Theme,
+        SettingKey::InterfaceStyle,
         SettingKey::PreviewFontSize,
     ];
 
@@ -137,6 +143,7 @@ impl SettingKey {
             SettingKey::Weights => "fsrs_weights",
             SettingKey::ReverseDefault => "reverse_default",
             SettingKey::Theme => "theme",
+            SettingKey::InterfaceStyle => "interface_style",
             SettingKey::PreviewFontSize => "preview_font_size",
         }
     }
@@ -151,6 +158,7 @@ impl SettingKey {
             "fsrs_weights" => Some(SettingKey::Weights),
             "reverse_default" => Some(SettingKey::ReverseDefault),
             "theme" => Some(SettingKey::Theme),
+            "interface_style" => Some(SettingKey::InterfaceStyle),
             "preview_font_size" => Some(SettingKey::PreviewFontSize),
             _ => None,
         }
@@ -171,6 +179,7 @@ impl SettingKey {
             SettingKey::Weights => SettingValue::Weights(DEFAULT_WEIGHTS.to_vec()),
             SettingKey::ReverseDefault => SettingValue::Flag(false),
             SettingKey::Theme => SettingValue::Theme(Theme::default()),
+            SettingKey::InterfaceStyle => SettingValue::InterfaceStyle(InterfaceStyle::default()),
             SettingKey::PreviewFontSize => {
                 SettingValue::Number(Settings::DEFAULT_PREVIEW_FONT_SIZE)
             }
@@ -188,6 +197,7 @@ impl SettingKey {
             SettingKey::Weights => SettingValue::Weights(settings.weights.clone()),
             SettingKey::ReverseDefault => SettingValue::Flag(settings.reverse_default),
             SettingKey::Theme => SettingValue::Theme(settings.theme),
+            SettingKey::InterfaceStyle => SettingValue::InterfaceStyle(settings.interface_style),
             SettingKey::PreviewFontSize => SettingValue::Number(settings.preview_font_size),
         }
     }
@@ -225,6 +235,9 @@ impl SettingKey {
                 _ => return Err(refused()),
             },
             SettingKey::Theme => SettingValue::Theme(Theme::parse(text).ok_or_else(refused)?),
+            SettingKey::InterfaceStyle => {
+                SettingValue::InterfaceStyle(InterfaceStyle::parse(text).ok_or_else(refused)?)
+            }
         };
         self.validate(&value)?;
         Ok(value)
@@ -249,6 +262,7 @@ impl SettingKey {
             (SettingKey::Weights, SettingValue::Weights(weights)) => are_weights(weights),
             (SettingKey::ReverseDefault, SettingValue::Flag(_)) => true,
             (SettingKey::Theme, SettingValue::Theme(_)) => true,
+            (SettingKey::InterfaceStyle, SettingValue::InterfaceStyle(_)) => true,
             (SettingKey::PreviewFontSize, SettingValue::Number(n)) => {
                 in_range(*n, MIN_PREVIEW_FONT_SIZE, MAX_PREVIEW_FONT_SIZE)
             }
@@ -279,6 +293,9 @@ impl SettingKey {
             (SettingKey::Weights, SettingValue::Weights(weights)) => settings.weights = weights,
             (SettingKey::ReverseDefault, SettingValue::Flag(on)) => settings.reverse_default = on,
             (SettingKey::Theme, SettingValue::Theme(theme)) => settings.theme = theme,
+            (SettingKey::InterfaceStyle, SettingValue::InterfaceStyle(style)) => {
+                settings.interface_style = style
+            }
             (SettingKey::PreviewFontSize, SettingValue::Number(n)) => {
                 settings.preview_font_size = n
             }
@@ -296,6 +313,7 @@ impl SettingValue {
             SettingValue::Scheduler(kind) => kind.as_str().to_string(),
             SettingValue::Weights(weights) => weight_text(weights),
             SettingValue::Theme(theme) => theme.as_str().to_string(),
+            SettingValue::InterfaceStyle(style) => style.as_str().to_string(),
         }
     }
 }

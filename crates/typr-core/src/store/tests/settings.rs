@@ -2,9 +2,9 @@
 
 use super::*;
 use crate::model::{
-    MAX_LEARNING_STEP_MINUTES, MAX_MAX_INTERVAL_DAYS, MAX_NEW_PER_DAY, MAX_PREVIEW_FONT_SIZE,
-    MAX_RETENTION, MIN_LEARNING_STEP_MINUTES, MIN_MAX_INTERVAL_DAYS, MIN_NEW_PER_DAY,
-    MIN_PREVIEW_FONT_SIZE, MIN_RETENTION, SettingError, Theme,
+    InterfaceStyle, MAX_LEARNING_STEP_MINUTES, MAX_MAX_INTERVAL_DAYS, MAX_NEW_PER_DAY,
+    MAX_PREVIEW_FONT_SIZE, MAX_RETENTION, MIN_LEARNING_STEP_MINUTES, MIN_MAX_INTERVAL_DAYS,
+    MIN_NEW_PER_DAY, MIN_PREVIEW_FONT_SIZE, MIN_RETENTION, SettingError, Theme,
 };
 
 #[test]
@@ -79,6 +79,10 @@ fn a_typed_value_is_refused_by_the_key_that_does_not_hold_it() {
             SettingKey::Theme,
             SettingValue::Scheduler(SchedulerKind::Fsrs),
         ),
+        (
+            SettingKey::InterfaceStyle,
+            SettingValue::Theme(Theme::Dark),
+        ),
         (SettingKey::Weights, SettingValue::Number(19)),
     ];
     for (key, value) in pairs {
@@ -110,9 +114,11 @@ fn every_setting_round_trips() {
         (SettingKey::Theme, SettingValue::Theme(Theme::Light)),
         (SettingKey::PreviewFontSize, SettingValue::Number(18)),
     ];
-    // Every theme, not one: `System` is a stored value like the other two.
+    // Every theme and interface style round-trips.
     let themes = Theme::ALL.map(|theme| (SettingKey::Theme, SettingValue::Theme(theme)));
-    for (key, value) in values.into_iter().chain(themes) {
+    let styles = InterfaceStyle::ALL
+        .map(|style| (SettingKey::InterfaceStyle, SettingValue::InterfaceStyle(style)));
+    for (key, value) in values.into_iter().chain(themes).chain(styles) {
         db.apply(
             &Command::SetSetting {
                 key,

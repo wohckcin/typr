@@ -355,6 +355,42 @@ impl Theme {
     }
 }
 
+/// How window chrome and floating surfaces render.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum InterfaceStyle {
+    /// Opaque Merino chrome (default).
+    #[default]
+    Classic,
+    /// Translucent Liquid Glass chrome on macOS 26+, frosted/translucent fallback elsewhere.
+    Glass,
+}
+
+impl InterfaceStyle {
+    pub const ALL: [InterfaceStyle; 2] = [InterfaceStyle::Classic, InterfaceStyle::Glass];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            InterfaceStyle::Classic => "classic",
+            InterfaceStyle::Glass => "glass",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "classic" => Some(InterfaceStyle::Classic),
+            "glass" => Some(InterfaceStyle::Glass),
+            _ => None,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            InterfaceStyle::Classic => "Classic",
+            InterfaceStyle::Glass => "Glass",
+        }
+    }
+}
+
 /// The two schedulers a library can choose between.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SchedulerKind {
@@ -666,6 +702,18 @@ impl MaskRow {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn interface_style_parses_known_values_and_defaults_to_classic() {
+        assert_eq!(InterfaceStyle::default(), InterfaceStyle::Classic);
+        assert_eq!(InterfaceStyle::parse("classic"), Some(InterfaceStyle::Classic));
+        assert_eq!(InterfaceStyle::parse("glass"), Some(InterfaceStyle::Glass));
+        assert_eq!(InterfaceStyle::parse("metal"), None);
+        assert_eq!(InterfaceStyle::Classic.as_str(), "classic");
+        assert_eq!(InterfaceStyle::Glass.as_str(), "glass");
+        assert_eq!(InterfaceStyle::Classic.label(), "Classic");
+        assert_eq!(InterfaceStyle::Glass.label(), "Glass");
+    }
 
     #[test]
     fn card_kind_parses_known_values_and_refuses_others() {
