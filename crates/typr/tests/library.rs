@@ -419,16 +419,16 @@ fn view_of_reads_the_deck_then_the_scope() {
     let mut snapshot = tree();
     snapshot.decks[0].view = ViewMode::Table;
     assert_eq!(
-        view_of(&snapshot, Some("deck:1"), ViewMode::List),
+        view_of(&snapshot, Some("deck:1"), ViewMode::Notebook),
         ViewMode::Table
     );
     assert_eq!(
-        view_of(&snapshot, Some("all"), ViewMode::List),
-        ViewMode::List
+        view_of(&snapshot, Some("all"), ViewMode::Notebook),
+        ViewMode::Notebook
     );
     assert_eq!(
-        view_of(&snapshot, Some("deck:9"), ViewMode::Column),
-        ViewMode::Column
+        view_of(&snapshot, Some("deck:9"), ViewMode::Grid),
+        ViewMode::Grid
     );
 }
 #[test]

@@ -33,7 +33,6 @@ use crate::components::sidebar::{
     Action, Group, Naming, Sidebar, deck_of_key, due_counts, items_from, key_of_selection, sidebar,
     view_of_key,
 };
-use crate::pages::column::column as column_page;
 use crate::pages::dashboard::DashboardAction;
 use crate::pages::diagnostics::SlowCommand;
 use crate::pages::editor::EditorPresentation;
@@ -42,7 +41,6 @@ use crate::pages::library::{
     Filter, child_decks, empty_message, offers_new_card, review_counts, spec_for_new_view, view_of,
     workspace_cards, workspace_spec,
 };
-use crate::pages::list::list;
 use crate::pages::notebook::notebook;
 use crate::pages::settings::{LibraryInfo, SettingsContext, TransferAction, Values, settings};
 use crate::pages::study::ReviewAction;
@@ -539,10 +537,6 @@ pub fn shell_over(
                 let delete = nav_delete.clone();
                 let pin_bridge = archive_bridge.clone();
                 let reverse_bridge = archive_bridge.clone();
-                let list_open = editor_open.clone();
-                let column_open = editor_open.clone();
-                let column_bridge = archive_bridge.clone();
-                let list_delete = nav_delete.clone();
                 let notebook_open = editor_open.clone();
                 let table_open = editor_open.clone();
                 let notebook_nav = nav_delete.clone();
@@ -582,32 +576,6 @@ pub fn shell_over(
                     )
                     .into_element()
                 };
-                let list_view = move || {
-                    let (list_open, list_delete) = (list_open.clone(), list_delete.clone());
-                    list(
-                        tiles,
-                        selection,
-                        picked,
-                        move |id: Id| list_open.open(id),
-                        move |id: Id| list_delete.trash_card(id),
-                    )
-                    .into_element()
-                };
-                let column_view = move || {
-                    let edit = column_open.clone();
-                    let column_bridge = column_bridge.clone();
-                    column_page(
-                        tiles,
-                        cards,
-                        selection,
-                        move |id: Id| edit.render_inline(id),
-                        move |card: Id, reverse: Option<bool>| {
-                            let command = Command::SetCardReverse { card, reverse };
-                            submit_then(&column_bridge, state, command, |_| {});
-                        },
-                    )
-                    .into_element()
-                };
                 let notebook_view = move || {
                     let (open, nav, insert) = (
                         notebook_open.clone(),
@@ -631,14 +599,7 @@ pub fn shell_over(
                     .into_element()
                 };
                 column
-                    .child(view_switch(
-                        view_memo,
-                        grid_view,
-                        list_view,
-                        column_view,
-                        notebook_view,
-                        table_view,
-                    ))
+                    .child(view_switch(view_memo, grid_view, notebook_view, table_view))
                     .into_element()
             });
             view()
@@ -1315,14 +1276,10 @@ fn delete_deck(
 pub(crate) fn view_switch(
     view: Memo<ViewMode>,
     grid: impl Fn() -> AnyElement + 'static,
-    list: impl Fn() -> AnyElement + 'static,
-    column: impl Fn() -> AnyElement + 'static,
     notebook: impl Fn() -> AnyElement + 'static,
     table: impl Fn() -> AnyElement + 'static,
 ) -> impl IntoElement {
     dynamic(move || match view.get() {
-        ViewMode::List => list(),
-        ViewMode::Column => column(),
         ViewMode::Notebook => notebook(),
         ViewMode::Table => table(),
         ViewMode::Grid => grid(),

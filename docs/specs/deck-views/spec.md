@@ -2,27 +2,26 @@
 
 ## Purpose
 
-A deck can be read in one of five ways — as a grid of tiles, as a list of one line per card, as a
-notebook of whole card contents, as a column showing a single card at reading width, and as a table
-of sortable columns — and the deck remembers the one it was left in. Moving the selection, acting on a
+A deck can be read in one of three ways — as a grid of tiles, as a notebook of whole card contents,
+and as a table of sortable columns — and the deck remembers the one it was left in. Moving the selection, acting on a
 card and reordering the deck behave consistently across them.
 
 ## Requirements
 
-### Requirement: A deck is shown in one of five views
+### Requirement: A deck is shown in one of three views
 
-The system SHALL offer five views of a deck: a grid of tiles, a list of one line per card, a notebook of full
-card contents, a column that shows one card's contents at reading width, and a sortable table. Exactly one
+The system SHALL offer three views of a deck: a grid of tiles, a notebook of full card contents, and a sortable
+table. Exactly one
 view SHALL be active per deck at a time.
 
 #### Scenario: The deck header names the active view
 
 - **WHEN** a deck is open in the grid view
-- **THEN** the deck header states that the grid view is active and offers the other four
+- **THEN** the deck header states that the grid view is active and offers the other two
 
 #### Scenario: Switching views keeps the selection
 
-- **WHEN** a card is selected and the user switches from grid to list
+- **WHEN** a card is selected and the user switches from grid to table
 - **THEN** the same card is selected in the new view
 
 ### Requirement: A deck remembers the view it was left in
@@ -37,7 +36,7 @@ after a restart.
 
 #### Scenario: One deck's view does not change another's
 
-- **WHEN** two decks hold cards and one is set to the list view
+- **WHEN** two decks hold cards and one is set to the table view
 - **THEN** the other deck keeps whichever view it held
 
 ### Requirement: Selection moves the same way in every view
@@ -60,9 +59,9 @@ every view, SHALL keep the selection inside the deck, and SHALL scroll the selec
 The system SHALL offer edit, preview and delete on the selected card from the keyboard in every view, and SHALL
 offer add-below and add-above in the notebook view.
 
-#### Scenario: Editing from the list view
+#### Scenario: Editing from the table view
 
-- **WHEN** a card is selected in the list view and the user presses the edit binding
+- **WHEN** a card is selected in the table view and the user presses the edit binding
 - **THEN** that card opens in the editor
 
 #### Scenario: Adding below in the notebook view
@@ -80,21 +79,10 @@ order, and SHALL NOT change the card's schedule.
 - **WHEN** the second card is moved up and the library is reopened
 - **THEN** that card is still first and its prompt keeps its due date
 
-### Requirement: The column view finds text inside the selected card
-
-The system SHALL offer a find action in the column view that searches the selected card's text, SHALL move to
-the next and previous match, and SHALL report when there is no match.
-
-#### Scenario: A match is highlighted and reachable
-
-- **WHEN** the user searches for text present twice in the selected card
-- **THEN** each match can be reached in turn and the view states which match is current
-
 ## Known limits
 
 - Scope views (Due today, All cards, tags, saved views, Archived) keep their view mode and filter in memory only; they are not persisted across launches (R4). Only a deck remembers its view.
 - The move keys reorder a card only while the sort is deck order; under any other sort they do nothing (R5).
-- Find in card steps through matches and states `{i} of {n}`, but paints no highlight in the card text (R7).
 - Deck template editing is deferred to Phase 5 (R6).
 - Batch actions from the selection bar write once per card, one command each (R8), so a large selection is many writes, not one transaction.
 - Picking in the table is a Shift-press on a row. There is no checkbox column because the base data table cannot host a control in a cell.

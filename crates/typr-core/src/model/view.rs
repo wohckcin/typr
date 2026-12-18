@@ -12,43 +12,30 @@ pub enum ViewMode {
     /// Cards as tiles, as many across as the window holds.
     #[default]
     Grid,
-    /// One line per card, which is the only layout a version-11 library had.
-    List,
     /// Every card's contents in full, stacked.
     Notebook,
-    /// One card's contents at reading width.
-    Column,
     /// One row per card, with sortable columns.
     Table,
 }
 
 impl ViewMode {
     /// Every view, in the order the switcher shows them.
-    pub const ALL: [ViewMode; 5] = [
-        ViewMode::Grid,
-        ViewMode::List,
-        ViewMode::Column,
-        ViewMode::Notebook,
-        ViewMode::Table,
-    ];
+    pub const ALL: [ViewMode; 3] = [ViewMode::Grid, ViewMode::Notebook, ViewMode::Table];
 
     /// The name the store writes, and the name a settings file would show.
     pub fn as_str(self) -> &'static str {
         match self {
             ViewMode::Grid => "grid",
-            ViewMode::List => "list",
             ViewMode::Notebook => "notebook",
-            ViewMode::Column => "column",
             ViewMode::Table => "table",
         }
     }
 
-    /// An unknown name reads as the grid, so a hand-edited file cannot leave a deck unreadable.
+    /// An unknown name reads as the grid, so a hand-edited file cannot leave a deck unreadable, and a
+    /// deck saved in the removed list or column view opens as a grid.
     pub fn parse(value: &str) -> ViewMode {
         match value {
-            "list" => ViewMode::List,
             "notebook" => ViewMode::Notebook,
-            "column" => ViewMode::Column,
             "table" => ViewMode::Table,
             _ => ViewMode::Grid,
         }
@@ -58,9 +45,7 @@ impl ViewMode {
     pub fn label(self) -> &'static str {
         match self {
             ViewMode::Grid => "Grid",
-            ViewMode::List => "List",
             ViewMode::Notebook => "Notebook",
-            ViewMode::Column => "Column",
             ViewMode::Table => "Table",
         }
     }
@@ -349,6 +334,12 @@ mod tests {
             "a deck must read as something"
         );
         assert_eq!(ViewMode::parse(""), Grid);
+        assert_eq!(ViewMode::parse("list"), Grid, "the list view was removed");
+        assert_eq!(
+            ViewMode::parse("column"),
+            Grid,
+            "the column view was removed"
+        );
     }
 
     #[test]
@@ -357,9 +348,9 @@ mod tests {
     }
 
     #[test]
-    fn the_switcher_lists_five_views_each_once() {
-        assert_eq!(ViewMode::ALL.len(), 5);
-        assert_eq!(ViewMode::ALL[4], Table);
+    fn the_switcher_lists_three_views_each_once() {
+        assert_eq!(ViewMode::ALL.len(), 3);
+        assert_eq!(ViewMode::ALL[2], Table);
         assert_eq!(ViewMode::parse("table"), Table);
         for (index, view) in ViewMode::ALL.iter().enumerate() {
             assert_eq!(

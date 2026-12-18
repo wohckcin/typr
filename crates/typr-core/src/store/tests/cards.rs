@@ -2217,13 +2217,13 @@ fn one_decks_view_leaves_another_alone() {
     db.apply(
         &Command::SetDeckView {
             deck: spanish,
-            view: crate::model::ViewMode::Column,
+            view: crate::model::ViewMode::Notebook,
         },
         0,
     )
     .expect("set the view");
 
-    assert_eq!(view_of(&db, spanish), crate::model::ViewMode::Column);
+    assert_eq!(view_of(&db, spanish), crate::model::ViewMode::Notebook);
     assert_eq!(view_of(&db, german), crate::model::ViewMode::Grid);
 }
 

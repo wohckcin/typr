@@ -260,7 +260,7 @@ fn assert_even_split(app: &Headless) -> Result<(), String> {
 }
 
 #[test]
-fn full_screen_and_the_inline_column_editor_split_evenly() -> Result<(), String> {
+fn the_full_screen_editor_splits_evenly() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
     let root = library_on_disk("split-more");
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
@@ -275,12 +275,6 @@ fn full_screen_and_the_inline_column_editor_split_evenly() -> Result<(), String>
     app.wait_for("role:button[Expand]")?;
     app.press("role:button[Expand]")?;
     app.wait_for("role:button[Shrink]")?;
-    assert_even_split(&app)?;
-    app.press("role:button[Shrink]")?;
-    app.press_key("escape")?;
-    app.wait_for_gone("Attach image…", std::time::Duration::from_secs(5))?;
-    app.press("role:button[Column]")?;
-    app.wait_for("Attach image…")?;
     assert_even_split(&app)
 }
 
@@ -2066,20 +2060,20 @@ fn the_view_switch_persists_on_a_deck() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
     let root = library_on_disk("view-persists");
     let mut app = open_spanish(&root)?;
-    app.press("role:button[List]")?;
+    app.press("role:button[Notebook]")?;
     for _ in 0..40 {
-        if decks_on_disk(&root)[0].view == typr_core::model::ViewMode::List {
+        if decks_on_disk(&root)[0].view == typr_core::model::ViewMode::Notebook {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
     assert_eq!(
         decks_on_disk(&root)[0].view,
-        typr_core::model::ViewMode::List
+        typr_core::model::ViewMode::Notebook
     );
     drop(app);
     let mut again = open_spanish(&root)?;
-    again.wait_for("role:button[List]")?;
+    again.wait_for("role:button[Notebook]")?;
     Ok(())
 }
 
@@ -2089,8 +2083,8 @@ fn a_scope_view_is_not_stored() -> Result<(), String> {
     let root = library_on_disk("scope-view");
     let mut app = open_library(&root);
     open_all_cards(&mut app)?;
-    app.wait_for("role:button[List]")?;
-    app.press("role:button[List]")?;
+    app.wait_for("role:button[Notebook]")?;
+    app.press("role:button[Notebook]")?;
     std::thread::sleep(std::time::Duration::from_millis(400));
     assert!(
         decks_on_disk(&root)
@@ -2591,95 +2585,21 @@ fn arrow_keys_follow_grid_order() -> Result<(), String> {
     Ok(())
 }
 
-/// Switches the open deck to the List view and waits until its cards stack in one column.
-fn show_list(app: &mut Headless, names: &[&str]) -> Result<(), String> {
-    app.press("role:button[List]")?;
-    for _ in 0..100 {
-        let xs: Vec<i64> = names
-            .iter()
-            .filter_map(|n| {
-                app.screen()
-                    .layout(&format!("text:{n}"))
-                    .ok()??
-                    .bounds
-                    .origin
-                    .x
-                    .0
-                    .into()
-            })
-            .map(|x: f32| x as i64)
-            .collect();
-        if xs.len() == names.len() && xs.windows(2).all(|w| w[0] == w[1]) {
-            return Ok(());
-        }
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    }
-    Err("the cards never stacked into a list".to_owned())
-}
-
-#[test]
-fn the_list_shows_one_row_per_card() -> Result<(), String> {
-    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
-    let mut app = open_library(&filter_on_disk("list-rows"));
-    open_all_cards(&mut app)?;
-    let names = ["alfa", "beta", "gamma", "gato"];
-    app.wait_for("gamma")?;
-    show_list(&mut app, &names)?;
-    assert_eq!(drawn_order(&app, &names).len(), 4);
-    Ok(())
-}
-
 #[test]
 fn switching_views_keeps_the_selected_card() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
     let mut app = open_library(&filter_on_disk("list-keeps"));
     open_all_cards(&mut app)?;
-    let names = ["alfa", "beta", "gamma", "gato"];
     app.wait_for("gamma")?;
     app.press_key("down")?;
     app.press_key("down")?;
-    show_list(&mut app, &names)?;
+    app.press("role:button[Table]")?;
+    app.wait_for("text:Status / Due")?;
     // Down again moves from the card chosen in the grid (gamma, second) to the third: beta.
     app.press_key("down")?;
     app.press_key("enter")?;
     app.wait_for("Attach image…")?;
     app.wait_for("text:beta")?;
-    Ok(())
-}
-
-#[test]
-fn enter_edits_from_the_list() -> Result<(), String> {
-    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
-    let mut app = open_library(&filter_on_disk("list-enter"));
-    open_all_cards(&mut app)?;
-    let names = ["alfa", "beta", "gamma", "gato"];
-    app.wait_for("gamma")?;
-    show_list(&mut app, &names)?;
-    app.press_key("down")?;
-    app.press_key("enter")?;
-    app.wait_for("Attach image…")?;
-    app.wait_for("text:alfa")?;
-    Ok(())
-}
-
-#[test]
-fn arrow_keys_follow_list_order() -> Result<(), String> {
-    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
-    let mut app = open_library(&filter_on_disk("list-arrows"));
-    open_all_cards(&mut app)?;
-    let names = ["alfa", "beta", "gamma", "gato"];
-    app.wait_for("gamma")?;
-    show_list(&mut app, &names)?;
-    let drawn = drawn_order(&app, &names);
-    assert_eq!(drawn, ["alfa", "gamma", "beta", "gato"]);
-    for name in drawn {
-        app.press_key("down")?;
-        app.press_key("enter")?;
-        app.wait_for("Attach image…")?;
-        app.wait_for(&format!("text:{name}"))?;
-        app.press_key("escape")?;
-        app.wait_for_gone("Attach image…", FIVE)?;
-    }
     Ok(())
 }
 
@@ -2708,49 +2628,6 @@ fn column_on_disk(name: &str) -> std::path::PathBuf {
     root
 }
 
-fn show_column(name: &str) -> Result<Headless, String> {
-    let mut app = open_library(&column_on_disk(name));
-    open_all_cards(&mut app)?;
-    app.wait_for("role:button[Column]")?;
-    app.press("role:button[Column]")?;
-    app.wait_for("label:Card source")?;
-    Ok(app)
-}
-
-#[test]
-fn the_column_pane_edits_the_chosen_card_in_place() -> Result<(), String> {
-    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
-    let mut app = show_column("column-inline")?;
-    app.wait_for("label:Card source")?;
-    app.type_text("label:Card source", "!")?;
-    app.wait_for("Unsaved")?;
-    assert_eq!(app.screen().count("role:button[Close]")?, 0);
-    app.press("role:button[Save]")?;
-    app.wait_for_gone("Unsaved", FIVE)?;
-    let root = std::path::PathBuf::from(std::env::var("TYPR_DATA_DIR").unwrap());
-    assert!(
-        cards_on_disk(&root)
-            .iter()
-            .any(|c| c.markdown.contains('!')),
-        "the typed text was saved"
-    );
-    Ok(())
-}
-
-#[test]
-fn choosing_another_card_keeps_the_inline_draft() -> Result<(), String> {
-    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
-    let mut app = show_column("column-inline-draft")?;
-    app.wait_for("label:Card source")?;
-    app.type_text("label:Card source", "!")?;
-    app.wait_for("Unsaved")?;
-    app.press("role:button[beta]")?;
-    app.wait_for_gone("Unsaved", FIVE)?;
-    app.press("role:button[alfa]")?;
-    app.wait_for("Unsaved")?;
-    Ok(())
-}
-
 #[test]
 fn a_notebook_card_edits_in_place() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
@@ -2767,145 +2644,8 @@ fn a_notebook_card_edits_in_place() -> Result<(), String> {
     Ok(())
 }
 
-#[test]
-fn expanding_the_column_editor_opens_the_card_full_screen() -> Result<(), String> {
-    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
-    let mut app = show_column("column-expand")?;
-    app.press("role:button[Expand]")?;
-    app.wait_for("role:button[Shrink]")?;
-    assert_eq!(
-        app.screen().count("role:button[beta]")?,
-        0,
-        "the column list is gone"
-    );
-    Ok(())
-}
-
 // Final review C1: the modal over Column must not take the Column card's stored draft.
-#[test]
-fn a_new_card_over_the_column_does_not_take_the_inline_draft() -> Result<(), String> {
-    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
-    let mut app = show_column("column-no-leak")?;
-    let root = std::path::PathBuf::from(std::env::var("TYPR_DATA_DIR").unwrap());
-    app.type_text("label:Card source", "LEAKED")?;
-    app.wait_for("Unsaved")?;
-    std::thread::sleep(std::time::Duration::from_millis(400));
-    app.press("role:button[New card] >> nth=0")?;
-    app.wait_for("role:button[Close]")?;
-    std::thread::sleep(std::time::Duration::from_millis(600));
-    // A snapshot change rebuilds the modal's editor, as Expand does.
-    // The modal's own button: before the fix an inline editor was drawn under it with its own.
-    let last = |app: &Headless, name: &str| -> Result<String, String> {
-        Ok(format!("{name} >> nth={}", app.screen().count(name)? - 1))
-    };
-    app.press(&last(&app, "role:button[More]")?)?;
-    app.press("role:menuitemcheckbox[Pin card]")?;
-    std::thread::sleep(std::time::Duration::from_millis(400));
-    app.press(&last(&app, "role:button[Expand]")?)?;
-    app.wait_for("role:button[Shrink]")?;
-    std::thread::sleep(std::time::Duration::from_millis(400));
-    let texts = app.screen().texts();
-    assert!(
-        !texts.iter().any(|t| t.contains("LEAKED")),
-        "the new card shows the column card's draft: {texts:?}"
-    );
-    app.type_text("label:Card source", "x")?;
-    app.press("role:button[Save]")?;
-    assert!(
-        on_disk(&root, |s| s.cards.iter().any(|c| c.markdown == "x")),
-        "the new card was saved"
-    );
-    assert!(
-        !on_disk(&root, |s| s
-            .cards
-            .iter()
-            .any(|c| c.markdown.contains("LEAKED"))),
-        "a card other than alfa took alfa's draft"
-    );
-    Ok(())
-}
-
-#[test]
-fn escape_closes_a_modal_opened_over_the_column() -> Result<(), String> {
-    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
-    let mut app = show_column("column-modal-escape")?;
-    std::thread::sleep(std::time::Duration::from_millis(400));
-    app.press_key("enter")?;
-    app.wait_for("role:button[Close]")?;
-    std::thread::sleep(std::time::Duration::from_millis(600));
-    app.press_key("escape")?;
-    app.wait_for_gone("role:button[Close]", FIVE)?;
-    Ok(())
-}
-
 // R7: an inline editor has no leave guard, so Escape never asks.
-#[test]
-fn escape_in_the_column_editor_does_not_ask() -> Result<(), String> {
-    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
-    let mut app = show_column("column-escape-no-ask")?;
-    app.type_text("label:Card source", "ZZ")?;
-    app.wait_for("Unsaved")?;
-    app.press("role:button[Preview]")?;
-    app.press_key("escape")?;
-    std::thread::sleep(std::time::Duration::from_millis(500));
-    assert!(
-        !app.screen().shows("Save this card before leaving?"),
-        "the inline editor asked on Escape"
-    );
-    Ok(())
-}
-
-#[test]
-fn the_column_drawer_shows_the_chosen_cards_history() -> Result<(), String> {
-    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
-    let root = due_library_on_disk("column-history");
-    let mut app = open_library(&root);
-    open_all_cards(&mut app)?;
-    app.wait_for("role:button[Column]")?;
-    app.press("role:button[Column]")?;
-    app.wait_for("label:Card source")?;
-    app.press("role:button[Card info]")?;
-    app.wait_for("text:/^Remembered$/")?;
-    Ok(())
-}
-
-#[test]
-fn expanding_the_column_editor_keeps_an_unsaved_field_value() -> Result<(), String> {
-    use typr_core::store::{Command, Db};
-    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
-    let root = library_on_disk("column-expand-fields");
-    let db = Db::open(&root.join("typr.sqlite3")).unwrap();
-    let snapshot = db.snapshot().unwrap();
-    let (deck, card) = (snapshot.decks[0].id, snapshot.cards[0].id);
-    let template = Some("<<Word>>\n---\n<<Meaning>>".to_owned());
-    db.apply(&Command::SetDeckTemplate { deck, template }, 0)
-        .unwrap();
-    let fields = vec![
-        ("Word".to_owned(), "gato".to_owned()),
-        ("Meaning".to_owned(), "cat".to_owned()),
-    ];
-    db.apply(&Command::SetFields { card, fields }, 0).unwrap();
-    drop(db);
-    let mut app = open_library(&root);
-    open_all_cards(&mut app)?;
-    app.wait_for("role:button[Column]")?;
-    app.press("role:button[Column]")?;
-    app.wait_for("Fields")?;
-    app.clear("text:cat >> nth=0")?;
-    app.type_text("text:Value", "feline")?;
-    app.wait_for("Unsaved")?;
-    app.press("role:button[Expand]")?;
-    app.wait_for("role:button[Shrink]")?;
-    std::thread::sleep(std::time::Duration::from_millis(400));
-    assert!(app.screen().shows("Unsaved"), "{:?}", app.screen().texts());
-    assert!(
-        app.screen().texts().iter().any(|t| t.contains("feline")),
-        "the typed field value was dropped: {:?}",
-        app.screen().texts()
-    );
-    Ok(())
-}
-
 #[test]
 fn a_modal_over_the_notebook_closes_on_escape_and_takes_no_draft() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
@@ -2950,20 +2690,6 @@ fn the_notebook_drawer_shows_the_edited_cards_history() -> Result<(), String> {
     app.wait_for("label:Card source")?;
     app.press("role:button[Card info]")?;
     app.wait_for("text:/^Remembered$/")?;
-    Ok(())
-}
-
-#[test]
-fn arrow_keys_follow_column_order() -> Result<(), String> {
-    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
-    let mut app = show_column("column-arrows")?;
-    // The first card is chosen without a key: its second side is on the right.
-    app.wait_for("text:Canción y canción")?;
-    app.press_key("down")?;
-    app.wait_for("text:dos")?;
-    app.wait_for_gone("text:Canción y canción", FIVE)?;
-    app.press_key("up")?;
-    app.wait_for("text:Canción y canción")?;
     Ok(())
 }
 
@@ -3355,7 +3081,6 @@ fn clear_empties_the_pick_in_the_real_window() -> Result<(), String> {
     in_the_real_window(&mut app)?;
     app.wait_for("role:treeitem[Spanish]")?;
     app.press("role:treeitem[Spanish]")?;
-    app.press("role:button[List]")?;
     app.wait_for("role:checkbox[Select gato]")?;
     app.press("role:checkbox[Select gato]")?;
     app.press("role:checkbox[Select hola]")?;
@@ -3370,8 +3095,8 @@ fn the_selection_survives_a_view_switch() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
     let root = picking_on_disk("pick-switch");
     let mut app = pick_both(&root)?;
-    app.press("role:button[List]")?;
-    app.wait_for("role:checkbox[Select gato]")?;
+    app.press("role:button[Table]")?;
+    app.wait_for("text:Status / Due")?;
     app.wait_for("2 selected")?;
     Ok(())
 }
@@ -3570,56 +3295,6 @@ fn the_new_card_tile_shows_only_where_a_new_card_would() -> Result<(), String> {
     Ok(())
 }
 
-/// Forty cards in Spanish, made in order, so Deck order reads card 01 to card 40.
-fn forty_on_disk(name: &str) -> std::path::PathBuf {
-    let root = library_on_disk(name);
-    let db = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();
-    let deck = db.snapshot().unwrap().decks[0].id;
-    let gato = db.snapshot().unwrap().cards[0].id;
-    db.apply(&typr_core::store::Command::TrashCard { id: gato }, 0)
-        .unwrap();
-    for at in 1..=40 {
-        db.apply(
-            &typr_core::store::Command::CreateCard {
-                deck,
-                markdown: format!("card {at:02}\n---\nback"),
-            },
-            0,
-        )
-        .unwrap();
-    }
-    root
-}
-
-#[test]
-fn the_list_scrolls_to_the_chosen_card() -> Result<(), String> {
-    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
-    let root = forty_on_disk("list-follow");
-    let mut app = open_spanish(&root)?;
-    app.wait_for("card 01")?;
-    app.press("role:button[List]")?;
-    app.wait_for("role:checkbox[Select card 01]")?;
-    // Past the fold of the window's 1280pt: no row there has been drawn yet.
-    let last = "text:card 38";
-    assert!(
-        app.screen().layout(last)?.is_none_or(|at| at.clipped),
-        "card 38 shows before any key"
-    );
-    for _ in 0..38 {
-        app.press_key("down")?;
-    }
-    for _ in 0..100 {
-        if app.screen().layout(last)?.is_some_and(|at| !at.clipped) {
-            return Ok(());
-        }
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    }
-    Err(format!(
-        "the chosen row is not wholly in view: {:?}",
-        app.screen().layout(last)?
-    ))
-}
-
 #[test]
 fn escape_lets_go_of_the_picked_cards_before_the_deck() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
@@ -3674,7 +3349,7 @@ fn the_toolbar_keeps_one_row_in_the_window() -> Result<(), String> {
             .ok_or_else(|| format!("{selector} is not on screen"))?;
         Ok((at.bounds.origin.y.0 + at.bounds.size.height.0 / 2.0) as i64)
     };
-    let row = top(&app, "role:button[List]")?;
+    let row = top(&app, "role:button[Grid]")?;
     assert_eq!(top(&app, "role:button[Filter & Sort]")?, row);
     assert_eq!(top(&app, "role:button[Deck menu]")?, row);
     Ok(())

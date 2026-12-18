@@ -340,8 +340,6 @@ pub fn deck_header(
 fn icon_of(mode: ViewMode) -> nsh_icon_lucide::Icon {
     match mode {
         ViewMode::Grid => Lucide::LayoutGrid,
-        ViewMode::List => Lucide::List,
-        ViewMode::Column => Lucide::Columns2,
         ViewMode::Notebook => Lucide::NotebookText,
         ViewMode::Table => Lucide::Table,
     }

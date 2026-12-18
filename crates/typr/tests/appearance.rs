@@ -18,14 +18,12 @@ use typr_core::session::{Entry, Queue, Session};
 
 use typr::components::embed::embedded;
 use typr::components::sidebar::{Action, Group, Item, Sidebar, sidebar};
-use typr::pages::column::column;
 use typr::pages::dashboard::dashboard;
 use typr::pages::diagnostics::{SlowCommand, diagnostics};
 use typr::pages::editor::editor;
 use typr::pages::grid::{Tile, grid};
 use typr::pages::history::{Record, history};
 use typr::pages::keymap::{Mode, jump_items, jump_to_page, panel};
-use typr::pages::list::list;
 use typr::pages::notebook::notebook;
 use typr::pages::settings::{LibraryInfo, SettingsContext, Values, settings};
 use typr::pages::study::study;
@@ -169,35 +167,6 @@ fn GridScreen() -> impl IntoElement {
         |_| {},
         |_, _| {},
         |_, _| {},
-    )
-}
-
-#[component]
-fn ColumnScreen() -> impl IntoElement {
-    typr::ui::tokens::install();
-    column(
-        computed(|| vec![Tile::new(1, "Front")]),
-        computed(|| {
-            let mut card = typr_core::model::CardSummary::default();
-            card.id = 1;
-            card.markdown = "Front".to_owned();
-            vec![card]
-        }),
-        signal(Some(1)),
-        |_| view().into_element(),
-        |_, _| {},
-    )
-}
-
-#[component]
-fn ListScreen() -> impl IntoElement {
-    typr::ui::tokens::install();
-    list(
-        computed(|| vec![Tile::new(1, "Front")]),
-        signal(None),
-        signal(Default::default()),
-        |_| {},
-        |_| {},
     )
 }
 
@@ -409,13 +378,6 @@ check!(
     Token::Foreground
 );
 check!(
-    appearance_column,
-    "column",
-    ColumnScreen,
-    "text:Front >> nth=0",
-    Token::Foreground
-);
-check!(
     appearance_notebook,
     "notebook",
     NotebookScreen,
@@ -426,13 +388,6 @@ check!(
     appearance_table,
     "table",
     TableScreen,
-    "text:Front",
-    Token::Foreground
-);
-check!(
-    appearance_list,
-    "list",
-    ListScreen,
     "text:Front",
     Token::Foreground
 );
@@ -941,7 +896,6 @@ check!(
 #[test]
 fn every_screen_has_a_light_and_dark_check() {
     let checked = [
-        "column",
         "dashboard",
         "diagnostics",
         "editor",
@@ -949,7 +903,6 @@ fn every_screen_has_a_light_and_dark_check() {
         "history",
         "keymap",
         "library",
-        "list",
         "notebook",
         "settings",
         "study",
