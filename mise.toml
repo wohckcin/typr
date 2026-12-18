@@ -3,7 +3,7 @@
 # what CI installs.
 [tools]
 rust = { version = "1.100.1", components = "rustfmt,clippy,rust-analyzer" }
-"github:longbridge/nsh" = "0.9.0"
+nsh = "0.10.0"
 "github:huacnlee/cargo" = "latest"
 
 [env]
