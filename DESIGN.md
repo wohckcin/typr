@@ -12,9 +12,10 @@ movement would cost more than it explains.
 
 | Change | Motion | Reduced motion | Kind |
 |---|---|---|---|
-| Sidebar row hover | colour transition, `INSTANT`; rows and their hover controls are transparent until hovered or selected | instant | plays |
+| Sidebar row hover | colour transition, `INSTANT`; rows and their hover controls are transparent until hovered or selected (`glass_hover` under Glass) | instant | plays |
 | Sidebar collapse / expand | none: the panel `visible` snaps; `nsh_base::resizable` does not animate | n/a | no motion |
-| Splitter indicator | colour to `primary` at 20%, `INSTANT`; 9pt band (base's) | instant | plays |
+| Splitter indicator | transparent at rest (`8pt` chrome gutter separates sidebar and `work-pane`); `ring` wash at 35%/55% on hover/drag, `INSTANT` | instant | plays |
+| Interface style (`Classic` \| `Glass`) | none: `GlassEffect::Regular` / translucent wash and opaque `chrome` swap in place across chrome, sidebar pills, and frosted panels | n/a | no motion |
 | Jump-to opens / closes | dialog `Fade` | none | plays |
 | Group count changes | none: a number updating is not motion | n/a | no motion |
 | Current row changes | none: the row's own fill changes in place | n/a | no motion |
@@ -146,8 +147,8 @@ base element owns the keyboard model, the states it reports and what a screen re
 |---|---|---|
 | Command palette | `nsh/base`'s `command` | `ui/components/command.rs`, drawn for `Mode::Palette` |
 | Shortcut panel | the same `command`, with the run action hidden and the field kept; `keymap::shortcuts_panel` omits the duplicate title and uses `"Filter shortcuts"` inside Settings → Shortcuts | `ui/components/command.rs`, `pages/keymap.rs` |
-| Settings modal | two-pane `dialog_modal` (`820pt` max width, `540pt` min height clamped to `85vh`) with a `200pt` `list_row` rail (`settings-rail`) and `550pt` max-width scrollable pane (`settings-content`) over `switch`, `toggle_group`, `input`, `select`, and `shortcuts_panel` | `ui/components/dialog.rs`, `pages/settings.rs` |
-| Trash screen | centered `reading_max_width()` (`708pt`) `record-row` list, deck `badge`s, `Restore` and `Empty trash` actions, and `dialog_dismissed` confirmation modal | `pages/trash.rs`, `ui/components/dialog.rs` |
+| Settings modal | two-pane `dialog_modal` (`820pt` max width, `540pt` min height clamped to `85vh`) with a `214pt` rail (`settings-rail`) of `20×20` gradient category badges and `560pt` max-width inset-grouped card pane (`settings-content` on `settings-detail`) over `switch`, `toggle_group` (`Theme` + `Interface style: Classic \| Glass`), `input`, `select`, and `shortcuts_panel` | `ui/components/dialog.rs`, `ui/components/rows.rs`, `pages/settings.rs` |
+| Trash screen | centered `reading_max_width()` (`708pt`) `record-row` list, deck `badge`s, `Restore` and `Empty trash` actions, and `dialog_flush_dismissed` confirmation modal with `dialog_footer` (`Cancel` + `Esc` keycap, `Variant::Danger` `Destroy`) | `pages/trash.rs`, `ui/components/dialog.rs` |
 | Review history | `table` with four columns | `ui/components/table.rs` |
 | Sidebar decks | `tree`, folding through the element's own expansion | `ui/components/tree.rs` |
 | Settings toggles and checks | `switch` and `checkbox` | `ui/components/switch.rs`, `ui/components/checkbox.rs` |
@@ -162,7 +163,7 @@ base element owns the keyboard model, the states it reports and what a screen re
 | Selection bar | the app's buttons in a floating pill | `components/selection_bar.rs` |
 | Card table | base `data_table` with sortable columns (virtualised) | `ui/components/data_table.rs`, `pages/table.rs` |
 | Dashboard | `surface` stat cards, `select` year picker, `tooltip`-wrapped heatmap cells, `progress` bars, `badge` counts, and `tile` / `button` deck actions | `pages/dashboard.rs` |
-| Buttons, icon buttons, dashed cards, and tiles | `button` under the app's props (`Variant::{Default,Inverted,QuietDestructive,Destructive,Ghost,OnInverted}`, `disabled_surface`/`disabled_foreground` without half-opacity) | `ui/components/button.rs`, `ui/components/surface.rs` |
+| Buttons, icon buttons, dashed cards, and tiles | `button` under the app's props (`Variant::{Default,Inverted,QuietDestructive,Destructive,Danger,Ghost,OnInverted}`, capsule geometry, `disabled_surface`/`disabled_foreground` without half-opacity) | `ui/components/button.rs`, `ui/components/surface.rs` |
 | Application menu | `nsh_core::element::desktop::set_application_menu` with reactive `MenuState` (`typr`, `Edit`, `View`, `Study`, `Cards`, `Window`, `Help`) and `When::NotEditing` single-key shortcuts | `shell/menu.rs`, `shell/mod.rs` |
 
 Hand-built, and why:
@@ -280,3 +281,19 @@ Verified on branch `2026-12-13-design-review` after Tasks 1–9 via:
 | `Due today` (`0 due / 7 new`, `3 due`, `0 due / 0 new`) | Pass | Pass | Pass | `0 due / 7 new` aligns empty state + `Review new 7` on spine; `3 due` lists cards with `Review due 3`; `0 due / 0 new` renders quiet empty state with disabled `Cram` and no review CTA |
 | `Jump-to` (`⌘K`) & `Collapsed Sidebar` | Pass | Pass | Pass | `⌘K` modal fits cleanly across all viewports; collapsed `Show sidebar` control sits at `title_bar().left` clearing traffic lights |
 | `macOS Menu Bar` (`typr_nsh` + `System Events`) | Pass | — | — | `typr`, `Edit`, `View`, `Study`, `Cards`, `Window`, `Help` present with reactive `enabled` states and shortcuts; real OS typing in `Search cards` (`qnc`) and `Card source` (`shncfj/sh`) unhijacked |
+
+### Review on the macOS host — Nex Visual Design (`Light` / `Dark` × `Classic` / `Glass`)
+
+Verified after adopting the `huacnlee/nex` design system (`Classic` default, opt-in `Glass` toggle persisted in `SettingKey::InterfaceStyle`):
+- `bash scripts/check-tokens.sh`: exit `0`
+- `cargo clippy --all-targets -- -D warnings`: exit `0`
+- `cargo test`: **1,020 passed, 0 failed** across 42 test suites (`typr-core` + `typr`), including WCAG 2.1 contrast assertions (`tests/ui_theme.rs`), size/radius assertions (`tests/ui_size.rs`), `InterfaceStyle` persistence (`tests/settings.rs`), and Light/Dark appearance checks (`tests/appearance.rs`)
+- `nsh test tests/desktop.test.tsx --target macos`: **5 passed, 0 failed**
+- Isolated `TYPR_DATA_DIR` macOS host captures inspected via `read_file` across Dashboard (Home), Deck Grid, Card Editor (Split), Jump-to (`⌘K`), Settings (`General` + `Review & FSRS`), and Trash in **Light Classic**, **Dark Classic**, **Dark Glass**, and **Light Glass**.
+
+#### Audit fixes & design summary
+
+- **Merino palette & WCAG contrast (`theme.json`, `ui_theme.rs`):** Light (`#f6f7f9` chrome/sidebar, `#ffffff` pane/card, `#f2f3f6` settings detail, `#e2e5e9` border) and Dark (`#0c0e11` chrome, `#131519` sidebar, `#0d1117` pane, `#1e2023` card/popover, `#282c32` `chart-1` heatmap empty cell, `#2e3135` border), with `#0969da`/`#1c6be0` accent blue, `#b31d28`/`#cc292d` solid danger capsules, and WCAG-verified `muted-foreground` (`#596068`/`#8b9198`).
+- **`8pt`-inset rounded work pane (`shell/mod.rs`, `tokens.rs`, `elevation.rs`):** `work-pane` (`radius` `8pt`, `pane-border`, `elevation::pane_edge`) sits inside `work-area` (`work_area_top_inset` = `bar.max(pane_inset)` so macOS traffic lights and top drag strip never overlap workspace headers, aligned horizontally with sidebar `Jump to…`).
+- **Capsule controls, frosted popovers & inset-grouped Settings (`ui/components/`, `pages/settings.rs`, `glass.rs`):** Capsule buttons/segmented controls/search pills/sidebar selections (`28pt` `ToggleGroup` height with `px(7.0)` icon-only segments so `deck_header` stays one row at `960pt`, `12pt` left tree padding matching the `48pt` footer spine), `10pt` flat cards, `12pt` frosted popovers/Jump-to/dialogs, `36×20` switches, borderless `value + ⌃⌄` select triggers, `214pt` settings rail with `20×20` gradient category badges, and `Classic | Glass` live Liquid Glass chrome switching (`WindowAttributes.transparent = Some(true)`).
+
