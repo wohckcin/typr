@@ -8,6 +8,7 @@ use nsh_core::element::{ImageSrc, JsObject, Prop, Renderer};
 use nsh_core::prelude::*;
 
 use crate::ui::{
+    glass,
     icons::{self, IconSize, Lucide},
     motion, tokens,
 };
@@ -163,31 +164,73 @@ fn row(
     } else {
         tokens::foreground
     };
+    let hover_sel = selected.clone();
+    let active_sel = selected.clone();
+    let text_sel = selected.clone();
     let mut content = view()
         .test_id(&format!("tree-row:{id}"))
         .flex_row()
         .items_center()
         .gap_2()
         .w_full()
-        .pl(px(8.0 + 12.0 * entry.depth as f32))
+        .pl(px(12.0 + 12.0 * entry.depth as f32))
         .pr_2()
         .py_1()
-        .rounded(tokens::radius)
-        .bg({
+        .rounded_full()
+        .style_with({
             let selected = selected.clone();
-            move || tokens::row_fill(selected())
+            move |s| {
+                if !selected() {
+                    return s
+                        .glass_effect(nsh_core::GlassEffect::None)
+                        .glass_tint_color(None)
+                        .backdrop_filter_none()
+                        .shadow_none()
+                        .bg(AdaptiveColor::TRANSPARENT);
+                }
+                if glass::is_glass() {
+                    s.glass_effect(nsh_core::GlassEffect::Regular.interactive())
+                        .backdrop_blur(px(24.0))
+                        .backdrop_saturate(1.6)
+                        .bg(AdaptiveColor::TRANSPARENT)
+                        .shadow_none()
+                } else {
+                    crate::ui::elevation::selected_pill(
+                        s.glass_effect(nsh_core::GlassEffect::None)
+                            .glass_tint_color(None)
+                            .backdrop_filter_none()
+                            .bg(tokens::sidebar_selected()),
+                    )
+                }
+            }
         })
         .transition_colors()
         .duration(motion::INSTANT)
         .hover(move |style| {
-            let selected = selected.clone();
             style.bg(move || {
                 if disabled {
-                    tokens::row_fill(selected())
-                } else if selected() {
-                    tokens::sidebar_selected()
+                    tokens::row_fill(hover_sel())
+                } else if hover_sel() {
+                    if glass::is_glass() {
+                        AdaptiveColor::TRANSPARENT
+                    } else {
+                        tokens::sidebar_selected()
+                    }
+                } else if glass::is_glass() {
+                    tokens::glass_hover()
                 } else {
                     tokens::sidebar_hover()
+                }
+            })
+        })
+        .active(move |style| {
+            style.bg(move || {
+                if disabled {
+                    tokens::row_fill(active_sel())
+                } else if glass::is_glass() {
+                    tokens::glass_pressed()
+                } else {
+                    tokens::sidebar_selected()
                 }
             })
         });
@@ -229,6 +272,7 @@ fn row(
             .min_w(px(0.0))
             .truncate()
             .text_sm()
+            .style_when(text_sel, |s| s.font_weight(FontWeight::MEDIUM))
             .text_color(tone),
     );
     if let Some(badge) = meta.badge {

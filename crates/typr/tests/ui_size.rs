@@ -98,7 +98,7 @@ fn SizeProbe() -> impl IntoElement {
     tokens::install();
     view().child(text(|| {
         format!(
-            "sm_h={} md_h={} lg_h={} sm_px={} md_px={} lg_px={} sm_py={} md_py={} lg_py={} sm_r={} md_r={} lg_r={} r={} rk={}",
+            "sm_h={} md_h={} lg_h={} sm_px={} md_px={} lg_px={} sm_py={} md_py={} lg_py={} sm_r={} md_r={} lg_r={} r={} rk={} rp={} pi={}",
             Size::Sm.min_height().0,
             Size::Md.min_height().0,
             Size::Lg.min_height().0,
@@ -113,6 +113,8 @@ fn SizeProbe() -> impl IntoElement {
             Size::Lg.radius().0,
             tokens::radius().0,
             tokens::radius_kbd().0,
+            tokens::radius_panel().0,
+            tokens::pane_inset().0,
         )
     }))
 }
@@ -121,8 +123,8 @@ fn SizeProbe() -> impl IntoElement {
 fn mochi_size_tiers_and_radii_match_spec() -> Result<(), String> {
     let mut app = Headless::start(EngineConfig::new(Root::of::<SizeProbe>())).unwrap();
     app.wait_for("text:/sm_h=24 md_h=28 lg_h=36/")?;
-    app.wait_for("text:/sm_px=8 md_px=10 lg_px=14 sm_py=2 md_py=4 lg_py=6/")?;
-    app.wait_for("text:/sm_r=4 md_r=6 lg_r=6 r=6 rk=4/")?;
+    app.wait_for("text:/sm_px=10 md_px=12 lg_px=16 sm_py=2 md_py=4 lg_py=6/")?;
+    app.wait_for("text:/sm_r=6 md_r=8 lg_r=8 r=8 rk=6 rp=12 pi=8/")?;
     Ok(())
 }
 
@@ -241,7 +243,7 @@ fn the_shell_geometry_is_mochis() {
     assert_eq!(tokens::sidebar_min_width(), tokens::points(180.0));
     assert_eq!(tokens::sidebar_max_width(), tokens::points(360.0));
     assert_eq!(tokens::jump_to_max_width(), tokens::points(600.0));
-    assert_eq!(tokens::jump_to_input_height(), tokens::points(50.0));
+    assert_eq!(tokens::jump_to_input_height(), tokens::points(46.0));
     assert_eq!(tokens::jump_to_list_max_height(), tokens::points(480.0));
 }
 
@@ -263,8 +265,8 @@ fn dashboard_geometry_tokens_hold_their_values() {
 fn settings_and_min_window_geometry_tokens_hold_their_values() {
     assert_eq!(tokens::settings_modal_width(), tokens::points(820.0));
     assert_eq!(tokens::settings_modal_min_height(), tokens::points(540.0));
-    assert_eq!(tokens::settings_rail_width(), tokens::points(200.0));
-    assert_eq!(tokens::settings_content_max_width(), tokens::points(550.0));
+    assert_eq!(tokens::settings_rail_width(), tokens::points(214.0));
+    assert_eq!(tokens::settings_content_max_width(), tokens::points(560.0));
     assert_eq!(
         tokens::min_window_size(),
         size(tokens::points(720.0), tokens::points(520.0))

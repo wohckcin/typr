@@ -1251,8 +1251,8 @@ fn disabled_default_button_and_icon_button_omit_borders_elevation_and_use_disabl
 
         let styles = styles.lock().unwrap();
         let active_style = styles.get(&active_id).ok_or("Active missing ViewStyle")?;
-        assert!(active_style.borders.is_visible());
-        assert_eq!(active_style.borders.widths.bottom.0, 2.0);
+        assert!(!active_style.borders.is_visible());
+        assert_eq!(active_style.borders.widths.bottom.0, 0.0);
         assert!(
             active_style
                 .effects

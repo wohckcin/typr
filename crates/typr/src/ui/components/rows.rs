@@ -9,7 +9,8 @@ use nsh_core::element::{ImageSrc, Prop};
 use nsh_core::prelude::*;
 
 use crate::ui::{
-    icons::{self, IconSize},
+    glass,
+    icons::{self, Icon, IconSize},
     motion,
     size::Size,
     status::badge,
@@ -106,10 +107,13 @@ pub fn ListRow(props: ListRowProps, cx: Scope<ListRowEvent>) -> impl IntoElement
         .flex_row()
         .items_center()
         .gap_2()
-        .px_2()
+        .px_3()
         .py_1()
-        .rounded(tokens::radius)
-        .bg(move || tokens::row_fill(props.selected.get()))
+        .rounded_full()
+        .style_when(!outlined, |s| {
+            glass::apply_selected_pill(s, move || props.selected.get())
+        })
+        .style_when(outlined, |s| s.bg(move || tokens::row_fill(props.selected.get())))
         // Hover uses the sidebar hover wash, and a press deepens to the sidebar selection wash; a
         // row does not scale, because its fill is the state.
         .transition_colors()
@@ -119,7 +123,13 @@ pub fn ListRow(props: ListRowProps, cx: Scope<ListRowEvent>) -> impl IntoElement
                 if props.disabled.get() {
                     tokens::row_fill(props.selected.get())
                 } else if props.selected.get() {
-                    tokens::sidebar_selected()
+                    if glass::is_glass() {
+                        AdaptiveColor::TRANSPARENT
+                    } else {
+                        tokens::sidebar_selected()
+                    }
+                } else if glass::is_glass() {
+                    tokens::glass_hover()
                 } else {
                     tokens::sidebar_hover()
                 }
@@ -129,6 +139,8 @@ pub fn ListRow(props: ListRowProps, cx: Scope<ListRowEvent>) -> impl IntoElement
             style.bg(move || {
                 if props.disabled.get() {
                     tokens::row_fill(props.selected.get())
+                } else if glass::is_glass() {
+                    tokens::glass_pressed()
                 } else {
                     tokens::sidebar_selected()
                 }
@@ -146,7 +158,12 @@ pub fn ListRow(props: ListRowProps, cx: Scope<ListRowEvent>) -> impl IntoElement
                     .into_element()
             }
         }))
-        .child(text(props.title).text_sm().text_color(tone))
+        .child(
+            text(props.title)
+                .text_sm()
+                .style_when(move || props.selected.get(), |s| s.font_weight(FontWeight::MEDIUM))
+                .text_color(tone),
+        )
         .child(view().flex_1())
         .child(dynamic(move || {
             let badge_label = props.trailing_badge.get().filter(|s| !s.is_empty());
@@ -172,4 +189,251 @@ pub fn ListRow(props: ListRowProps, cx: Scope<ListRowEvent>) -> impl IntoElement
                 (None, None) => view().into_element(),
             }
         }))
+}
+
+/// Category gradient palette for Nex-style `20×20pt` Settings sidebar tiles.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SettingsIconTone {
+    Account,
+    General,
+    Review,
+    Shortcuts,
+    Transfer,
+    Library,
+}
+
+impl SettingsIconTone {
+    fn colors(self) -> (AdaptiveColor, AdaptiveColor, AdaptiveColor) {
+        match self {
+            SettingsIconTone::Account => (
+                tokens::settings_icon_hi("icon-account-hi"),
+                tokens::settings_icon_lo("icon-account-lo"),
+                tokens::settings_icon_glyph("icon-glyph"),
+            ),
+            SettingsIconTone::General => (
+                tokens::settings_icon_hi("icon-general-hi"),
+                tokens::settings_icon_lo("icon-general-lo"),
+                tokens::settings_icon_glyph("icon-silver-glyph"),
+            ),
+            SettingsIconTone::Review => (
+                tokens::settings_icon_hi("icon-review-hi"),
+                tokens::settings_icon_lo("icon-review-lo"),
+                tokens::settings_icon_glyph("icon-glyph"),
+            ),
+            SettingsIconTone::Shortcuts => (
+                tokens::settings_icon_hi("icon-shortcuts-hi"),
+                tokens::settings_icon_lo("icon-shortcuts-lo"),
+                tokens::settings_icon_glyph("icon-glyph"),
+            ),
+            SettingsIconTone::Transfer => (
+                tokens::settings_icon_hi("icon-transfer-hi"),
+                tokens::settings_icon_lo("icon-transfer-lo"),
+                tokens::settings_icon_glyph("icon-glyph"),
+            ),
+            SettingsIconTone::Library => (
+                tokens::settings_icon_hi("icon-library-hi"),
+                tokens::settings_icon_lo("icon-library-lo"),
+                tokens::settings_icon_glyph("icon-library-glyph"),
+            ),
+        }
+    }
+}
+
+/// Nex's `20×20pt` rounded-square gradient category badge for Settings navigation rows.
+pub fn settings_app_icon(icon: Icon, tone: SettingsIconTone) -> impl IntoElement {
+    let (hi, lo, glyph) = tone.colors();
+    view()
+        .size(px(20.0))
+        .rounded(px(5.0))
+        .overflow_hidden()
+        .items_center()
+        .justify_center()
+        .bg_linear_to_b()
+        .gradient_from(hi)
+        .gradient_to(lo)
+        .text_color(glyph)
+        .child(icons::icon(icon, IconSize::Sm))
+}
+
+/// Nex's Settings rail row (`32pt` tall, `8pt` radius, `20pt` gradient category badge).
+pub fn settings_rail_row(
+    label: &'static str,
+    icon: Icon,
+    tone: SettingsIconTone,
+    selected: impl Fn() -> bool + Clone + 'static,
+    on_press: impl Fn() + 'static,
+) -> impl IntoElement {
+    let border_sel = selected.clone();
+    let bg_sel = selected.clone();
+    let hover_sel = selected.clone();
+    let text_sel = selected.clone();
+    base_button()
+        .accessibility_label(label)
+        .selected(selected)
+        .on_press(on_press)
+        .w_full()
+        .min_h(px(32.0))
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .px_2()
+        .py_1()
+        .rounded(tokens::radius)
+        .border_1()
+        .border_color(move || {
+            if border_sel() {
+                tokens::border()
+            } else {
+                AdaptiveColor::TRANSPARENT
+            }
+        })
+        .bg(move || {
+            if bg_sel() {
+                tokens::sidebar_selected()
+            } else {
+                AdaptiveColor::TRANSPARENT
+            }
+        })
+        .transition_colors()
+        .duration(motion::INSTANT)
+        .hover(move |s| {
+            s.bg(move || {
+                if hover_sel() {
+                    tokens::sidebar_selected()
+                } else {
+                    tokens::sidebar_hover()
+                }
+            })
+        })
+        .focus_visible(tokens::focus_ring)
+        .child(settings_app_icon(icon, tone))
+        .child(
+            text(label)
+                .text_sm()
+                .style_when(text_sel, |s| s.font_weight(FontWeight::SEMIBOLD))
+                .text_color(tokens::foreground),
+        )
+}
+
+/// Nex's inset-grouped Settings section: optional title/subtitle header, grouped card, optional footnote.
+pub fn settings_section(
+    title: Option<&'static str>,
+    subtitle: Option<&'static str>,
+    card: impl IntoElement,
+    footnote: Option<&'static str>,
+) -> impl IntoElement {
+    let mut section = view().w_full().gap_2();
+    if let Some(heading) = title {
+        let mut head = view().px_2().gap_0p5().child(
+            text(heading)
+                .text_sm()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(tokens::foreground),
+        );
+        if let Some(sub) = subtitle {
+            head = head.child(text(sub).text_xs().text_color(tokens::muted_foreground));
+        }
+        section = section.child(head);
+    }
+    section = section.child(card);
+    if let Some(note) = footnote {
+        section = section.child(
+            view()
+                .px_2()
+                .child(text(note).text_xs().text_color(tokens::muted_foreground)),
+        );
+    }
+    section
+}
+
+/// Nex's inset-grouped Settings card (`10pt` radius, `settings-card` fill, `1pt` border).
+pub fn settings_card(children: impl IntoElement) -> impl IntoElement {
+    view()
+        .w_full()
+        .rounded(tokens::radius_card)
+        .bg(tokens::settings_card)
+        .border_1()
+        .border_color(tokens::border)
+        .px_3()
+        .child(children)
+}
+
+/// One row inside a [`settings_card`], separated from its predecessor by a `1pt` inset hairline.
+pub fn settings_inset_row(
+    first: bool,
+    title: &'static str,
+    description: impl IntoElement,
+    control: impl IntoElement,
+    error: Option<Signal<Option<SharedString>>>,
+) -> impl IntoElement {
+    let row_body = view()
+        .w_full()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .justify_between()
+        .gap_3()
+        .py_2()
+        .min_h(px(44.0))
+        .child(
+            view()
+                .flex_1()
+                .min_w_0()
+                .gap_0p5()
+                .child(text(title).text_sm().text_color(tokens::foreground))
+                .child(description),
+        )
+        .child(control);
+
+    let mut wrapper = view().w_full();
+    if !first {
+        wrapper = wrapper.child(view().w_full().h(px(1.0)).bg(tokens::border));
+    }
+    wrapper = wrapper.child(row_body);
+    if let Some(error_sig) = error {
+        wrapper = wrapper.child(dynamic(move || match error_sig.get() {
+            Some(reason) => view()
+                .w_full()
+                .pb_2()
+                .child(
+                    text(reason)
+                        .w_full()
+                        .text_xs()
+                        .text_color(tokens::destructive),
+                )
+                .into_element(),
+            None => view().into_element(),
+        }));
+    }
+    wrapper
+}
+
+/// A stacked full-width row inside a [`settings_card`], separated from its predecessor by a `1pt`
+/// inset hairline.
+pub fn settings_inset_stacked_row(
+    first: bool,
+    title: &'static str,
+    description: &'static str,
+    control: impl IntoElement,
+) -> impl IntoElement {
+    let mut header = view().gap_0p5().child(
+        text(title)
+            .text_sm()
+            .text_color(tokens::foreground),
+    );
+    if !description.is_empty() {
+        header = header.child(text(description).text_xs().text_color(tokens::muted_foreground));
+    }
+    let mut wrapper = view().w_full();
+    if !first {
+        wrapper = wrapper.child(view().w_full().h(px(1.0)).bg(tokens::border));
+    }
+    wrapper.child(
+        view()
+            .w_full()
+            .py_3()
+            .gap_2()
+            .child(header)
+            .child(control),
+    )
 }

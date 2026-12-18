@@ -768,7 +768,6 @@ fn study_view(
                     }
                 })),
         );
-    let bar = move || nsh_core::element::desktop::title_bar().top;
     // A tall card scrolls the page, not the card; the card is top-anchored so a reveal never moves it.
     view()
         .test_id("study-screen")
@@ -776,7 +775,6 @@ fn study_view(
         .min_w_0()
         .min_h_0()
         .bg(tokens::review_backdrop)
-        .pt(bar)
         .child(header)
         .child(
             scroll().flex_1().child(

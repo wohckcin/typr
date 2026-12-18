@@ -5,7 +5,7 @@ use nsh_core::prelude::*;
 
 use crate::ui::{
     button::{Variant, action},
-    dialog::{dialog, dialog_dismissed},
+    dialog::{cancel_keycap, confirm_body, dialog_flush, dialog_flush_dismissed, dialog_footer},
     tokens,
 };
 
@@ -79,31 +79,43 @@ pub fn clear_question(
     let clear = on_clear;
     let asked = keep;
     let confirmed = clear;
-    dialog(open, move || {
+    dialog_flush(open, tokens::modal_max_width(), move || {
         let asked = asked;
         let confirmed = confirmed.clone();
         view()
-            .gap_3()
-            .child(
-                text("Clear this diagram?")
-                    .text_sm()
-                    .text_color(tokens::foreground),
-            )
-            .child(
-                text("Its picture and every rectangle go; it is edited as text afterwards.")
-                    .text_xs()
-                    .text_color(tokens::muted_foreground),
-            )
-            .child(
+            .child(confirm_body(
+                view()
+                    .gap_2()
+                    .child(
+                        text("Clear this diagram?")
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(tokens::foreground),
+                    )
+                    .child(
+                        text("Its picture and every rectangle go; it is edited as text afterwards.")
+                            .text_xs()
+                            .text_color(tokens::muted_foreground),
+                    ),
+            ))
+            .child(dialog_footer(
                 view()
                     .flex_row()
+                    .items_center()
                     .gap_2()
-                    .child(action(Variant::Destructive, "Clear", move || {
+                    .child(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap_1()
+                            .child(action(Variant::Default, "Stay", move || asked.set(false)))
+                            .child(cancel_keycap()),
+                    )
+                    .child(action(Variant::Danger, "Clear", move || {
                         asked.set(false);
                         confirmed.clone()();
-                    }))
-                    .child(action(Variant::Default, "Stay", move || asked.set(false))),
-            )
+                    })),
+            ))
     })
 }
 
@@ -123,31 +135,39 @@ pub fn leave_decision_with_cancel(
 ) -> impl IntoElement {
     let save = on_answer.clone();
     let discard = on_answer;
-    dialog_dismissed(open, on_cancel, move || {
+    dialog_flush_dismissed(open, on_cancel, move || {
         let stay = open;
         let save = save.clone();
         let discard = discard.clone();
         view()
-            .gap_3()
-            .child(
+            .child(confirm_body(
                 text("Save this card before leaving?")
                     .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
                     .text_color(tokens::foreground),
-            )
-            .child(
+            ))
+            .child(dialog_footer(
                 view()
                     .flex_row()
+                    .items_center()
                     .gap_2()
-                    .child(action(Variant::Inverted, "Save and leave", move || {
-                        save(Answer::Save);
-                        stay.set(false);
-                    }))
+                    .child(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap_1()
+                            .child(action(Variant::Ghost, "Stay", move || stay.set(false)))
+                            .child(cancel_keycap()),
+                    )
                     .child(action(Variant::Default, "Discard", move || {
                         discard(Answer::Discard);
                         stay.set(false);
                     }))
-                    .child(action(Variant::Ghost, "Stay", move || stay.set(false))),
-            )
+                    .child(action(Variant::Inverted, "Save and leave", move || {
+                        save(Answer::Save);
+                        stay.set(false);
+                    })),
+            ))
     })
 }
 

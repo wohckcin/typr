@@ -4,7 +4,7 @@ use nsh_base::dialog as base_dialog;
 use nsh_core::element::ModalAnimation;
 use nsh_core::prelude::*;
 
-use crate::ui::{elevation, tokens};
+use crate::ui::{glass, status::keycap, tokens};
 
 /// A focused decision: shown while `open`, cancelled by Escape or a backdrop press. Its content
 /// sits in a centered modal card with title-bar clearance and [`tokens::modal_max_width`].
@@ -72,6 +72,24 @@ pub fn dialog_flush<V: IntoElement + 'static>(
     )
 }
 
+/// [`dialog_flush`] whose Escape and backdrop press call `on_dismiss` instead of closing.
+pub fn dialog_flush_dismissed<V: IntoElement + 'static>(
+    open: Signal<bool>,
+    on_dismiss: impl Fn() + Clone + 'static,
+    content: impl Fn() -> V + 'static,
+) -> impl IntoElement {
+    dialog_card(
+        open,
+        tokens::modal_max_width(),
+        None,
+        false,
+        true,
+        1.0,
+        on_dismiss,
+        content,
+    )
+}
+
 /// [`dialog_flush`] whose Escape and backdrop press call `on_dismiss` instead of closing: the
 /// dialog stays open and its content stays mounted until the caller sets `open` false.
 pub fn dialog_guarded<V: IntoElement + 'static>(
@@ -105,6 +123,32 @@ pub fn dialog_modal<V: IntoElement + 'static>(
         on_dismiss,
         content,
     )
+}
+
+/// Nex's darker confirmation footer bar under a 1pt hairline, holding right-aligned actions.
+pub fn dialog_footer(children: impl IntoElement) -> impl IntoElement {
+    view()
+        .w_full()
+        .px_4()
+        .py_3()
+        .border_t_1()
+        .border_color(tokens::border)
+        .bg(tokens::dialog_footer)
+        .flex_row()
+        .justify_end()
+        .items_center()
+        .gap_2()
+        .child(children)
+}
+
+/// A trailing `Esc` keycap hint for a dialog's Cancel button.
+pub fn cancel_keycap() -> impl IntoElement {
+    keycap().chord("Esc")
+}
+
+/// Confirmation dialog body container with standard padding (`p_4`, `gap_2`) above [`dialog_footer`].
+pub fn confirm_body(children: impl IntoElement) -> impl IntoElement {
+    view().p_4().gap_2().child(children)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -147,7 +191,7 @@ fn dialog_card<V: IntoElement + 'static>(
                         .on_press(press),
                 )
                 .child(
-                    elevation::popup(
+                    glass::apply_frosted_panel(
                         view()
                             .test_id("dialog-card")
                             .w_full()
@@ -158,13 +202,11 @@ fn dialog_card<V: IntoElement + 'static>(
                                     px(min_h.0.min((window().height.0 * 0.85 - 64.0).max(0.0)))
                                 })
                             })
-                            .bg(tokens::modal)
-                            .rounded(tokens::radius_card)
-                            .border_1()
-                            .border_color(tokens::card_border)
+                            .rounded(tokens::radius_panel)
                             .style_with(
                                 move |s| if padded { s.p_4() } else { s.overflow_hidden() },
                             ),
+                        true,
                     )
                     .child(content()),
                 )

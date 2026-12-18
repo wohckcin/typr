@@ -44,7 +44,7 @@ pub fn Tooltip(props: TooltipProps) -> impl IntoElement {
             .gap_2()
             .px_2()
             .py_1()
-            .rounded(tokens::radius_kbd)
+            .rounded(tokens::radius)
             .bg(tokens::tooltip_surface),
     );
     if !reduce_motion() {

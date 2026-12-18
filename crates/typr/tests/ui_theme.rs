@@ -37,10 +37,21 @@ fn from_json_lenient_has_no_ignored_tokens() {
         "theme.json had ignored entries: {ignored:?}"
     );
     for role in [
+        "chrome",
+        "pane",
+        "pane-border",
         "canvas",
         "modal",
         "modal-backdrop",
+        "settings-detail",
+        "settings-card",
+        "dialog-footer",
+        "selection-row",
+        "selection-row-foreground",
+        "popup-badge",
         "inverted",
+        "danger",
+        "danger-foreground",
         "tag-surface",
         "kbd-surface",
         "progress-track",
@@ -48,12 +59,14 @@ fn from_json_lenient_has_no_ignored_tokens() {
     ] {
         assert!(
             theme.color(role).is_some(),
-            "missing Mochi custom token `{role}` in theme.json"
+            "missing Nex custom token `{role}` in theme.json"
         );
     }
-    assert_eq!(theme.radius.0, 6.0, "expected Mochi radius=6");
-    assert_eq!(theme.number("radius-card"), Some(8.0));
-    assert_eq!(theme.number("radius-kbd"), Some(4.0));
+    assert_eq!(theme.radius.0, 8.0, "expected Nex radius=8");
+    assert_eq!(theme.number("radius-card"), Some(10.0));
+    assert_eq!(theme.number("radius-panel"), Some(12.0));
+    assert_eq!(theme.number("radius-field"), Some(6.0));
+    assert_eq!(theme.number("radius-kbd"), Some(6.0));
 }
 
 #[test]
@@ -66,7 +79,7 @@ fn the_apps_own_token_resolves_in_both_appearances() -> Result<(), String> {
 #[test]
 fn the_radius_is_the_themes() -> Result<(), String> {
     let mut app = start();
-    app.wait_for("text:/radius=6 radius_card=Some\\(8\\.0\\) radius_kbd=Some\\(4\\.0\\)/")?;
+    app.wait_for("text:/radius=8 radius_card=Some\\(10\\.0\\) radius_kbd=Some\\(6\\.0\\)/")?;
     Ok(())
 }
 
@@ -152,6 +165,19 @@ fn MochiAccessorsProbe() -> impl IntoElement {
             ("segment-selected", tokens::segment_selected()),
             ("on-inverted-hover", tokens::on_inverted_hover()),
             ("on-inverted-active", tokens::on_inverted_active()),
+            ("chrome", tokens::chrome()),
+            ("pane", tokens::pane()),
+            ("pane-border", tokens::pane_border()),
+            ("settings-detail", tokens::settings_detail()),
+            ("settings-card", tokens::settings_card()),
+            ("dialog-footer", tokens::dialog_footer()),
+            ("selection-row", tokens::selection_row()),
+            ("selection-row-foreground", tokens::selection_row_foreground()),
+            ("popup-badge", tokens::popup_badge()),
+            ("danger", tokens::danger()),
+            ("danger-hover", tokens::danger_hover()),
+            ("danger-active", tokens::danger_active()),
+            ("danger-foreground", tokens::danger_foreground()),
         ]
         .into_iter()
         .all(|(key, actual)| theme.color(key) == Some(actual));
@@ -179,7 +205,7 @@ fn MochiAccessorsProbe() -> impl IntoElement {
 #[test]
 fn mochi_typed_token_accessors_match_theme() -> Result<(), String> {
     let mut app = Headless::start(EngineConfig::new(Root::of::<MochiAccessorsProbe>())).unwrap();
-    app.wait_for("text:/all_match=true std_match=true rc=8 rk=4 mw=540 rw=708 smin=180 smax=360/")?;
+    app.wait_for("text:/all_match=true std_match=true rc=10 rk=6 mw=540 rw=708 smin=180 smax=360/")?;
     Ok(())
 }
 /// The tooltip's keycap label reads on its bubble in both appearances (WCAG AA, 4.5:1).
@@ -299,6 +325,10 @@ fn check_theme_contrast(json: &str) -> Result<(), String> {
     let disabled_foreground = get_token("disabled-foreground")?;
     let switch_off = get_token("switch-off")?;
     let switch_on = get_token("switch-on")?;
+    let selection_row = get_token("selection-row")?;
+    let selection_row_foreground = get_token("selection-row-foreground")?;
+    let danger = get_token("danger")?;
+    let danger_foreground = get_token("danger-foreground")?;
 
     #[derive(Clone, Copy)]
     enum Base {
@@ -476,6 +506,30 @@ fn check_theme_contrast(json: &str) -> Result<(), String> {
             fg: switch_on,
             floor: 3.0,
         },
+        ContrastCheck {
+            role: "primary-foreground",
+            surface_name: "primary",
+            base: Base::Background,
+            overlay: Some(theme.primary),
+            fg: theme.primary_foreground,
+            floor: 4.5,
+        },
+        ContrastCheck {
+            role: "selection-row-foreground",
+            surface_name: "selection-row",
+            base: Base::Background,
+            overlay: Some(selection_row),
+            fg: selection_row_foreground,
+            floor: 4.5,
+        },
+        ContrastCheck {
+            role: "danger-foreground",
+            surface_name: "danger",
+            base: Base::Background,
+            overlay: Some(danger),
+            fg: danger_foreground,
+            floor: 4.5,
+        },
     ];
 
     let mut failures = Vec::new();
@@ -531,8 +585,8 @@ fn all_drawn_text_and_control_roles_meet_wcag_contrast_floors() {
 #[test]
 fn bad_token_fails_contrast_check_with_role_surface_appearance_and_ratio() {
     let mutated = typr::ui::tokens::THEME.replacen(
-        "\"muted-foreground\": \"rgba(51, 51, 51, 0.72)\"",
-        "\"muted-foreground\": \"rgba(51, 51, 51, 0.3)\"",
+        "\"muted-foreground\": \"#596068\"",
+        "\"muted-foreground\": \"#c8ccd0\"",
         1,
     );
     assert_ne!(

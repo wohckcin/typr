@@ -8,7 +8,7 @@ use nsh_base::{
 };
 use nsh_core::{prelude::*, time::now};
 
-use crate::ui::{elevation, motion, tokens};
+use crate::ui::{glass, motion, tokens};
 
 /// How long a result stays on screen before it leaves by itself.
 pub const TOAST_TIMEOUT: Duration = Duration::from_secs(4);
@@ -107,16 +107,14 @@ pub fn toast_stack(toasts: &Toasts) -> impl IntoElement {
                     toasts.shown,
                     |(id, _, _)| *id,
                     move |item, _| {
-                        let card = elevation::popup(
+                        let card = glass::apply_frosted_panel(
                             toast()
                                 .transition_status(move || item.get().2)
                                 .accessibility_label(move || Some(item.get().1))
                                 .on_dismiss_request(move || toasts.dismiss(Some(item.get().0)))
                                 .p_3()
-                                .rounded(tokens::radius())
-                                .border_1()
-                                .border_color(tokens::card_border())
-                                .bg(tokens::popover()),
+                                .rounded(tokens::radius_panel()),
+                            false,
                         );
                         let card = if reduce_motion() {
                             card

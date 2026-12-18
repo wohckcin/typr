@@ -1,7 +1,7 @@
 //! The app's control sizes: one value that sets a control's height, horizontal padding, text size
 //! and radius together.
 //!
-//! These are the app's own control geometry, not spacing: the numbers are Mochi's audited desktop
+//! These are the app's own control geometry, not spacing: the numbers are Nex's compact desktop
 //! frames (24, 28, and 36 point tiers), so they live here rather than at a call site. Everything
 //! else a screen draws uses the spacing and type scale.
 
@@ -40,9 +40,9 @@ impl Size {
     /// The horizontal padding inside a control.
     pub fn pad_x(self) -> Points {
         match self {
-            Size::Sm => px(8.0),
-            Size::Md => px(10.0),
-            Size::Lg => px(14.0),
+            Size::Sm => px(10.0),
+            Size::Md => px(12.0),
+            Size::Lg => px(16.0),
         }
     }
 
@@ -55,10 +55,11 @@ impl Size {
         }
     }
 
-    /// The radius a control of this size wears: small controls take Mochi's keycap radius.
+    /// The radius a rectangular control of this size wears (`radius-field` for `Sm`, `radius` for
+    /// `Md`/`Lg`); capsule controls explicitly use `rounded_full()`.
     pub fn radius(self) -> Points {
         match self {
-            Size::Sm => tokens::radius_kbd(),
+            Size::Sm => tokens::radius_field(),
             Size::Md | Size::Lg => tokens::radius(),
         }
     }

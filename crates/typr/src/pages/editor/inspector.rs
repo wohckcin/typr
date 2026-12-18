@@ -8,7 +8,7 @@ use super::events::EditorEvent;
 use crate::pages::history::{Record, compact_history};
 use crate::ui::{
     button::{Variant, action, icon_button},
-    dialog::dialog_dismissed,
+    dialog::{cancel_keycap, confirm_body, dialog_flush_dismissed, dialog_footer},
     icons::Lucide,
     input::{InputSubmit, InputValueChange, input},
     select::{SelectItem, select},
@@ -220,24 +220,32 @@ fn reset_question(
     on_cancel: impl Fn() + Clone + 'static,
     cx: Scope<EditorEvent>,
 ) -> impl IntoElement {
-    dialog_dismissed(open, on_cancel, move || {
+    dialog_flush_dismissed(open, on_cancel, move || {
         let keys = keys.clone();
         view()
-            .gap_3()
-            .child(
+            .child(confirm_body(
                 text("Reset this card's history?")
                     .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
                     .text_color(tokens::foreground),
-            )
-            .child(
+            ))
+            .child(dialog_footer(
                 view()
                     .flex_row()
+                    .items_center()
                     .gap_2()
-                    .child(action(Variant::Destructive, "Reset", move || {
+                    .child(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap_1()
+                            .child(action(Variant::Default, "Cancel", move || open.set(false)))
+                            .child(cancel_keycap()),
+                    )
+                    .child(action(Variant::Danger, "Reset", move || {
                         open.set(false);
                         cx.emit(EditorEvent::ResetHistory(keys.clone()));
-                    }))
-                    .child(action(Variant::Ghost, "Cancel", move || open.set(false))),
-            )
+                    })),
+            ))
     })
 }

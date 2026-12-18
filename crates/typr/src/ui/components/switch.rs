@@ -5,7 +5,7 @@ use nsh_base::switch as base_switch;
 use nsh_core::element::Prop;
 use nsh_core::prelude::*;
 
-use crate::ui::{motion, tokens};
+use crate::ui::{elevation, motion, tokens};
 
 /// A switch's props.
 #[derive(Clone, PartialEq, Props)]
@@ -33,7 +33,7 @@ pub enum SwitchEvent {
     Change(bool),
 }
 
-/// A switch bound to `checked`; the thumb slides on the base motion token.
+/// A Nex `36 × 20pt` capsule switch bound to `checked`; the `16pt` thumb slides on the base motion token.
 #[component]
 pub fn Switch(props: SwitchProps, cx: Scope<SwitchEvent>) -> impl IntoElement {
     let disabled = props.disabled;
@@ -49,8 +49,8 @@ pub fn Switch(props: SwitchProps, cx: Scope<SwitchEvent>) -> impl IntoElement {
         .gap_3()
         .focus_visible(tokens::focus_ring)
         .track_style(move |s| {
-            s.w(px(28.0))
-                .h(px(16.0))
+            s.w(px(36.0))
+                .h(px(20.0))
                 .p(px(2.0))
                 .rounded_full()
                 .bg(move || {
@@ -64,17 +64,18 @@ pub fn Switch(props: SwitchProps, cx: Scope<SwitchEvent>) -> impl IntoElement {
                 })
         })
         .thumb_style(move |s| {
-            let s = s
-                .size(px(12.0))
-                .rounded_full()
-                .bg(tokens::selection_foreground);
+            let s = elevation::knob(
+                s.size(px(16.0))
+                    .rounded_full()
+                    .bg(tokens::selection_foreground),
+            );
             // Reduced motion: the thumb jumps to its side; the state change stays.
             let s = if reduce_motion() {
                 s
             } else {
                 s.transition_transform().duration(motion::BASE)
             };
-            s.style_when(checked, |s| s.translate_x(px(12.0)))
+            s.style_when(checked, |s| s.translate_x(px(16.0)))
         })
         .child(dynamic(move || {
             (!props.label.with(|l| l.is_empty())).then(|| {

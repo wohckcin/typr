@@ -76,11 +76,18 @@ pub fn menu_of(trigger: impl IntoElement, entries: Vec<Entry>) -> impl IntoEleme
                 .checked(checked)
                 .disabled(disabled)
                 .px_3()
-                .py_2()
+                .py_1()
                 .rounded(tokens::radius)
-                .hover(|s| s.bg(tokens::hover))
-                .focus(|s| s.bg(tokens::hover))
-                .child(text(label).text_sm().text_color(tokens::foreground)),
+                .text_color(tokens::foreground)
+                .hover(|s| {
+                    s.bg(tokens::selection_row)
+                        .text_color(tokens::selection_row_foreground)
+                })
+                .focus(|s| {
+                    s.bg(tokens::selection_row)
+                        .text_color(tokens::selection_row_foreground)
+                })
+                .child(text(label).text_sm()),
         );
     }
     m

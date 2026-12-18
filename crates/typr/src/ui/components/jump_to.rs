@@ -27,7 +27,6 @@ fn row(entry: &CommandEntry) -> AnyElement {
     let mut label = view().flex_1().child(
         text(entry.label.clone())
             .text_sm()
-            .text_color(tokens::foreground)
             .truncate(),
     );
     // A card's first keyword is the rest of its text; a deck's is its path, which the label owns.
@@ -64,7 +63,7 @@ fn footer() -> impl IntoElement {
         .gap_3()
         .px_3()
         .py_2()
-        .bg(tokens::sidebar_bg)
+        .bg(tokens::dialog_footer)
         .border_t_1()
         .border_color(tokens::border)
         .child(hint("↑↓", "Navigate"))
@@ -96,8 +95,13 @@ pub fn JumpTo(props: JumpToProps, cx: Scope<CommandEvent>) -> impl IntoElement {
                 .border_color(tokens::border())
         })
         .list_style(|s: StyleRefinement| s.max_h(tokens::jump_to_list_max_height()).p_2())
-        .item_class("focus:bg-accent disabled:opacity-50")
-        .item_style(|s: StyleRefinement| s.px_2().py_1().rounded(tokens::radius()))
+        .item_class("text-foreground focus:bg-primary focus:text-primary-foreground hover:bg-primary hover:text-primary-foreground disabled:opacity-50")
+        .item_style(|s: StyleRefinement| {
+            s.px_2()
+                .py_1()
+                .rounded(tokens::radius())
+                .text_color(tokens::foreground())
+        })
         .render_group(|group: &CommandGroup| {
             view()
                 .px_2()

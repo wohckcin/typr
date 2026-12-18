@@ -33,7 +33,7 @@ pub enum Variant {
     /// An ordinary visible action.
     #[default]
     Default,
-    /// A high-contrast inverted call to action.
+    /// A high-contrast inverted call to action (Nex accent blue).
     Inverted,
     /// A quiet action rendered on an inverted surface.
     OnInverted,
@@ -41,8 +41,10 @@ pub enum Variant {
     Ghost,
     /// A reversible or soft negative action: default button chrome with destructive text.
     QuietDestructive,
-    /// An action that deletes or cannot be undone.
+    /// An action that deletes or cannot be undone (tinted destructive).
     Destructive,
+    /// Solid danger capsule for irreversible confirmation actions.
+    Danger,
 }
 
 /// The interaction state a fill is drawn for.
@@ -70,6 +72,8 @@ enum Fill {
     QuietDestructive(State),
     /// Soft red destructive fill across interaction states.
     Destructive(State),
+    /// Solid red danger fill across interaction states.
+    Danger(State),
 }
 
 /// A fill's colour in the theme.
@@ -88,14 +92,29 @@ fn resolve(fill: Fill) -> AdaptiveColor {
         Fill::OnInverted(State::Hover) => tokens::on_inverted_hover(),
         Fill::OnInverted(State::Press) => tokens::on_inverted_active(),
         Fill::Ghost(State::Rest) => tokens::background().opacity(0.0),
-        Fill::Ghost(State::Hover) => tokens::sidebar_hover(),
-        Fill::Ghost(State::Press) => tokens::sidebar_selected(),
+        Fill::Ghost(State::Hover) => {
+            if crate::ui::glass::is_glass() {
+                tokens::glass_hover()
+            } else {
+                tokens::sidebar_hover()
+            }
+        }
+        Fill::Ghost(State::Press) => {
+            if crate::ui::glass::is_glass() {
+                tokens::glass_pressed()
+            } else {
+                tokens::sidebar_selected()
+            }
+        }
         Fill::QuietDestructive(State::Rest) => tokens::button_surface(),
         Fill::QuietDestructive(State::Hover) => tokens::destructive_surface(),
         Fill::QuietDestructive(State::Press) => tokens::destructive_hover(),
         Fill::Destructive(State::Rest) => tokens::destructive_surface(),
         Fill::Destructive(State::Hover) => tokens::destructive_hover(),
         Fill::Destructive(State::Press) => tokens::destructive_active(),
+        Fill::Danger(State::Rest) => tokens::danger(),
+        Fill::Danger(State::Hover) => tokens::danger_hover(),
+        Fill::Danger(State::Press) => tokens::danger_active(),
     }
 }
 
@@ -107,10 +126,11 @@ impl Variant {
             Variant::Default | Variant::Ghost => tokens::foreground(),
             Variant::Inverted | Variant::OnInverted => tokens::inverted_foreground(),
             Variant::QuietDestructive | Variant::Destructive => tokens::destructive(),
+            Variant::Danger => tokens::danger_foreground(),
         }
     }
 
-    /// What the control paints in `state`: Mochi's state token per variant.
+    /// What the control paints in `state`: Nex's state token per variant.
     fn fill(self, state: State) -> Fill {
         match self {
             Variant::Primary => Fill::Primary(state),
@@ -120,6 +140,7 @@ impl Variant {
             Variant::Ghost => Fill::Ghost(state),
             Variant::QuietDestructive => Fill::QuietDestructive(state),
             Variant::Destructive => Fill::Destructive(state),
+            Variant::Danger => Fill::Danger(state),
         }
     }
 
@@ -232,7 +253,7 @@ fn announce_pending(pending: Prop<bool>, announcement: Prop<SharedString>) {
 #[allow(clippy::too_many_arguments)]
 fn styled_button(
     variant: Variant,
-    sized: Size,
+    _sized: Size,
     press_scale: f32,
     disabled: Prop<bool>,
     focusable_when_disabled: Option<Prop<bool>>,
@@ -258,7 +279,7 @@ fn styled_button(
         .accessibility_label(accessible)
         .items_center()
         .justify_center()
-        .rounded(sized.radius())
+        .rounded_full()
         .bg(move || {
             if blocked.get() {
                 variant.disabled_fill()
@@ -305,29 +326,16 @@ fn styled_button(
         Variant::Primary => styled.style_when(
             move || !blocked.get(),
             |style| {
-                elevation::button(style)
+                elevation::inverted_button(style)
                     .border_1()
                     .border_color(tokens::primary_border)
             },
         ),
-        Variant::Default => styled.style_when(
-            move || !blocked.get(),
-            |style| {
-                elevation::button(style)
-                    .border_1()
-                    .border_b(px(2.0))
-                    .border_color(tokens::button_border)
-            },
-        ),
-        Variant::Inverted => styled.style_when(move || !blocked.get(), elevation::inverted_button),
-        Variant::QuietDestructive => styled.style_when(
-            move || !blocked.get(),
-            |style| {
-                elevation::button(style)
-                    .border_1()
-                    .border_color(tokens::button_border)
-            },
-        ),
+        Variant::Default => styled.style_when(move || !blocked.get(), elevation::button),
+        Variant::Inverted | Variant::Danger => {
+            styled.style_when(move || !blocked.get(), elevation::inverted_button)
+        }
+        Variant::QuietDestructive => styled.style_when(move || !blocked.get(), elevation::button),
         Variant::Destructive => styled.style_when(
             move || !blocked.get(),
             |style| style.border_1().border_color(tokens::destructive_border),
@@ -372,6 +380,10 @@ pub fn Button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl IntoElement {
             Some(
                 sized
                     .text(props.label)
+                    .style_when(
+                        matches!(variant, Variant::Inverted | Variant::Primary | Variant::Danger),
+                        |s| s.font_weight(FontWeight::MEDIUM),
+                    )
                     .text_color(move || {
                         if disabled_or_pending.get() {
                             tokens::disabled_foreground()
@@ -501,7 +513,7 @@ pub fn Tile(props: TileProps, cx: Scope<TileEvent>) -> impl IntoElement {
             })
         })
         .accessibility_label(move || Some(props.label.get()))
-        .rounded(sized.radius())
+        .rounded(tokens::radius_card())
         .transition_transform()
         .duration(motion::FAST)
         .hover(|style| style.bg(tokens::hover().opacity(0.6)))
@@ -532,7 +544,7 @@ pub fn action(
 mod tests {
     use super::*;
 
-    const ALL_VARIANTS: [Variant; 7] = [
+    const ALL_VARIANTS: [Variant; 8] = [
         Variant::Primary,
         Variant::Default,
         Variant::Inverted,
@@ -540,6 +552,7 @@ mod tests {
         Variant::Ghost,
         Variant::QuietDestructive,
         Variant::Destructive,
+        Variant::Danger,
     ];
 
     #[test]

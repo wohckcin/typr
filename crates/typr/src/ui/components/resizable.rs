@@ -7,13 +7,13 @@ use nsh_core::prelude::*;
 
 use crate::ui::{motion, tokens};
 
-/// The sidebar's hairline, washed to the primary color (`tokens::selection`) under the pointer and
-/// while dragged.
+/// The sidebar's hairline: transparent at rest so the `8pt` chrome gutter separates sidebar and
+/// inset pane cleanly, lighting up with the focus ring color under the pointer and while dragged.
 fn handle_line(line: StyleRefinement) -> StyleRefinement {
     let line = line
-        .bg(tokens::sidebar_border)
-        .group_hover(|s| s.bg(|| tokens::selection().opacity(0.2)))
-        .group_active(|s| s.bg(|| tokens::selection().opacity(0.2)));
+        .bg(AdaptiveColor::TRANSPARENT)
+        .group_hover(|s| s.bg(|| tokens::ring().opacity(0.35)))
+        .group_active(|s| s.bg(|| tokens::ring().opacity(0.55)));
     if reduce_motion() {
         line
     } else {

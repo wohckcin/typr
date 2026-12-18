@@ -50,11 +50,7 @@ fn item_row(entry: &CommandEntry) -> AnyElement {
         .items_center()
         .justify_between()
         .gap_3()
-        .child(
-            text(entry.label.clone())
-                .text_sm()
-                .text_color(tokens::foreground),
-        );
+        .child(text(entry.label.clone()).text_sm());
     if let Some(label) = entry.shortcut_label.clone() {
         row = row.child(keycap().chord(label));
     }
@@ -81,10 +77,15 @@ pub fn Command(props: CommandProps, cx: Scope<CommandEvent>) -> impl IntoElement
                 .rounded(tokens::radius())
                 .border_1()
                 .border_color(tokens::border())
-                .bg(tokens::card())
+                .bg(tokens::input())
         })
-        .item_class("focus:bg-accent disabled:opacity-50")
-        .item_style(|s: StyleRefinement| s.px_2().py_1().rounded(tokens::radius()))
+        .item_class("text-foreground focus:bg-primary focus:text-primary-foreground hover:bg-primary hover:text-primary-foreground disabled:opacity-50")
+        .item_style(|s: StyleRefinement| {
+            s.px_2()
+                .py_1()
+                .rounded(tokens::radius())
+                .text_color(tokens::foreground())
+        })
         .header(props.header.place(|e| e))
         .empty(
             view().child(

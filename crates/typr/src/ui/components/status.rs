@@ -130,7 +130,6 @@ fn keycap_box(
         .rounded(tokens::radius_kbd)
         .bg(surface)
         .border_1()
-        .border_b(px(2.0))
         .border_color(border)
         .child(text(chord).text_xs().text_color(label))
 }

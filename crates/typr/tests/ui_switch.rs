@@ -276,11 +276,11 @@ fn disabled_switch_uses_disabled_tokens_without_half_opacity() -> Result<(), Str
                     n.bounds == switch_layout.bounds
                         && nodes
                             .iter()
-                            .any(|c| c.parent == n.id && (c.bounds.size.width.0 - 28.0).abs() < 0.5)
+                            .any(|c| c.parent == n.id && (c.bounds.size.width.0 - 36.0).abs() < 0.5)
                 })
                 .and_then(|switch_node| {
                     nodes.iter().find(|c| {
-                        c.parent == switch_node.id && (c.bounds.size.width.0 - 28.0).abs() < 0.5
+                        c.parent == switch_node.id && (c.bounds.size.width.0 - 36.0).abs() < 0.5
                     })
                 })
                 .map(|n| n.id)
@@ -296,7 +296,7 @@ fn disabled_switch_uses_disabled_tokens_without_half_opacity() -> Result<(), Str
 
             let thumb_id = nodes
                 .iter()
-                .find(|n| n.parent == track_id && (n.bounds.size.width.0 - 12.0).abs() < 0.5)
+                .find(|n| n.parent == track_id && (n.bounds.size.width.0 - 16.0).abs() < 0.5)
                 .map(|n| n.id)
                 .ok_or_else(|| format!("{label} thumb node missing"))?;
             let styles = styles.lock().unwrap();
@@ -318,8 +318,8 @@ fn disabled_switch_uses_disabled_tokens_without_half_opacity() -> Result<(), Str
         let checked_tx = thumb_translate_x("Auto backup")?;
         let unchecked_tx = thumb_translate_x("Offline cache")?;
         assert!(
-            (checked_tx - 12.0).abs() < 0.01,
-            "checked + disabled switch thumb should stay translated to 12pt in {scheme:?}, got {checked_tx}"
+            (checked_tx - 16.0).abs() < 0.01,
+            "checked + disabled switch thumb should stay translated to 16pt in {scheme:?}, got {checked_tx}"
         );
         assert!(
             unchecked_tx.abs() < 0.01,

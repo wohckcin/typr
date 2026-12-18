@@ -10,10 +10,10 @@ use std::path::PathBuf;
 
 use nsh_core::prelude::*;
 use typr_core::model::{
-    DEFAULT_WEIGHTS, Id, MAX_LEARNING_STEP_MINUTES, MAX_MAX_INTERVAL_DAYS, MAX_NEW_PER_DAY,
-    MAX_PREVIEW_FONT_SIZE, MAX_RETENTION, MIN_LEARNING_STEP_MINUTES, MIN_MAX_INTERVAL_DAYS,
-    MIN_NEW_PER_DAY, MIN_PREVIEW_FONT_SIZE, MIN_RETENTION, SchedulerKind, SettingKey, SettingValue,
-    Settings, Theme, WEIGHT_COUNT,
+    DEFAULT_WEIGHTS, Id, InterfaceStyle, MAX_LEARNING_STEP_MINUTES, MAX_MAX_INTERVAL_DAYS,
+    MAX_NEW_PER_DAY, MAX_PREVIEW_FONT_SIZE, MAX_RETENTION, MIN_LEARNING_STEP_MINUTES,
+    MIN_MAX_INTERVAL_DAYS, MIN_NEW_PER_DAY, MIN_PREVIEW_FONT_SIZE, MIN_RETENTION, SchedulerKind,
+    SettingKey, SettingValue, Settings, Theme, WEIGHT_COUNT,
 };
 use typr_core::store::Db;
 
@@ -22,11 +22,13 @@ use crate::pages::diagnostics::{SlowCommand, stoppage_message};
 use crate::pages::keymap::shortcuts_panel;
 use crate::ui::{
     button::{Variant, button, icon_button},
-    icons::{self, IconSize, Lucide},
+    icons::{self, Lucide},
     input::{InputSubmit, InputValueChange, input},
-    rows::list_row,
+    rows::{
+        SettingsIconTone, settings_card, settings_inset_row, settings_inset_stacked_row,
+        settings_rail_row, settings_section,
+    },
     select::{SelectItem, select},
-    separator::{Orientation, separator},
     size::Size,
     status::{BadgeTone, badge},
     surface::surface,
@@ -47,15 +49,6 @@ pub enum SettingsSection {
 }
 
 impl SettingsSection {
-    const ALL: [Self; 6] = [
-        Self::Account,
-        Self::General,
-        Self::Review,
-        Self::Shortcuts,
-        Self::ImportExport,
-        Self::Library,
-    ];
-
     fn label(self) -> &'static str {
         match self {
             Self::Account => "Account",
@@ -75,6 +68,17 @@ impl SettingsSection {
             Self::Shortcuts => Lucide::Keyboard,
             Self::ImportExport => Lucide::ArrowLeftRight,
             Self::Library => Lucide::Database,
+        }
+    }
+
+    fn tone(self) -> SettingsIconTone {
+        match self {
+            Self::Account => SettingsIconTone::Account,
+            Self::General => SettingsIconTone::General,
+            Self::Review => SettingsIconTone::Review,
+            Self::Shortcuts => SettingsIconTone::Shortcuts,
+            Self::ImportExport => SettingsIconTone::Transfer,
+            Self::Library => SettingsIconTone::Library,
         }
     }
 }
@@ -123,6 +127,7 @@ impl SettingsContext {
 #[non_exhaustive]
 pub struct Values {
     pub theme: Signal<Theme>,
+    pub interface_style: Signal<InterfaceStyle>,
     pub preview_font_size: Signal<u32>,
     pub preview_font_size_text: Signal<String>,
     pub preview_font_size_error: Signal<Option<SharedString>>,
@@ -158,6 +163,7 @@ impl Values {
         let weights_text = SettingValue::Weights(settings.weights.clone()).text();
         Self {
             theme: signal(settings.theme),
+            interface_style: signal(settings.interface_style),
             preview_font_size: signal(settings.preview_font_size),
             preview_font_size_text: signal(settings.preview_font_size.to_string()),
             preview_font_size_error: signal(None),
@@ -230,6 +236,9 @@ impl Values {
                 }
             }
             SettingKey::Theme => Some(SettingValue::Theme(self.theme.get_untracked())),
+            SettingKey::InterfaceStyle => {
+                Some(SettingValue::InterfaceStyle(self.interface_style.get_untracked()))
+            }
             SettingKey::Scheduler => Some(SettingValue::Scheduler(self.scheduler.get_untracked())),
             SettingKey::ReverseDefault => {
                 Some(SettingValue::Flag(self.reverse_default.get_untracked()))
@@ -412,7 +421,10 @@ pub fn check_setting(key: SettingKey, text: &str) -> Result<SettingValue, String
             }
             value
         }
-        SettingKey::Scheduler | SettingKey::ReverseDefault | SettingKey::Theme => key
+        SettingKey::Scheduler
+        | SettingKey::ReverseDefault
+        | SettingKey::Theme
+        | SettingKey::InterfaceStyle => key
             .parse_value(text.trim())
             .map_err(|err| err.to_string())?,
     };
@@ -439,33 +451,47 @@ pub fn settings(
         })
     });
 
-    let mut rail = view()
+    let rail_group = |sections: &[SettingsSection]| {
+        let mut group = view().w_full().gap_1();
+        for &section in sections {
+            group = group.child(settings_rail_row(
+                section.label(),
+                section.icon(),
+                section.tone(),
+                move || active_section.get() == section,
+                move || active_section.set(section),
+            ));
+        }
+        group
+    };
+
+    let rail = view()
         .w(tokens::settings_rail_width())
         .flex_shrink_0()
         .bg(tokens::sidebar_bg)
         .border_r_1()
         .border_color(tokens::sidebar_border)
         .p_3()
-        .gap_1()
+        .gap_3()
         .test_id("settings-rail")
         .child(
-            view().px_2().py_1().child(
+            view().px_2().pt_1().child(
                 text("Settings")
                     .text_xs()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(tokens::muted_foreground),
             ),
-        );
-
-    for section in SettingsSection::ALL {
-        rail = rail.child(
-            list_row()
-                .title(section.label())
-                .icon(section.icon())
-                .selected(move || active_section.get() == section)
-                .on_press(move || active_section.set(section)),
-        );
-    }
+        )
+        .child(rail_group(&[SettingsSection::Account]))
+        .child(rail_group(&[
+            SettingsSection::General,
+            SettingsSection::Review,
+            SettingsSection::Shortcuts,
+        ]))
+        .child(rail_group(&[
+            SettingsSection::ImportExport,
+            SettingsSection::Library,
+        ]));
 
     let header = view()
         .px_6()
@@ -478,7 +504,7 @@ pub fn settings(
         .child(
             text(move || active_section.get().label())
                 .text_base()
-                .font_weight(FontWeight::SEMIBOLD)
+                .font_weight(FontWeight::BOLD)
                 .text_color(tokens::foreground),
         )
         .child(
@@ -499,7 +525,7 @@ pub fn settings(
         view()
             .w_full()
             .max_w(tokens::settings_content_max_width())
-            .p_8()
+            .p_6()
             .gap_6()
             .test_id("settings-content")
             .child(dynamic(move || match active_section.get() {
@@ -528,7 +554,7 @@ pub fn settings(
     let right_pane = view()
         .flex_1()
         .min_w_0()
-        .bg(tokens::modal)
+        .bg(tokens::settings_detail)
         .child(header)
         .child(body);
 
@@ -536,94 +562,10 @@ pub fn settings(
         .flex_1()
         .w_full()
         .flex_row()
-        .bg(tokens::modal)
+        .bg(tokens::settings_detail)
         .test_id("settings-modal")
         .child(rail)
         .child(right_pane)
-}
-
-fn editorial_row(
-    title: &'static str,
-    description: impl IntoElement,
-    control: impl IntoElement,
-) -> impl IntoElement {
-    editorial_row_inner(title, description, control, None)
-}
-
-fn editorial_row_with_error(
-    title: &'static str,
-    description: impl IntoElement,
-    control: impl IntoElement,
-    error: Signal<Option<SharedString>>,
-) -> impl IntoElement {
-    editorial_row_inner(title, description, control, Some(error))
-}
-
-fn editorial_row_inner(
-    title: &'static str,
-    description: impl IntoElement,
-    control: impl IntoElement,
-    error: Option<Signal<Option<SharedString>>>,
-) -> impl IntoElement {
-    let header_row = view()
-        .w_full()
-        .flex_row()
-        .flex_wrap()
-        .items_center()
-        .justify_between()
-        .gap_4()
-        .child(
-            view()
-                .flex_1()
-                .min_w_0()
-                .gap_1()
-                .child(
-                    text(title)
-                        .text_sm()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(tokens::foreground),
-                )
-                .child(description),
-        )
-        .child(control);
-
-    let row = view()
-        .w_full()
-        .pb_5()
-        .border_b_1()
-        .border_color(tokens::border)
-        .child(header_row);
-
-    match error {
-        Some(error_sig) => row.child(inline_error(error_sig)),
-        None => row,
-    }
-}
-
-fn stacked_row(
-    title: &'static str,
-    description: &'static str,
-    control: impl IntoElement,
-) -> impl IntoElement {
-    let header = view().gap_1().child(
-        text(title)
-            .text_sm()
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(tokens::foreground),
-    );
-    let header = if description.is_empty() {
-        header
-    } else {
-        header.child(desc(description))
-    };
-    view()
-        .w_full()
-        .gap_3()
-        .pb_5()
-        .border_b_1()
-        .border_color(tokens::border)
-        .child(header)
-        .child(control)
 }
 
 fn desc(copy: impl IntoReactive<SharedString>) -> Text {
@@ -720,48 +662,33 @@ fn validated_u32_control(
 fn account_section() -> impl IntoElement {
     view()
         .w_full()
-        .gap_6()
-        .child(
-            surface().child(
-                view()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .gap_4()
-                    .child(
-                        view()
-                            .flex_row()
-                            .items_center()
-                            .gap_3()
-                            .min_w_0()
-                            .child(
-                                view()
-                                    .text_color(tokens::muted_foreground)
-                                    .child(icons::icon(Lucide::User, IconSize::Lg)),
-                            )
-                            .child(
-                                view()
-                                    .min_w_0()
-                                    .gap_1()
-                                    .child(
-                                        text("Local library")
-                                            .text_base()
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(tokens::foreground),
-                                    )
-                                    .child(desc("Offline SQLite storage on this device")),
-                            ),
-                    )
-                    .child(badge().label("Local")),
-            ),
-        )
-        .child(editorial_row(
-            "Cloud sync",
-            desc("Local SQLite library — cloud sync not enabled yet"),
-            crate::ui::switch::switch()
-                .checked(false)
-                .disabled(true)
-                .accessibility_label(Some(SharedString::from("Cloud sync"))),
+        .gap_5()
+        .child(settings_section(
+            Some("Storage"),
+            None,
+            settings_card(settings_inset_row(
+                true,
+                "Local library",
+                desc("Offline SQLite storage on this device"),
+                badge().label("Local"),
+                None,
+            )),
+            None,
+        ))
+        .child(settings_section(
+            Some("Sync"),
+            None,
+            settings_card(settings_inset_row(
+                true,
+                "Cloud sync",
+                desc("Local SQLite library — cloud sync not enabled yet"),
+                crate::ui::switch::switch()
+                    .checked(false)
+                    .disabled(true)
+                    .accessibility_label(Some(SharedString::from("Cloud sync"))),
+                None,
+            )),
+            None,
         ))
 }
 
@@ -783,6 +710,28 @@ fn general_section(
                     if values.theme.get_untracked() != chosen {
                         values.theme.set(chosen);
                         on_theme(SettingKey::Theme, SettingValue::Theme(chosen));
+                    }
+                }),
+        );
+    }
+
+    let on_style = on_setting.clone();
+    let mut style_group = toggle_group();
+    for chosen in InterfaceStyle::ALL {
+        let on_style = on_style.clone();
+        style_group = style_group.child(
+            toggle()
+                .variant(ToggleVariant::Segment)
+                .size(Size::Sm)
+                .label(chosen.label())
+                .pressed(move || values.interface_style.get() == chosen)
+                .on_change(move |_: &bool| {
+                    if values.interface_style.get_untracked() != chosen {
+                        values.interface_style.set(chosen);
+                        on_style(
+                            SettingKey::InterfaceStyle,
+                            SettingValue::InterfaceStyle(chosen),
+                        );
                     }
                 }),
         );
@@ -820,25 +769,49 @@ fn general_section(
 
     view()
         .w_full()
-        .gap_6()
-        .child(editorial_row(
-            "Theme",
-            desc("Choose light, dark, or match your system appearance."),
-            theme_group,
+        .gap_5()
+        .child(settings_section(
+            Some("Appearance"),
+            None,
+            settings_card(
+                view()
+                    .w_full()
+                    .child(settings_inset_row(
+                        true,
+                        "Theme",
+                        desc("Choose light, dark, or match your system appearance."),
+                        theme_group,
+                        None,
+                    ))
+                    .child(settings_inset_row(
+                        false,
+                        "Interface style",
+                        desc("Classic uses opaque chrome; Glass uses translucent Liquid Glass."),
+                        style_group,
+                        None,
+                    )),
+            ),
+            None,
         ))
-        .child(stacked_row(
-            "Preview font size",
-            "Body text size in points for card previews and study sessions (10–28 pt).",
-            view()
-                .w_full()
-                .gap_3()
-                .child(
-                    view()
-                        .w_full()
-                        .child(font_control)
-                        .child(inline_error(values.preview_font_size_error)),
-                )
-                .child(live_preview),
+        .child(settings_section(
+            Some("Typography"),
+            None,
+            settings_card(settings_inset_stacked_row(
+                true,
+                "Preview font size",
+                "Body text size in points for card previews and study sessions (10–28 pt).",
+                view()
+                    .w_full()
+                    .gap_3()
+                    .child(
+                        view()
+                            .w_full()
+                            .child(font_control)
+                            .child(inline_error(values.preview_font_size_error)),
+                    )
+                    .child(live_preview),
+            )),
+            None,
         ))
 }
 
@@ -937,95 +910,113 @@ fn review_section(
                 )
                 .child(inline_error(values.weights_error));
 
-            view()
-                .w_full()
-                .gap_6()
-                .child(
-                    text("FSRS-5")
-                        .text_xs()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(tokens::muted_foreground),
-                )
-                .child(editorial_row_with_error(
-                    "Target retention (%)",
-                    desc(format!(
-                        "Desired recall probability when a card comes due ({MIN_RETENTION}–{MAX_RETENTION}%)."
-                    )),
-                    retention_control,
-                    values.retention_error,
-                ))
-                .child(stacked_row(
-                    "FSRS weights",
-                    "19 comma-separated positive weights used by the FSRS-5 scheduler.",
-                    weights_control,
-                ))
-                .into_element()
+            settings_section(
+                Some("FSRS-5"),
+                None,
+                settings_card(
+                    view()
+                        .w_full()
+                        .child(settings_inset_row(
+                            true,
+                            "Target retention (%)",
+                            desc(format!(
+                                "Desired recall probability when a card comes due ({MIN_RETENTION}–{MAX_RETENTION}%)."
+                            )),
+                            retention_control,
+                            Some(values.retention_error),
+                        ))
+                        .child(settings_inset_stacked_row(
+                            false,
+                            "FSRS weights",
+                            "19 comma-separated positive weights used by the FSRS-5 scheduler.",
+                            weights_control,
+                        )),
+                ),
+                None,
+            )
+            .into_element()
         }
     });
 
     view()
         .w_full()
-        .gap_6()
-        .child(editorial_row_with_error(
-            "New cards a day",
-            desc(format!(
-                "Daily limit on new cards introduced across the library ({MIN_NEW_PER_DAY}–{MAX_NEW_PER_DAY})."
-            )),
-            validated_u32_control(
-                SettingKey::NewPerDay,
-                "New cards a day",
-                "20",
-                "Apply new cards a day",
-                values.cap_text,
-                values.refusal,
-                values,
-                on_setting.clone(),
+        .gap_5()
+        .child(settings_section(
+            Some("Scheduling"),
+            None,
+            settings_card(
+                view()
+                    .w_full()
+                    .child(settings_inset_row(
+                        true,
+                        "New cards a day",
+                        desc(format!(
+                            "Daily limit on new cards introduced across the library ({MIN_NEW_PER_DAY}–{MAX_NEW_PER_DAY})."
+                        )),
+                        validated_u32_control(
+                            SettingKey::NewPerDay,
+                            "New cards a day",
+                            "20",
+                            "Apply new cards a day",
+                            values.cap_text,
+                            values.refusal,
+                            values,
+                            on_setting.clone(),
+                        ),
+                        Some(values.refusal),
+                    ))
+                    .child(settings_inset_row(
+                        false,
+                        "Scheduler",
+                        desc("Choose Fixed interval steps or adaptive FSRS-5 scheduling."),
+                        scheduler_group,
+                        None,
+                    ))
+                    .child(settings_inset_row(
+                        false,
+                        "Learning step (minutes)",
+                        desc(format!(
+                            "Initial wait after revealing a new or forgotten card ({MIN_LEARNING_STEP_MINUTES}–{MAX_LEARNING_STEP_MINUTES})."
+                        )),
+                        validated_u32_control(
+                            SettingKey::LearningStepMinutes,
+                            "Learning step (minutes)",
+                            "10",
+                            "Apply learning step",
+                            values.learning_step_text,
+                            values.learning_step_error,
+                            values,
+                            on_setting.clone(),
+                        ),
+                        Some(values.learning_step_error),
+                    ))
+                    .child(settings_inset_row(
+                        false,
+                        "Max interval (days)",
+                        desc(format!(
+                            "Longest interval allowed between scheduled reviews ({MIN_MAX_INTERVAL_DAYS}–{MAX_MAX_INTERVAL_DAYS})."
+                        )),
+                        validated_u32_control(
+                            SettingKey::MaxIntervalDays,
+                            "Max interval (days)",
+                            "365",
+                            "Apply max interval",
+                            values.max_interval_text,
+                            values.max_interval_error,
+                            values,
+                            on_setting,
+                        ),
+                        Some(values.max_interval_error),
+                    ))
+                    .child(settings_inset_row(
+                        false,
+                        "Reverse cards by default",
+                        desc("Create both forward and reverse prompts unless a deck or card overrides it."),
+                        reverse_switch,
+                        None,
+                    )),
             ),
-            values.refusal,
-        ))
-        .child(editorial_row(
-            "Scheduler",
-            desc("Choose Fixed interval steps or adaptive FSRS-5 scheduling."),
-            scheduler_group,
-        ))
-        .child(editorial_row_with_error(
-            "Learning step (minutes)",
-            desc(format!(
-                "Initial wait after revealing a new or forgotten card ({MIN_LEARNING_STEP_MINUTES}–{MAX_LEARNING_STEP_MINUTES})."
-            )),
-            validated_u32_control(
-                SettingKey::LearningStepMinutes,
-                "Learning step (minutes)",
-                "10",
-                "Apply learning step",
-                values.learning_step_text,
-                values.learning_step_error,
-                values,
-                on_setting.clone(),
-            ),
-            values.learning_step_error,
-        ))
-        .child(editorial_row_with_error(
-            "Max interval (days)",
-            desc(format!(
-                "Longest interval allowed between scheduled reviews ({MIN_MAX_INTERVAL_DAYS}–{MAX_MAX_INTERVAL_DAYS})."
-            )),
-            validated_u32_control(
-                SettingKey::MaxIntervalDays,
-                "Max interval (days)",
-                "365",
-                "Apply max interval",
-                values.max_interval_text,
-                values.max_interval_error,
-                values,
-                on_setting,
-            ),
-            values.max_interval_error,
-        ))
-        .child(editorial_row(
-            "Reverse cards by default",
-            desc("Create both forward and reverse prompts unless a deck or card overrides it."),
-            reverse_switch,
+            None,
         ))
         .child(fsrs_section)
 }
@@ -1110,52 +1101,76 @@ fn import_export_section(
 
     view()
         .w_full()
-        .gap_6()
-        .child(editorial_row(
-            "Library archive",
-            desc("Import a .mochi archive or export the whole SQLite library."),
-            archive_controls,
+        .gap_5()
+        .child(settings_section(
+            Some("Archive"),
+            None,
+            settings_card(settings_inset_row(
+                true,
+                "Library archive",
+                desc("Import a .mochi archive or export the whole SQLite library."),
+                archive_controls,
+                None,
+            )),
+            None,
         ))
-        .child(editorial_row(
-            "Target deck",
-            desc("Deck used for CSV and Markdown transfers."),
-            deck_select,
-        ))
-        .child(editorial_row(
-            "CSV",
-            desc("Import or export the target deck as comma-separated values."),
-            view()
-                .flex_row()
-                .flex_wrap()
-                .gap_2()
-                .child(deck_action("Import CSV", TransferAction::ImportCsv))
-                .child(deck_action("Export CSV", TransferAction::ExportCsv)),
-        ))
-        .child(editorial_row(
-            "Markdown",
-            desc("Import or export the target deck as Markdown files."),
-            view()
-                .flex_row()
-                .flex_wrap()
-                .gap_2()
-                .child(deck_action(
-                    "Import Markdown",
-                    TransferAction::ImportMarkdown,
-                ))
-                .child(deck_action(
-                    "Export Markdown",
-                    TransferAction::ExportMarkdown,
-                )),
+        .child(settings_section(
+            Some("Deck Transfers"),
+            None,
+            settings_card(
+                view()
+                    .w_full()
+                    .child(settings_inset_row(
+                        true,
+                        "Target deck",
+                        desc("Deck used for CSV and Markdown transfers."),
+                        deck_select,
+                        None,
+                    ))
+                    .child(settings_inset_row(
+                        false,
+                        "CSV",
+                        desc("Import or export the target deck as comma-separated values."),
+                        view()
+                            .flex_row()
+                            .flex_wrap()
+                            .gap_2()
+                            .child(deck_action("Import CSV", TransferAction::ImportCsv))
+                            .child(deck_action("Export CSV", TransferAction::ExportCsv)),
+                        None,
+                    ))
+                    .child(settings_inset_row(
+                        false,
+                        "Markdown",
+                        desc("Import or export the target deck as Markdown files."),
+                        view()
+                            .flex_row()
+                            .flex_wrap()
+                            .gap_2()
+                            .child(deck_action(
+                                "Import Markdown",
+                                TransferAction::ImportMarkdown,
+                            ))
+                            .child(deck_action(
+                                "Export Markdown",
+                                TransferAction::ExportMarkdown,
+                            )),
+                        None,
+                    )),
+            ),
+            None,
         ))
 }
 
 fn path_row(
+    first: bool,
     title: &'static str,
     accessible_button: &'static str,
     path: PathBuf,
 ) -> impl IntoElement {
     let shown = path.display().to_string();
-    stacked_row(
+    settings_inset_stacked_row(
+        first,
         title,
         "",
         view()
@@ -1216,71 +1231,87 @@ fn library_section(ctx: &SettingsContext) -> impl IntoElement {
 
     view()
         .w_full()
-        .gap_6()
-        .child(editorial_row(
-            "Library file",
-            desc("SQLite schema version and size on disk."),
-            view()
-                .flex_row()
-                .flex_wrap()
-                .gap_2()
-                .child(badge().label(format!("Schema {schema}")))
-                .child(badge().label(human_size(bytes))),
+        .gap_5()
+        .child(settings_section(
+            Some("Files"),
+            None,
+            settings_card(
+                view()
+                    .w_full()
+                    .child(settings_inset_row(
+                        true,
+                        "Library file",
+                        desc("SQLite schema version and size on disk."),
+                        view()
+                            .flex_row()
+                            .flex_wrap()
+                            .gap_2()
+                            .child(badge().label(format!("Schema {schema}")))
+                            .child(badge().label(human_size(bytes))),
+                        None,
+                    ))
+                    .child(path_row(
+                        false,
+                        "Database",
+                        "Show Database in Finder",
+                        ctx.library.database.clone(),
+                    ))
+                    .child(path_row(
+                        false,
+                        "Attachments",
+                        "Show Attachments in Finder",
+                        ctx.library.attachments.clone(),
+                    ))
+                    .child(path_row(
+                        false,
+                        "Logs",
+                        "Show Logs in Finder",
+                        ctx.library.logs.clone(),
+                    )),
+            ),
+            None,
         ))
-        .child(path_row(
-            "Database",
-            "Show Database in Finder",
-            ctx.library.database.clone(),
+        .child(settings_section(
+            Some("Diagnostics"),
+            None,
+            settings_card(
+                view()
+                    .w_full()
+                    .child(settings_inset_row(
+                        true,
+                        "Store health",
+                        dynamic(move || match stoppage_message(stopped.get()) {
+                            Some(message) => text(message)
+                                .text_xs()
+                                .text_color(tokens::destructive)
+                                .into_element(),
+                            None => desc("Background store worker is running normally.")
+                                .into_element(),
+                        }),
+                        dynamic(move || {
+                            if stopped.get() {
+                                badge()
+                                    .label("Stopped")
+                                    .tone(BadgeTone::Destructive)
+                                    .into_element()
+                            } else {
+                                badge()
+                                    .label("Healthy")
+                                    .tone(BadgeTone::Success)
+                                    .into_element()
+                            }
+                        }),
+                        None,
+                    ))
+                    .child(settings_inset_stacked_row(
+                        false,
+                        "Slow commands",
+                        "Commands taking 100 ms or longer",
+                        slow_list,
+                    )),
+            ),
+            None,
         ))
-        .child(path_row(
-            "Attachments",
-            "Show Attachments in Finder",
-            ctx.library.attachments.clone(),
-        ))
-        .child(path_row(
-            "Logs",
-            "Show Logs in Finder",
-            ctx.library.logs.clone(),
-        ))
-        .child(separator().orientation(Orientation::Horizontal))
-        .child(editorial_row(
-            "Store health",
-            dynamic(move || match stoppage_message(stopped.get()) {
-                Some(message) => text(message)
-                    .text_xs()
-                    .text_color(tokens::destructive)
-                    .into_element(),
-                None => desc("Background store worker is running normally.").into_element(),
-            }),
-            dynamic(move || {
-                if stopped.get() {
-                    badge()
-                        .label("Stopped")
-                        .tone(BadgeTone::Destructive)
-                        .into_element()
-                } else {
-                    badge()
-                        .label("Healthy")
-                        .tone(BadgeTone::Success)
-                        .into_element()
-                }
-            }),
-        ))
-        .child(
-            view()
-                .w_full()
-                .gap_3()
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .child(badge().label("Slow commands"))
-                        .child(desc("Commands taking 100 ms or longer")),
-                )
-                .child(slow_list),
-        )
 }
 
 #[cfg(test)]

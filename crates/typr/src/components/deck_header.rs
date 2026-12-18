@@ -251,6 +251,7 @@ pub fn deck_header(
     // It takes the toolbar's spare width, so Filter & Sort and the menu stay on the row.
     let search_field = input()
         .component_ref(&search)
+        .pill(true)
         .flex_1()
         .min_w(tokens::search_min_width())
         .placeholder("Search cards")

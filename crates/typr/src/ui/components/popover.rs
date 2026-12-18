@@ -4,17 +4,11 @@ use nsh_base::popover as base_popover;
 use nsh_core::element::StyleRefinement;
 use nsh_core::prelude::*;
 
-use crate::ui::{elevation, motion, tokens};
+use crate::ui::{glass, motion, tokens};
 
-/// Applies Mochi's floating popup surface shared across anchored overlays.
+/// Applies Nex's floating popup surface shared across anchored overlays (frosted Glass or crisp Classic).
 pub(crate) fn popup_surface(style: StyleRefinement) -> StyleRefinement {
-    elevation::popup(
-        style
-            .rounded(tokens::radius())
-            .border_1()
-            .border_color(tokens::card_border())
-            .bg(tokens::popover()),
-    )
+    glass::apply_frosted_panel(style.rounded(tokens::radius_panel()), false)
 }
 
 /// Controls shown beside their trigger without interrupting the task.

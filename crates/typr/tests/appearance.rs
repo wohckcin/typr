@@ -637,11 +637,11 @@ fn SidebarBgRef() -> impl IntoElement {
 }
 
 #[component]
-fn ModalBgRef() -> impl IntoElement {
+fn SettingsDetailBgRef() -> impl IntoElement {
     typr::ui::tokens::install();
     view()
         .test_id("ref")
-        .bg(typr::ui::tokens::modal)
+        .bg(typr::ui::tokens::settings_detail)
         .child(text("ref"))
 }
 
@@ -684,7 +684,7 @@ fn appearance_settings_content() {
         );
         assert_eq!(
             modal,
-            fill::<ModalBgRef>(scheme, "id:ref"),
+            fill::<SettingsDetailBgRef>(scheme, "id:ref"),
             "settings modal fill in {scheme:?}"
         );
     }
@@ -699,7 +699,7 @@ check!(
     "keymap",
     KeymapScreen,
     "text:Review cards that are due",
-    Token::Foreground
+    Token::InvertedForeground
 );
 check!(
     appearance_jump_to,

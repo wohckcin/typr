@@ -4929,10 +4929,10 @@ fn theme_switch_repaints_full_height_sidebar_and_study_backdrop() -> Result<(), 
     );
     assert_eq!(
         app.screen()
-            .view_style("id:work-area")?
+            .view_style("id:work-pane")?
             .and_then(|s| s.background_color),
         Some(light_bg),
-        "work-area background must start light"
+        "work-pane background must start light"
     );
 
     // Switch Light -> Dark via Settings while sidebar is visible.
@@ -4961,13 +4961,13 @@ fn theme_switch_repaints_full_height_sidebar_and_study_backdrop() -> Result<(), 
     );
     assert_eq!(
         app.screen()
-            .view_style("id:work-area")?
+            .view_style("id:work-pane")?
             .and_then(|s| s.background_color),
         Some(dark_bg),
-        "work-area must repaint to dark"
+        "work-pane must repaint to dark"
     );
 
-    // Enter Study: review-backdrop must reach y = 0 in Dark.
+    // Enter Study: review-backdrop fills the inset work-pane cleanly below title_bar().top.
     app.press("role:button[Review]")?;
     app.wait_for("role:button[Show answer]")?;
     app.wait_for("id:study-screen")?;
@@ -4976,14 +4976,14 @@ fn theme_switch_repaints_full_height_sidebar_and_study_backdrop() -> Result<(), 
         .screen()
         .layout("id:study-screen")?
         .ok_or("missing study-screen")?;
-    assert_eq!(study_root.bounds.origin.y.0, 0.0);
-    assert_eq!(study_root.bounds.size.height.0, 900.0);
+    assert_eq!(study_root.bounds.origin.y.0, 33.0);
+    assert_eq!(study_root.bounds.size.height.0, 858.0);
     assert_eq!(
         app.screen()
             .view_style("id:study-screen")?
             .and_then(|s| s.background_color),
         Some(dark_backdrop),
-        "study-screen must paint dark review-backdrop to y = 0"
+        "study-screen must paint dark review-backdrop inside work-pane"
     );
     assert_eq!(
         app.screen()
@@ -5022,14 +5022,14 @@ fn theme_switch_repaints_full_height_sidebar_and_study_backdrop() -> Result<(), 
             .origin
             .y
             .0,
-        0.0
+        33.0
     );
     assert_eq!(
         app.screen()
             .view_style("id:study-screen")?
             .and_then(|s| s.background_color),
         Some(light_backdrop),
-        "study-screen must repaint live to light review-backdrop at y = 0"
+        "study-screen must repaint live to light review-backdrop inside work-pane"
     );
     assert_eq!(
         app.screen()

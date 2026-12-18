@@ -20,7 +20,7 @@ use crate::keymap::{Command as Key, Surface, bindings_of};
 use nsh_core::prelude::*;
 use typr_core::library::{deck_contents, selection_after_deck_delete};
 use typr_core::model::{
-    CardMode, Grade, Id, SettingKey, SettingValue, Snapshot, Sort, Theme, ViewMode,
+    CardMode, Grade, Id, InterfaceStyle, SettingKey, SettingValue, Snapshot, Sort, Theme, ViewMode,
 };
 use typr_core::session::Queue;
 use typr_core::store::{Command, Handle, Outcome, Store};
@@ -49,7 +49,7 @@ use crate::pages::study::ReviewAction;
 use crate::pages::table::table;
 use crate::ui::{
     button::{Variant, action, button, icon_button},
-    dialog,
+    dialog, elevation, glass,
     input::Input,
     resizable::sidebar_split,
     status::{self, EmptyAlign},
@@ -239,6 +239,9 @@ pub fn shell_over(
     // draws it; at mount it only applies, which puts the stored theme on the first frame.
     let theme = signal(snapshot_signal.with(|s| s.settings.theme));
     bind_theme(theme, bridge.clone());
+    let interface_style = signal(snapshot_signal.with(|s| s.settings.interface_style));
+    glass::provide_interface_style(interface_style);
+    bind_interface_style(interface_style, bridge.clone());
 
     let sidebar_width = signal(tokens::sidebar_width());
 
@@ -547,9 +550,9 @@ pub fn shell_over(
                             let sidebar = if sidebar_open.get() {
                                 sidebar_width.get().0
                             } else {
-                                0.0
+                                tokens::pane_inset().0
                             };
-                            (window().width.0 - sidebar - 32.0).max(0.0)
+                            (window().width.0 - sidebar - tokens::pane_inset().0 - 32.0).max(0.0)
                         },
                         move || new_card.new_card(state),
                         move || {
@@ -632,7 +635,6 @@ pub fn shell_over(
                 .flex_1()
                 .min_w_0()
                 .min_h_0()
-                .pt(bar)
                 .child(
                     view()
                         .flex_1()
@@ -674,7 +676,6 @@ pub fn shell_over(
                 .flex_1()
                 .min_w_0()
                 .min_h_0()
-                .pt(bar)
                 .child(dashboard_ctl.render(closed, move |action| match action {
                     DashboardAction::ReviewDue => study_ctl.start(Queue::Due, None),
                     DashboardAction::StudyNew => study_ctl.start(Queue::New, None),
@@ -754,7 +755,6 @@ pub fn shell_over(
                     .flex_1()
                     .min_w_0()
                     .min_h_0()
-                    .pt(bar)
                     .child(crate::pages::trash::trash_with_dialog(
                         snapshot_signal,
                         trash_confirm_open,
@@ -800,7 +800,6 @@ pub fn shell_over(
                     let library_view = library_view.clone();
                     view()
                         .flex_1()
-                        .pt(bar)
                         .items_center()
                         .child(
                             view()
@@ -823,14 +822,30 @@ pub fn shell_over(
             Screen::Library => untracked(&library_view),
         }
     });
+    let work_pane = elevation::pane_edge(
+        view()
+            .test_id("work-pane")
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .rounded(tokens::radius)
+            .overflow_hidden()
+            .bg(tokens::pane)
+            .border_1()
+            .border_color(tokens::pane_border)
+            .child(screens),
+    );
     let work_area = view()
         .test_id("work-area")
         .flex_1()
         .min_w_0()
         .min_h_0()
         .relative()
-        .bg(tokens::background)
-        .child(screens)
+        .pt(move || tokens::work_area_top_inset(sidebar_open.get(), bar()))
+        .pl(move || tokens::work_area_left_inset(sidebar_open.get()))
+        .pr(tokens::pane_inset)
+        .pb(tokens::pane_inset)
+        .child(work_pane)
         .child(
             view()
                 .absolute()
@@ -862,10 +877,7 @@ pub fn shell_over(
         });
     }
 
-    view()
-        .flex_1()
-        .flex_row()
-        .bg(tokens::background)
+    glass::apply_window_chrome(view().flex_1().flex_row())
         .child(sidebar_split(
             sidebar_open,
             sidebar_width,
@@ -910,6 +922,7 @@ pub fn shell_over(
                     let current_settings = snapshot_signal.with_untracked(|s| s.settings.clone());
                     let mut values = Values::from_settings(&current_settings);
                     values.theme = theme;
+                    values.interface_style = interface_style;
                     let mut ctx = SettingsContext::new(library.clone());
                     ctx.decks.set(live_decks.get_untracked());
                     let ctx_decks = ctx.decks;
@@ -929,8 +942,8 @@ pub fn shell_over(
                         values,
                         ctx,
                         move |key, value| {
-                            // `bind_theme` writes and applies `SettingKey::Theme` from `theme`.
-                            if key != SettingKey::Theme {
+                            // `bind_theme` and `bind_interface_style` persist and apply those keys.
+                            if !matches!(key, SettingKey::Theme | SettingKey::InterfaceStyle) {
                                 bridge_setting.apply(Command::SetSetting { key, value });
                             }
                         },
@@ -1009,7 +1022,7 @@ pub fn shell_over(
                 }
             },
         ))
-        .child(dialog::dialog_dismissed(
+        .child(dialog::dialog_flush_dismissed(
             reset_open,
             dismiss_overlay(reset_open),
             {
@@ -1019,17 +1032,26 @@ pub fn shell_over(
                     let confirm_close = close_reset;
                     let cancel_close = close_reset;
                     view()
-                        .gap_3()
-                        .child(
+                        .child(dialog::confirm_body(
                             text("Reset this card's history?")
                                 .text_sm()
+                                .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(tokens::foreground),
-                        )
-                        .child(
+                        ))
+                        .child(dialog::dialog_footer(
                             view()
                                 .flex_row()
+                                .items_center()
                                 .gap_2()
-                                .child(action(Variant::Destructive, "Reset", move || {
+                                .child(
+                                    view()
+                                        .flex_row()
+                                        .items_center()
+                                        .gap_1()
+                                        .child(action(Variant::Default, "Cancel", cancel_close))
+                                        .child(dialog::cancel_keycap()),
+                                )
+                                .child(action(Variant::Danger, "Reset", move || {
                                     confirm_close();
                                     let Some((card, key)) = reset_pending.get_untracked() else {
                                         return;
@@ -1044,9 +1066,8 @@ pub fn shell_over(
                                             }
                                         })),
                                     );
-                                }))
-                                .child(action(Variant::Ghost, "Cancel", cancel_close)),
-                        )
+                                })),
+                        ))
                 }
             },
         ))
@@ -1144,6 +1165,21 @@ fn bind_theme(theme: Signal<Theme>, bridge: StoreBridge) {
             Theme::Light => Appearance::Light,
             Theme::Dark => Appearance::Dark,
         });
+    });
+}
+
+fn bind_interface_style(style: Signal<InterfaceStyle>, bridge: StoreBridge) {
+    let stored_style = Cell::new(style.get_untracked());
+    effect(move || {
+        let chosen = style.get();
+        if chosen != stored_style.get() {
+            tracing::info!(?chosen, "interface style changed");
+            stored_style.set(chosen);
+            bridge.apply(Command::SetSetting {
+                key: SettingKey::InterfaceStyle,
+                value: SettingValue::InterfaceStyle(chosen),
+            });
+        }
     });
 }
 
@@ -1611,6 +1647,10 @@ pub fn App() -> impl IntoElement {
     let mut attributes = nsh_core::desktop::WindowAttributes::default();
     attributes.title_bar = Some(bar);
     attributes.min_size = Some(Some(tokens::min_window_size()));
+    #[cfg(target_os = "macos")]
+    {
+        attributes.transparent = Some(true);
+    }
     nsh_core::element::desktop::window()
         .id("main")
         .title("typr")

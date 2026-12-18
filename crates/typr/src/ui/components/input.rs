@@ -76,6 +76,9 @@ pub struct InputProps {
     /// Optional shortcut keycap shown at the trailing edge while the input is empty.
     #[prop(default)]
     pub trailing_keycap: Prop<Option<SharedString>>,
+    /// Renders the input as a capsule search pill (`rounded_full`).
+    #[prop(default)]
+    pub pill: Prop<bool>,
 }
 
 /// A text field in the app's frame.
@@ -149,7 +152,13 @@ pub fn Input(props: InputProps, cx: Scope<InputEvent>) -> impl IntoElement {
         .min_h(sized.min_height())
         .px(sized.pad_x())
         .py(sized.pad_y())
-        .rounded(sized.radius())
+        .rounded(move || {
+            if props.pill.get() {
+                tokens::radius_full()
+            } else {
+                tokens::radius_field()
+            }
+        })
         .bg(tokens::input)
         .border_1()
         .border_color(move || {

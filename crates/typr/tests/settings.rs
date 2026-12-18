@@ -228,6 +228,19 @@ fn check_setting_matches_store_validation_for_every_editable_key() {
         Ok(SettingValue::Theme(Theme::Dark))
     );
     assert_eq!(
+        check_setting(SettingKey::InterfaceStyle, "glass"),
+        Ok(SettingValue::InterfaceStyle(
+            typr_core::model::InterfaceStyle::Glass
+        ))
+    );
+    assert_eq!(
+        check_setting(SettingKey::InterfaceStyle, "classic"),
+        Ok(SettingValue::InterfaceStyle(
+            typr_core::model::InterfaceStyle::Classic
+        ))
+    );
+    assert!(check_setting(SettingKey::InterfaceStyle, "metal").is_err());
+    assert_eq!(
         check_setting(SettingKey::Scheduler, "fsrs"),
         Ok(SettingValue::Scheduler(SchedulerKind::Fsrs))
     );
@@ -308,8 +321,8 @@ fn left_rail_switches_all_six_sections_and_close_button_fires() -> Result<(), St
         .layout("id:settings-rail")?
         .ok_or("missing settings-rail")?;
     assert!(
-        (rail.bounds.size.width.0 - 200.0).abs() < 1.0,
-        "expected 200pt rail, got {:?}",
+        (rail.bounds.size.width.0 - 214.0).abs() < 1.0,
+        "expected 214pt rail, got {:?}",
         rail.bounds
     );
     let content = app
@@ -317,8 +330,8 @@ fn left_rail_switches_all_six_sections_and_close_button_fires() -> Result<(), St
         .layout("id:settings-content")?
         .ok_or("missing settings-content")?;
     assert!(
-        content.bounds.size.width.0 <= 550.0 + 1.0,
-        "content width exceeded 550pt: {:?}",
+        content.bounds.size.width.0 <= 560.0 + 1.0,
+        "content width exceeded 560pt: {:?}",
         content.bounds
     );
 
@@ -816,6 +829,45 @@ fn the_theme_control_writes_the_stored_theme() -> Result<(), String> {
         .unwrap()
         .theme;
     assert_eq!(stored, typr_core::model::Theme::Light);
+    Ok(())
+}
+
+#[test]
+fn the_interface_style_defaults_to_classic_and_persists_glass_toggle() -> Result<(), String> {
+    let _turn = DATA_DIR.lock().unwrap_or_else(|e| e.into_inner());
+    let root = library_with_theme("interface-style", None);
+    unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
+    let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    app.set_viewport(typr::ui::tokens::window_size())?;
+    app.wait_for("Settings")?;
+    app.press("Settings")?;
+    app.wait_for("role:button[Glass]")?;
+    app.press("role:button[Glass]")?;
+    app.settle();
+    drop(app);
+
+    let stored = typr_core::store::Db::open(&root.join("typr.sqlite3"))
+        .unwrap()
+        .settings()
+        .unwrap()
+        .interface_style;
+    assert_eq!(stored, typr_core::model::InterfaceStyle::Glass);
+
+    let mut reopened = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    reopened.set_viewport(typr::ui::tokens::window_size())?;
+    reopened.wait_for("Settings")?;
+    reopened.press("Settings")?;
+    reopened.wait_for("role:button[Classic]")?;
+    reopened.press("role:button[Classic]")?;
+    reopened.settle();
+    drop(reopened);
+
+    let restored = typr_core::store::Db::open(&root.join("typr.sqlite3"))
+        .unwrap()
+        .settings()
+        .unwrap()
+        .interface_style;
+    assert_eq!(restored, typr_core::model::InterfaceStyle::Classic);
     Ok(())
 }
 

@@ -16,6 +16,7 @@ use nsh_icon_lucide::Lucide;
 
 use crate::ui::{
     button::{Variant, icon_button, tile},
+    glass,
     icons::{self, IconSize},
     input::{InputSubmit, InputValueChange, input},
     menu::{Commands, menu},
@@ -393,18 +394,17 @@ impl Sidebar {
 /// every press, so the caller owns what a row opens and what a name becomes.
 pub fn sidebar(state: Sidebar, act: impl Fn(&Action) + Clone + 'static) -> impl IntoElement {
     let bar = move || nsh_core::element::desktop::title_bar().top;
-    view()
-        .test_id("sidebar-column")
-        .relative()
-        .w_full()
-        .h_full()
-        .px_3()
-        .pb_3()
-        .pt(move || tokens::sidebar_top_inset(bar()))
-        .gap_3()
-        .bg(tokens::sidebar_bg)
-        .border_r_1()
-        .border_color(tokens::sidebar_border)
+    glass::apply_sidebar_surface(
+        view()
+            .test_id("sidebar-column")
+            .relative()
+            .w_full()
+            .h_full()
+            .px_3()
+            .pb_3()
+            .pt(move || tokens::sidebar_top_inset(bar()))
+            .gap_3(),
+    )
         .child(
             view()
                 .absolute()
@@ -442,9 +442,9 @@ fn top_row(act: impl Fn(&Action) + Clone + 'static) -> impl IntoElement {
                             .items_center()
                             .gap_2()
                             .w_full()
-                            .px_2()
+                            .px_3()
                             .py_1()
-                            .rounded(tokens::radius)
+                            .rounded_full()
                             .bg(tokens::input)
                             .border_1()
                             .border_color(tokens::border)

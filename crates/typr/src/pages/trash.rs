@@ -7,7 +7,7 @@ use typr_core::model::{Id, Snapshot};
 use crate::pages::history::when as format_when;
 use crate::ui::{
     button::{Variant, action, button},
-    dialog::dialog_dismissed,
+    dialog::{cancel_keycap, confirm_body, dialog_flush_dismissed, dialog_footer},
     size::Size,
     status::{EmptyAlign, badge, empty},
     tokens,
@@ -186,7 +186,7 @@ pub fn trash_with_dialog(
         ),
     );
 
-    let confirm_dialog = dialog_dismissed(
+    let confirm_dialog = dialog_flush_dismissed(
         confirming,
         move || {
             confirming.set(false);
@@ -201,28 +201,34 @@ pub fn trash_with_dialog(
             });
             let empty_action = on_empty.clone();
             view()
-                .gap_3()
-                .child(
+                .child(confirm_body(
                     text(format!(
                         "Destroy {count} {}? This cannot be undone.",
                         if count == 1 { "card" } else { "cards" }
                     ))
                     .text_sm()
                     .text_color(tokens::foreground),
-                )
-                .child(
+                ))
+                .child(dialog_footer(
                     view()
                         .flex_row()
-                        .justify_end()
+                        .items_center()
                         .gap_2()
-                        .child(action(Variant::Ghost, "Cancel", move || {
-                            confirming.set(false);
-                        }))
-                        .child(action(Variant::Destructive, "Destroy", move || {
+                        .child(
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .gap_1()
+                                .child(action(Variant::Default, "Cancel", move || {
+                                    confirming.set(false);
+                                }))
+                                .child(cancel_keycap()),
+                        )
+                        .child(action(Variant::Danger, "Destroy", move || {
                             confirming.set(false);
                             empty_action();
                         })),
-                )
+                ))
         },
     );
 

@@ -75,14 +75,14 @@ pub fn Select(props: SelectProps, cx: Scope<SelectEvent>) -> impl IntoElement {
         .px(sized.pad_x())
         // Subtract the 1pt top/bottom border so Size::Md (20pt text + 2*3pt + 2*1pt) hits 28pt.
         .py(px((sized.pad_y().0 - 1.0).max(0.0)))
-        .rounded(sized.radius())
-        .bg(tokens::card)
+        .rounded_full()
+        .bg(AdaptiveColor::TRANSPARENT)
         .border_1()
         .border_color(move || {
             if invalid.get() {
                 tokens::destructive()
             } else {
-                tokens::border()
+                AdaptiveColor::TRANSPARENT
             }
         })
         .transition_colors()
@@ -90,7 +90,7 @@ pub fn Select(props: SelectProps, cx: Scope<SelectEvent>) -> impl IntoElement {
         .hover(move |s| {
             s.bg(move || {
                 if disabled.get() {
-                    tokens::card()
+                    AdaptiveColor::TRANSPARENT
                 } else {
                     tokens::hover()
                 }
@@ -122,8 +122,13 @@ pub fn Select(props: SelectProps, cx: Scope<SelectEvent>) -> impl IntoElement {
         )
         .child(
             view()
-                .text_color(tokens::muted_foreground)
-                .child(icons::icon(Lucide::ChevronDown, IconSize::Sm)),
+                .size(px(20.0))
+                .rounded_full()
+                .bg(tokens::popup_badge)
+                .items_center()
+                .justify_center()
+                .text_color(tokens::foreground)
+                .child(icons::icon(Lucide::ChevronsUpDown, IconSize::Sm)),
         );
 
     let base = base_select()
@@ -141,8 +146,13 @@ pub fn Select(props: SelectProps, cx: Scope<SelectEvent>) -> impl IntoElement {
                 s.transition_all().duration(motion::INSTANT)
             }
         })
-        .item_class("focus:bg-accent disabled:opacity-50")
-        .item_style(|s: StyleRefinement| s.px_2().py_1().rounded(tokens::radius()))
+        .item_class("text-foreground focus:bg-primary focus:text-primary-foreground hover:bg-primary hover:text-primary-foreground disabled:opacity-50")
+        .item_style(|s: StyleRefinement| {
+            s.px_2()
+                .py_1()
+                .rounded(tokens::radius())
+                .text_color(tokens::foreground())
+        })
         .render_item(move |entry: &SelectEntry| {
             let item_value = entry.value.clone();
             view()
@@ -150,16 +160,10 @@ pub fn Select(props: SelectProps, cx: Scope<SelectEvent>) -> impl IntoElement {
                 .items_center()
                 .justify_between()
                 .gap_3()
-                .child(
-                    text(entry.title.clone())
-                        .text_sm()
-                        .text_color(tokens::foreground),
-                )
+                .child(text(entry.title.clone()).text_sm())
                 .child(dynamic(move || {
                     value.with(|v| v.as_ref() == Some(&item_value)).then(|| {
-                        view()
-                            .text_color(tokens::foreground)
-                            .child(icons::icon(Lucide::Check, IconSize::Sm))
+                        icons::icon(Lucide::Check, IconSize::Sm)
                     })
                 }))
                 .into_element()

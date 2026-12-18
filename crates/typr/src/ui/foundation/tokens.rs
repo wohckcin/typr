@@ -1,7 +1,7 @@
 //! Every colour and radius a screen draws with, by role.
 //!
 //! A screen names the role (`tokens::card()`), never a token string or a colour value, so one edit
-//! here restyles every screen an it follows the appearance on its own: each accessor returns the
+//! here restyles every screen and follows the appearance on its own: each accessor returns the
 //! theme's `AdaptiveColor`, which resolves per commit.
 
 use nsh_base::{theme, tokens_of};
@@ -92,9 +92,52 @@ fn custom_color(key: &str, fallback: fn(&nsh_base::Theme) -> AdaptiveColor) -> A
     current.color(key).unwrap_or_else(|| fallback(&current))
 }
 
+/// Outer window chrome ground behind the sidebar and inset work pane.
+pub fn chrome() -> AdaptiveColor {
+    custom_color("chrome", |t| t.sidebar)
+}
+
+/// Inset rounded work-pane surface.
+pub fn pane() -> AdaptiveColor {
+    custom_color("pane", |t| t.background)
+}
+
+/// Inset work-pane 1pt border.
+pub fn pane_border() -> AdaptiveColor {
+    custom_color("pane-border", |t| t.border)
+}
+
+/// Settings right-hand detail surface behind inset-grouped cards.
+pub fn settings_detail() -> AdaptiveColor {
+    custom_color("settings-detail", |t| t.background)
+}
+
+/// Settings inset-grouped card fill.
+pub fn settings_card() -> AdaptiveColor {
+    custom_color("settings-card", |t| t.card)
+}
+
+/// Darker footer bar background in confirmation dialogs.
+pub fn dialog_footer() -> AdaptiveColor {
+    custom_color("dialog-footer", |t| t.muted)
+}
+
+/// Selected row fill in command palettes, menus, and popovers.
+pub fn selection_row() -> AdaptiveColor {
+    custom_color("selection-row", |t| t.primary)
+}
+
+/// Text drawn on [`selection_row`].
+pub fn selection_row_foreground() -> AdaptiveColor {
+    custom_color("selection-row-foreground", |t| t.primary_foreground)
+}
+
+/// Circular chevron badge fill on borderless pop-up select triggers.
+pub fn popup_badge() -> AdaptiveColor {
+    custom_color("popup-badge", |t| t.secondary)
+}
+
 /// Something that is fine: an open library's dot. Never the only cue; a word names the state too.
-///
-/// A misspelled token falls back to the foreground, which shows as a dot that is not green.
 pub fn success() -> AdaptiveColor {
     custom_color("success", |t| t.foreground)
 }
@@ -105,9 +148,6 @@ pub fn success_surface() -> AdaptiveColor {
 }
 
 /// The canvas a review is read on: the page dimmed a step, so the card sits above it.
-///
-/// A misspelled token falls back to the page, which shows as a card with no canvas rather than
-/// silently looking plausible.
 pub fn review_backdrop() -> AdaptiveColor {
     custom_color("review-backdrop", |t| t.background)
 }
@@ -137,7 +177,7 @@ pub fn card_hover() -> AdaptiveColor {
     custom_color("card-hover", |t| t.card)
 }
 
-/// Card border and bottom lip color.
+/// Card border color.
 pub fn card_border() -> AdaptiveColor {
     custom_color("card-border", |t| t.border)
 }
@@ -172,7 +212,7 @@ pub fn button_active() -> AdaptiveColor {
     custom_color("button-active", |t| t.muted)
 }
 
-/// Default button border and bottom lip color.
+/// Default button border color.
 pub fn button_border() -> AdaptiveColor {
     custom_color("button-border", |t| t.border)
 }
@@ -192,24 +232,24 @@ pub fn primary_border() -> AdaptiveColor {
     custom_color("primary-border", |t| t.primary)
 }
 
-/// Inverted CTA fill.
+/// Inverted CTA fill (mapped to Nex accent blue).
 pub fn inverted() -> AdaptiveColor {
-    custom_color("inverted", |t| t.foreground)
+    custom_color("inverted", |t| t.primary)
 }
 
 /// Inverted CTA hover fill.
 pub fn inverted_hover() -> AdaptiveColor {
-    custom_color("inverted-hover", |t| t.foreground)
+    custom_color("inverted-hover", |t| t.primary)
 }
 
 /// Inverted CTA pressed fill.
 pub fn inverted_active() -> AdaptiveColor {
-    custom_color("inverted-active", |t| t.foreground)
+    custom_color("inverted-active", |t| t.primary)
 }
 
 /// Text and icons drawn on [`inverted`].
 pub fn inverted_foreground() -> AdaptiveColor {
-    custom_color("inverted-foreground", |t| t.background)
+    custom_color("inverted-foreground", |t| t.primary_foreground)
 }
 
 /// Hover fill for actions drawn on an [`inverted`] surface.
@@ -272,6 +312,26 @@ pub fn destructive_border() -> AdaptiveColor {
     custom_color("destructive-border", |t| t.destructive.opacity(0.5))
 }
 
+/// Solid danger button fill for irreversible confirmations.
+pub fn danger() -> AdaptiveColor {
+    custom_color("danger", |t| t.destructive)
+}
+
+/// Solid danger button hover fill.
+pub fn danger_hover() -> AdaptiveColor {
+    custom_color("danger-hover", |t| t.destructive)
+}
+
+/// Solid danger button pressed fill.
+pub fn danger_active() -> AdaptiveColor {
+    custom_color("danger-active", |t| t.destructive)
+}
+
+/// Text and icon color on [`danger`].
+pub fn danger_foreground() -> AdaptiveColor {
+    custom_color("danger-foreground", |t| t.primary_foreground)
+}
+
 /// Inline and tag link color.
 pub fn link() -> AdaptiveColor {
     custom_color("link", |t| t.primary)
@@ -297,7 +357,7 @@ pub fn kbd_surface() -> AdaptiveColor {
     custom_color("kbd-surface", |t| t.muted)
 }
 
-/// Keycap badge border and bottom lip color.
+/// Keycap badge border color.
 pub fn kbd_border() -> AdaptiveColor {
     custom_color("kbd-border", |t| t.border)
 }
@@ -394,6 +454,21 @@ pub fn sidebar_border() -> AdaptiveColor {
     theme().sidebar_border
 }
 
+/// Translucent hover wash used under Glass mode.
+pub fn glass_hover() -> AdaptiveColor {
+    custom_color("glass-hover", |t| t.accent)
+}
+
+/// Translucent pressed wash used under Glass mode.
+pub fn glass_pressed() -> AdaptiveColor {
+    custom_color("glass-pressed", |t| t.muted)
+}
+
+/// Translucent specular rim used under Glass mode.
+pub fn glass_rim() -> AdaptiveColor {
+    custom_color("glass-rim", |t| t.border)
+}
+
 /// Recessed text input background.
 pub fn input() -> AdaptiveColor {
     theme().input
@@ -409,6 +484,21 @@ pub fn input_placeholder() -> AdaptiveColor {
     custom_color("input-placeholder", |t| t.muted_foreground)
 }
 
+/// Settings category icon gradient top color for `key`.
+pub fn settings_icon_hi(key: &str) -> AdaptiveColor {
+    custom_color(key, |t| t.secondary)
+}
+
+/// Settings category icon gradient bottom color for `key`.
+pub fn settings_icon_lo(key: &str) -> AdaptiveColor {
+    custom_color(key, |t| t.muted)
+}
+
+/// Settings category icon glyph color (`icon-glyph`, `icon-silver-glyph`, `icon-library-glyph`).
+pub fn settings_icon_glyph(key: &str) -> AdaptiveColor {
+    custom_color(key, |t| t.primary_foreground)
+}
+
 /// Activity heatmap cell color for intensity level `0..=4` (`chart-1`..`chart-5`), clamping higher values to level 4.
 pub fn heatmap_level(level: u8) -> AdaptiveColor {
     let t = theme();
@@ -421,19 +511,55 @@ pub fn heatmap_level(level: u8) -> AdaptiveColor {
     }
 }
 
-/// The radius of a card surface and of a small control inside one.
+/// The radius of a pane, row, or standard control (`8pt`).
 pub fn radius() -> Points {
     theme().radius
 }
 
-/// Flashcard tile and review card box radius (`8pt`).
+/// Card and tile corner radius (`10pt`).
 pub fn radius_card() -> Points {
-    px(theme().number("radius-card").unwrap_or(8.0))
+    px(theme().number("radius-card").unwrap_or(10.0))
 }
 
-/// Keycap and tooltip badge radius (`4pt`).
+/// Floating popover, command palette, and dialog panel radius (`12pt`).
+pub fn radius_panel() -> Points {
+    px(theme().number("radius-panel").unwrap_or(12.0))
+}
+
+/// Compact text field and small control corner radius (`6pt`).
+pub fn radius_field() -> Points {
+    px(theme().number("radius-field").unwrap_or(6.0))
+}
+
+/// Keycap and tooltip badge radius (`6pt`).
 pub fn radius_kbd() -> Points {
-    px(theme().number("radius-kbd").unwrap_or(4.0))
+    px(theme().number("radius-kbd").unwrap_or(6.0))
+}
+
+/// Capsule corner radius (`999pt`).
+pub fn radius_full() -> Points {
+    px(999.0)
+}
+
+/// Outer inset around the rounded work pane (`8pt`).
+pub fn pane_inset() -> Points {
+    px(8.0)
+}
+
+/// Top inset outside the rounded work pane: `max(bar, pane_inset)` so the pane clears the
+/// OS title bar / drag strip and horizontally aligns with the sidebar top controls.
+pub fn work_area_top_inset(_sidebar_open: bool, bar: Points) -> Points {
+    px(bar.0.max(pane_inset().0))
+}
+
+/// Left inset outside the rounded work pane: `0pt` beside the open sidebar (which owns its own
+/// gutter), or `pane_inset` when the sidebar is hidden.
+pub fn work_area_left_inset(sidebar_open: bool) -> Points {
+    if sidebar_open {
+        px(0.0)
+    } else {
+        pane_inset()
+    }
 }
 
 /// Maximum width of a floating modal dialog (`540pt`).
@@ -505,9 +631,9 @@ pub fn jump_to_max_width() -> Points {
     px(600.0)
 }
 
-/// Height of the Jump-to search input (`50pt`).
+/// Height of the Jump-to search input (`46pt`).
 pub fn jump_to_input_height() -> Points {
-    px(50.0)
+    px(46.0)
 }
 
 /// Maximum height of the Jump-to result list (`480pt`).
@@ -548,8 +674,8 @@ pub fn window_size() -> nsh_core::prelude::Size<Points> {
     nsh_core::prelude::size(px(960.0), px(1280.0))
 }
 
-/// The fill a row takes: the sidebar selection wash (non-zero alpha) when it is the one in force, and
-/// fully transparent otherwise, so unselected rows paint no pill until hover.
+/// The fill a row takes: the sidebar selection wash when it is the one in force, and fully
+/// transparent otherwise, so unselected rows paint no pill until hover.
 pub fn row_fill(selected: bool) -> AdaptiveColor {
     if selected {
         sidebar_selected()
@@ -667,7 +793,6 @@ pub fn grid_columns(width: f32) -> u32 {
     let columns = ((usable + GRID_GAP) / (TILE_MIN_WIDTH + GRID_GAP))
         .floor()
         .max(1.0);
-    // A window wider than four billion tiles is not worth a cast lint: saturate at the maximum.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let whole = columns.min(u32::MAX as f32) as u32;
     whole
@@ -758,14 +883,14 @@ pub fn settings_modal_min_height() -> Points {
     px(540.0)
 }
 
-/// Width of the Settings modal's left navigation rail (`200pt`).
+/// Width of the Settings modal's left navigation rail (`214pt`, matching Nex).
 pub fn settings_rail_width() -> Points {
-    px(200.0)
+    px(214.0)
 }
 
-/// Maximum width of the Settings modal's right content column (`550pt`).
+/// Maximum width of the Settings modal's right content column (`560pt`, matching Nex).
 pub fn settings_content_max_width() -> Points {
-    px(550.0)
+    px(560.0)
 }
 
 /// Minimum size of the main desktop window (`720×520`).

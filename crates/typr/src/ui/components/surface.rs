@@ -19,8 +19,8 @@ pub struct SurfaceProps {
     pub children: Children,
 }
 
-/// A Mochi `card-box`: elevated card surface with `radius_card`, 1pt hairline border, and a 2pt
-/// bottom lip.
+/// A Nex `card`: elevated card surface with `radius_card` (`10pt`) and a crisp `1pt` hairline
+/// border.
 #[component]
 pub fn Surface(props: SurfaceProps) -> impl IntoElement {
     elevation::card(
@@ -30,7 +30,6 @@ pub fn Surface(props: SurfaceProps) -> impl IntoElement {
             .rounded(tokens::radius_card)
             .bg(tokens::card)
             .border_1()
-            .border_b(px(2.0))
             .border_color(tokens::card_border),
     )
     .child(props.children)
