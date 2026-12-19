@@ -65,10 +65,53 @@ impl Entry {
 
 /// A menu opened from `trigger` over [`Entry`] rows.
 pub fn menu_of(trigger: impl IntoElement, entries: Vec<Entry>) -> impl IntoElement {
+    build_menu(trigger, entries, None::<fn(bool)>)
+}
+
+/// Like [`menu`], notifying `on_open_change` when the popup opens or closes.
+pub fn menu_tracked(
+    trigger: impl IntoElement,
+    commands: Commands,
+    on_open_change: impl Fn(bool) + Clone + 'static,
+) -> impl IntoElement {
+    menu_of_tracked(
+        trigger,
+        commands
+            .into_iter()
+            .map(|(label, action)| Entry::new(label, action))
+            .collect(),
+        on_open_change,
+    )
+}
+
+/// Like [`menu_of`], notifying `on_open_change` when the popup opens or closes.
+pub fn menu_of_tracked(
+    trigger: impl IntoElement,
+    entries: Vec<Entry>,
+    on_open_change: impl Fn(bool) + Clone + 'static,
+) -> impl IntoElement {
+    build_menu(trigger, entries, Some(on_open_change))
+}
+
+fn build_menu<F>(
+    trigger: impl IntoElement,
+    entries: Vec<Entry>,
+    on_open_change: Option<F>,
+) -> impl IntoElement
+where
+    F: Fn(bool) + Clone + 'static,
+{
     let mut m = base_menu()
         .offset(px(4.0))
         .popup_style(|_| popup())
         .trigger(trigger);
+    if let Some(callback) = on_open_change {
+        let on_open = callback.clone();
+        let on_close = callback;
+        m = m
+            .on_open(move || on_open(true))
+            .on_close(move || on_close(false));
+    }
     for Entry {
         label,
         action,

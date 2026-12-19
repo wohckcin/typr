@@ -640,9 +640,11 @@ pub fn shell_over(
     let dashboard_view = {
         let dashboard_ctl = dashboard_ctl.clone();
         let study_ctl = study_ctl.clone();
+        let editor_ctl = editor_ctl.clone();
         move || {
             let select_year = dashboard_ctl.clone();
             let study_ctl = study_ctl.clone();
+            let editor_ctl = editor_ctl.clone();
             view()
                 .flex_1()
                 .min_w_0()
@@ -650,6 +652,7 @@ pub fn shell_over(
                 .child(dashboard_ctl.render(closed, move |action| match action {
                     DashboardAction::ReviewDue => study_ctl.start(Queue::Due, None),
                     DashboardAction::StudyNew => study_ctl.start(Queue::New, None),
+                    DashboardAction::NewCard => editor_ctl.new_card(state),
                     DashboardAction::ReviewDeck { id, queue } => study_ctl.start(queue, Some(id)),
                     DashboardAction::OpenDeck(id) => {
                         state.select(&format!("deck:{id}").into());

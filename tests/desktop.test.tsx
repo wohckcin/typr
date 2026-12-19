@@ -7,9 +7,11 @@ import { expect, open, test } from "nsh/test";
 
 test("the app opens with its navigation", async () => {
   const app = await open("..");
-  for (const label of ["Home", "Due today", "All cards", "Settings", "Trash"]) {
+  for (const label of ["Home", "Due today", "All cards"]) {
     expect(app.texts()).toContain(label);
   }
+  await app.waitFor("role:button[Settings]");
+  await app.waitFor("role:button[Trash]");
   // Only a closed library is stated (a headless run has no data folder); an open one says nothing.
   expect(app.texts()).not.toContain("Library open");
 });

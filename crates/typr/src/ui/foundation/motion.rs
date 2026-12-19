@@ -37,3 +37,45 @@ pub const PRESS_SCALE_ICON: f32 = 0.95;
 
 /// The scale a surface starts at when it enters.
 pub const ENTER_SCALE: f32 = 0.97;
+
+use nsh_core::animation::{Easing, KeyframeTiming, MotionChannel, MotionSpec};
+
+/// Confident soft-settle deceleration curve (`cubic-bezier(0.22, 1, 0.36, 1)`).
+pub const SOFT_SETTLE: Easing = Easing::Bezier(0.22, 1.0, 0.36, 1.0);
+
+fn spec(duration_ms: f32, easing: Easing) -> MotionSpec {
+    let mut timing = KeyframeTiming::default();
+    timing.duration_ms = duration_ms;
+    timing.easing = easing;
+    MotionSpec::new(timing)
+}
+
+/// Revealed answer entering below the prompt: fades in and rises `SLIDE` (`8pt`) on `BASE`.
+pub fn answer_reveal() -> MotionSpec {
+    spec(BASE, SOFT_SETTLE)
+        .values(MotionChannel::Opacity, [0.0, 1.0])
+        .values(MotionChannel::TranslateY, [SLIDE, 0.0])
+}
+
+/// New review card arriving in the study session: quiet rise (`4pt`), scale, and fade on `FAST`.
+pub fn card_enter() -> MotionSpec {
+    spec(FAST, SOFT_SETTLE)
+        .values(MotionChannel::Opacity, [0.0, 1.0])
+        .values(MotionChannel::TranslateY, [RISE, 0.0])
+        .values(MotionChannel::Scale, [ENTER_SCALE, 1.0])
+}
+
+/// Review action buttons swapping between Reveal and Grade phases.
+pub fn actions_enter() -> MotionSpec {
+    spec(FAST, Easing::EaseOut)
+        .values(MotionChannel::Opacity, [0.0, 1.0])
+        .values(MotionChannel::TranslateY, [RISE, 0.0])
+}
+
+/// Session completion summary card arrival (`BASE`, soft settle).
+pub fn summary_enter() -> MotionSpec {
+    spec(BASE, SOFT_SETTLE)
+        .values(MotionChannel::Opacity, [0.0, 1.0])
+        .values(MotionChannel::TranslateY, [SLIDE, 0.0])
+        .values(MotionChannel::Scale, [ENTER_SCALE, 1.0])
+}

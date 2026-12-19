@@ -482,6 +482,10 @@ pub struct TileProps {
     /// How large it is: its radius follows the size.
     #[prop(default)]
     pub size: Prop<Size>,
+    /// Whether hovering or pressing paints a fill inside the tile. Set `false` when an outer card
+    /// surface already owns the hover/press fill.
+    #[prop(default = true)]
+    pub hover_fill: Prop<bool>,
 }
 
 /// What a tile reports.
@@ -497,12 +501,13 @@ pub enum TileEvent {
 #[component]
 pub fn Tile(props: TileProps, cx: Scope<TileEvent>) -> impl IntoElement {
     let sized = props.size.get_untracked();
+    let paint_hover = props.hover_fill.get_untracked();
     // The button's press carries no modifiers, so the last pointer event on it says whether Shift
     // is held. shortcut: a Shift pressed while the pointer rests on the tile is seen at the next
     // pointer event; replace with the press's own modifiers when the base button reports them.
     let shifted = Rc::new(Cell::new(false));
     let (moved, released, left) = (shifted.clone(), shifted.clone(), shifted.clone());
-    base_button()
+    let btn = base_button()
         .on_mouse_move(move |at: &MouseEvent| moved.set(at.modifiers.shift))
         .on_mouse_up(move |at: &MouseEvent| released.set(at.modifiers.shift))
         // Gone from the tile, the pointer says nothing: a key press on it later is not a Shift-press.
@@ -519,16 +524,26 @@ pub fn Tile(props: TileProps, cx: Scope<TileEvent>) -> impl IntoElement {
         .rounded(tokens::radius_card())
         .transition_transform()
         .duration(motion::FAST)
-        .hover(|style| style.bg(tokens::hover().opacity(0.6)))
-        .active(move |style| {
+        .focus_visible(tokens::focus_ring);
+    let btn = if paint_hover {
+        btn.hover(|style| style.bg(tokens::hover().opacity(0.6)))
+            .active(move |style| {
+                if reduce_motion() {
+                    style.bg(tokens::hover().opacity(0.9))
+                } else {
+                    style.bg(tokens::hover().opacity(0.9)).scale(PRESS_SCALE)
+                }
+            })
+    } else {
+        btn.active(move |style| {
             if reduce_motion() {
-                style.bg(tokens::hover().opacity(0.9))
+                style
             } else {
-                style.bg(tokens::hover().opacity(0.9)).scale(PRESS_SCALE)
+                style.scale(PRESS_SCALE)
             }
         })
-        .focus_visible(tokens::focus_ring)
-        .child(props.children)
+    };
+    btn.child(props.children)
 }
 
 /// A button that is always enabled.
@@ -541,6 +556,26 @@ pub fn action(
         .variant(variant)
         .label(label.into())
         .on_press(on_press)
+}
+
+/// Flush-leading quiet breadcrumb link button so parent crumbs align directly with the deck title
+/// spine instead of being inset by standard button padding.
+pub fn crumb_button(
+    label: impl Into<SharedString>,
+    on_press: impl Fn() + 'static,
+) -> impl IntoElement {
+    base_button()
+        .on_press(on_press)
+        .px_0()
+        .py(px(2.0))
+        .rounded(tokens::radius_field())
+        .text_color(tokens::muted_foreground)
+        .transition_colors()
+        .duration(motion::INSTANT)
+        .hover(|s| s.text_color(tokens::foreground))
+        .active(|s| s.text_color(tokens::foreground))
+        .focus_visible(tokens::focus_ring)
+        .child(text(label.into()).text_sm())
 }
 
 #[cfg(test)]

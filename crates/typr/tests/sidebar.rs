@@ -46,7 +46,12 @@ fn probe(open: bool) -> impl IntoElement {
     let last = signal(String::from("none"));
     view()
         .flex_row()
-        .child(view().w(typr::ui::tokens::sidebar_width()).child(sidebar(
+        .h_full()
+        .child(
+            view()
+                .w(typr::ui::tokens::sidebar_width())
+                .h_full()
+                .child(sidebar(
             state,
             move |action: &Action| {
                 last.set(format!("{action:?}"));
@@ -107,7 +112,7 @@ const GONE: Duration = Duration::from_secs(2);
 #[test]
 fn the_column_reads_top_to_bottom() -> Result<(), String> {
     let mut app = open();
-    app.wait_for("Trash")?;
+    app.wait_for("role:button[Trash]")?;
     let texts = texts(&app);
     let order = [
         "Jump to…",
@@ -117,10 +122,6 @@ fn the_column_reads_top_to_bottom() -> Result<(), String> {
         "Decks",
         "Tags",
         "Views",
-        "Local Library",
-        "Archived",
-        "Settings",
-        "Trash",
     ];
     let at: Vec<usize> = order
         .iter()
@@ -128,6 +129,32 @@ fn the_column_reads_top_to_bottom() -> Result<(), String> {
         .collect();
     assert!(at.iter().all(|i| *i != usize::MAX), "{texts:?}");
     assert!(at.windows(2).all(|pair| pair[0] < pair[1]), "{texts:?}");
+    let views_y = app
+        .screen()
+        .layout("text:Views")?
+        .ok_or("missing layout for text:Views")?
+        .bounds
+        .origin
+        .y
+        .0;
+    let settings = app
+        .screen()
+        .layout("role:button[Settings]")?
+        .ok_or("missing layout for role:button[Settings]")?
+        .bounds;
+    let archived = app
+        .screen()
+        .layout("role:button[Archived]")?
+        .ok_or("missing layout for role:button[Archived]")?
+        .bounds;
+    let trash = app
+        .screen()
+        .layout("role:button[Trash]")?
+        .ok_or("missing layout for role:button[Trash]")?
+        .bounds;
+    assert!(settings.origin.y.0 > views_y, "footer must sit below Views");
+    assert!((settings.origin.y.0 - archived.origin.y.0).abs() < 0.5);
+    assert!((settings.origin.y.0 - trash.origin.y.0).abs() < 0.5);
     Ok(())
 }
 
@@ -153,6 +180,9 @@ fn empty_views_section_shows_heading_and_action_without_zero() -> Result<(), Str
     let mut app = open();
     app.wait_for("role:button[New view]")?;
     assert!(app.screen().shows("Views") && !app.screen().shows("0"));
+    assert!(app.screen().shows("No saved views"));
+    app.press("role:button[New view]")?;
+    app.wait_for_gone("No saved views", GONE)?;
     Ok(())
 }
 
@@ -250,11 +280,26 @@ fn the_deck_rows_are_a_tree() -> Result<(), String> {
 fn folding_the_decks_section_hides_its_rows_and_survives_a_refresh() -> Result<(), String> {
     let mut app = open();
     app.wait_for("Biology")?;
+    let decks_open = app
+        .screen()
+        .view_style("id:section-chevron:Decks")?
+        .ok_or("missing Decks chevron style")?;
+    assert_eq!(decks_open.effective_opacity, 0.0);
     app.press("role:button[Decks]")?;
     app.wait_for_gone("Biology", GONE)?;
     assert!(app.screen().shows("Decks") && app.screen().shows("Tags"));
+    let decks_closed = app
+        .screen()
+        .view_style("id:section-chevron:Decks")?
+        .ok_or("missing collapsed Decks chevron style")?;
+    assert_eq!(decks_closed.effective_opacity, 1.0);
+    let tags_open = app
+        .screen()
+        .view_style("id:section-chevron:Tags")?
+        .ok_or("missing Tags chevron style")?;
+    assert_eq!(tags_open.effective_opacity, 0.0);
     app.press("Refresh")?;
-    app.wait_for("Archived")?;
+    app.wait_for("role:button[Archived]")?;
     assert!(!app.screen().shows("Biology"));
     app.press("role:button[Decks]")?;
     app.wait_for("Biology")?;
@@ -265,10 +310,32 @@ fn folding_the_decks_section_hides_its_rows_and_survives_a_refresh() -> Result<(
 fn a_closed_library_is_stated_below_the_trash_row() -> Result<(), String> {
     let mut app = start();
     app.wait_for("Library closed")?;
-    let texts = texts(&app);
-    let at = |label: &str| texts.iter().position(|t| t == label).unwrap_or(usize::MAX);
-    assert!(at("Trash") < at("Library closed"), "{texts:?}");
-    assert!(at("Biology") < at("Library closed"), "{texts:?}");
+    let trash_y = app
+        .screen()
+        .layout("role:button[Trash]")?
+        .ok_or("missing Trash button")?
+        .bounds
+        .origin
+        .y
+        .0;
+    let bio_y = app
+        .screen()
+        .layout("text:Biology")?
+        .ok_or("missing Biology row")?
+        .bounds
+        .origin
+        .y
+        .0;
+    let closed_y = app
+        .screen()
+        .layout("text:Library closed")?
+        .ok_or("missing Library closed row")?
+        .bounds
+        .origin
+        .y
+        .0;
+    assert!(trash_y < closed_y, "trash_y={trash_y} closed_y={closed_y}");
+    assert!(bio_y < closed_y, "bio_y={bio_y} closed_y={closed_y}");
     Ok(())
 }
 
@@ -289,12 +356,14 @@ fn only_a_closed_library_draws_the_state_row() -> Result<(), String> {
 }
 
 #[test]
-fn the_account_row_and_utilities_report_selections() -> Result<(), String> {
+fn the_footer_utilities_report_selections() -> Result<(), String> {
     let mut app = open();
-    app.wait_for("Local Library")?;
-    app.press("Local Library")?;
+    app.wait_for("role:button[Settings]")?;
+    app.press("role:button[Settings]")?;
     app.wait_for("text:last=Select(\"settings\")")?;
-    app.press("Trash")?;
+    app.press("role:button[Archived]")?;
+    app.wait_for("text:last=Select(\"archived\")")?;
+    app.press("role:button[Trash]")?;
     app.wait_for("text:last=Select(\"trash\")")?;
     Ok(())
 }
@@ -446,7 +515,12 @@ fn Views() -> impl IntoElement {
     let last = signal(String::from("none"));
     view()
         .flex_row()
-        .child(view().w(typr::ui::tokens::sidebar_width()).child(sidebar(
+        .h_full()
+        .child(
+            view()
+                .w(typr::ui::tokens::sidebar_width())
+                .h_full()
+                .child(sidebar(
             state,
             move |action: &Action| {
                 last.set(format!("{action:?}"));
@@ -696,7 +770,12 @@ fn TrashedFooterProbe() -> impl IntoElement {
     let last = signal(String::from("none"));
     view()
         .flex_row()
-        .child(view().w(typr::ui::tokens::sidebar_width()).child(sidebar(
+        .h_full()
+        .child(
+            view()
+                .w(typr::ui::tokens::sidebar_width())
+                .h_full()
+                .child(sidebar(
             state,
             move |action: &Action| {
                 last.set(format!("{action:?}"));
@@ -709,95 +788,170 @@ fn TrashedFooterProbe() -> impl IntoElement {
 }
 
 #[test]
-fn footer_rows_share_one_alignment_spine_and_include_badges_inside_target() -> Result<(), String> {
+fn compact_footer_bar_aligns_on_one_row_and_keeps_trash_count_inside_target() -> Result<(), String> {
     let mut config = EngineConfig::new(Root::of::<TrashedFooterProbe>());
     config.viewport = size(px(960.0), px(640.0));
     let mut app = Headless::start(config).unwrap();
-    app.wait_for("Local Library")?;
-    app.wait_for("Trash")?;
+    app.wait_for("role:button[Settings]")?;
+    app.wait_for("role:button[Trash]")?;
     app.wait_for("2")?;
 
-    let home_label = app
-        .screen()
-        .layout("text:Home")?
-        .ok_or("missing layout for text:Home")?;
-    let local_label = app
-        .screen()
-        .layout("text:Local Library")?
-        .ok_or("missing layout for text:Local Library")?;
-    let archived_label = app
-        .screen()
-        .layout("text:Archived")?
-        .ok_or("missing layout for text:Archived")?;
-    let settings_label = app
-        .screen()
-        .layout("text:Settings")?
-        .ok_or("missing layout for text:Settings")?;
-    let trash_label = app
-        .screen()
-        .layout("text:Trash")?
-        .ok_or("missing layout for text:Trash")?;
-
-    let spine_x = archived_label.bounds.origin.x.0;
-    for (name, label) in [
-        ("Home", &home_label),
-        ("Local Library", &local_label),
-        ("Archived", &archived_label),
-        ("Settings", &settings_label),
-        ("Trash", &trash_label),
-    ] {
-        assert!(
-            (label.bounds.origin.x.0 - spine_x).abs() < 0.5,
-            "{name} label x {} diverges from footer spine {spine_x}",
-            label.bounds.origin.x.0
-        );
-    }
-
-    let local_row = app
-        .screen()
-        .layout("role:button[Local Library]")?
-        .ok_or("missing layout for role:button[Local Library]")?;
-    let archived_row = app
-        .screen()
-        .layout("role:button[Archived]")?
-        .ok_or("missing layout for role:button[Archived]")?;
-    let settings_row = app
+    let settings_btn = app
         .screen()
         .layout("role:button[Settings]")?
         .ok_or("missing layout for role:button[Settings]")?;
-    let trash_row = app
+    let archived_btn = app
+        .screen()
+        .layout("role:button[Archived]")?
+        .ok_or("missing layout for role:button[Archived]")?;
+    let trash_btn = app
         .screen()
         .layout("role:button[Trash]")?
         .ok_or("missing layout for role:button[Trash]")?;
 
-    let row_h = archived_row.bounds.size.height.0;
-    for (name, row) in [
-        ("Local Library", &local_row),
-        ("Archived", &archived_row),
-        ("Settings", &settings_row),
-        ("Trash", &trash_row),
+    let row_y = settings_btn.bounds.origin.y.0;
+    let row_h = settings_btn.bounds.size.height.0;
+    assert!((row_h - 32.0).abs() < 0.5, "footer height {row_h} != 32pt");
+    for (name, btn) in [
+        ("Archived", &archived_btn),
+        ("Trash", &trash_btn),
     ] {
         assert!(
-            (row.bounds.size.height.0 - row_h).abs() < 0.5,
-            "{name} row height {} differs from {row_h}",
-            row.bounds.size.height.0
+            (btn.bounds.origin.y.0 - row_y).abs() < 0.5,
+            "{name} y {} differs from Settings y {row_y}",
+            btn.bounds.origin.y.0
+        );
+        assert!(
+            (btn.bounds.size.height.0 - row_h).abs() < 0.5,
+            "{name} height {} differs from {row_h}",
+            btn.bounds.size.height.0
         );
     }
+    assert!(
+        settings_btn.bounds.origin.x.0 < archived_btn.bounds.origin.x.0
+            && archived_btn.bounds.origin.x.0 < trash_btn.bounds.origin.x.0,
+        "footer must order Settings on the left, Archived and Trash on the right"
+    );
 
-    let trash_badge = app
+    let trash_count = app
         .screen()
         .layout("text:2")?
         .ok_or("missing layout for text:2")?;
     assert!(
-        trash_badge.bounds.origin.x.0 >= trash_row.bounds.origin.x.0
-            && trash_badge.bounds.origin.x.0 + trash_badge.bounds.size.width.0
-                <= trash_row.bounds.origin.x.0 + trash_row.bounds.size.width.0 + 0.5,
-        "trash badge {:?} must lie inside Trash row {:?}",
-        trash_badge.bounds,
-        trash_row.bounds
+        trash_count.bounds.origin.x.0 >= trash_btn.bounds.origin.x.0
+            && trash_count.bounds.origin.x.0 + trash_count.bounds.size.width.0
+                <= trash_btn.bounds.origin.x.0 + trash_btn.bounds.size.width.0 + 0.5,
+        "trash count {:?} must lie inside Trash button {:?}",
+        trash_count.bounds,
+        trash_btn.bounds
     );
 
     app.press("text:2")?;
     app.wait_for("text:last=Select(\"trash\")")?;
+    Ok(())
+}
+
+#[component]
+fn AlignmentSpinesProbe() -> impl IntoElement {
+    typr::ui::tokens::install();
+    let mut due_today = item("inbox:due", "Due today", Group::Navigation);
+    due_today.due = 5;
+    due_today.icon = Some(nsh_icon_lucide::Lucide::Clock);
+    let mut home = item("home", "Home", Group::Navigation);
+    home.icon = Some(nsh_icon_lucide::Lucide::House);
+    let mut languages = item("deck:1", "Languages", Group::Decks);
+    languages.due = 4;
+    languages.has_children = true;
+    languages.icon = Some(nsh_icon_lucide::Lucide::Book);
+    let mut spanish = item("deck:2", "Spanish", Group::Decks);
+    spanish.parent = Some("deck:1".into());
+    spanish.due = 4;
+    spanish.icon = Some(nsh_icon_lucide::Lucide::Book);
+    let mut biology = item("deck:3", "Biology", Group::Decks);
+    biology.due = 3;
+    biology.icon = Some(nsh_icon_lucide::Lucide::Book);
+    let mut tag = item("tag:lang", "lang", Group::Tags);
+    tag.due = 6;
+    tag.icon = Some(nsh_icon_lucide::Lucide::Tag);
+    let mut archived = item("archived", "Archived", Group::Utilities);
+    archived.icon = Some(nsh_icon_lucide::Lucide::Archive);
+    let mut settings = item("settings", "Settings", Group::Utilities);
+    settings.icon = Some(nsh_icon_lucide::Lucide::Settings);
+    let mut trash = item("trash", "Trash", Group::Utilities);
+    trash.due = 2;
+    trash.icon = Some(nsh_icon_lucide::Lucide::Trash);
+
+    let state = Sidebar::new(
+        vec![
+            home, due_today, languages, spanish, biology, tag, archived, settings, trash,
+        ],
+        true,
+    );
+    view()
+        .flex_row()
+        .child(
+            view()
+                .w(typr::ui::tokens::sidebar_width())
+                .child(sidebar(state, |_: &Action| {})),
+        )
+}
+
+#[test]
+fn sidebar_elements_share_one_left_and_one_right_spine() -> Result<(), String> {
+    let mut config = EngineConfig::new(Root::of::<AlignmentSpinesProbe>());
+    config.viewport = size(px(960.0), px(640.0));
+    let mut app = Headless::start(config).unwrap();
+    app.wait_for("role:button[Trash]")?;
+
+    let label_x = |app: &Headless, selector: &str| -> Result<f32, String> {
+        Ok(app
+            .screen()
+            .layout(selector)?
+            .ok_or_else(|| format!("missing layout for {selector}"))?
+            .bounds
+            .origin
+            .x
+            .0)
+    };
+    let right_x = |app: &Headless, selector: &str| -> Result<f32, String> {
+        let b = app
+            .screen()
+            .layout(selector)?
+            .ok_or_else(|| format!("missing layout for {selector}"))?
+            .bounds;
+        Ok(b.origin.x.0 + b.size.width.0)
+    };
+
+    let spine = label_x(&app, "text:Home")?;
+    for selector in [
+        "text:Jump to…",
+        "text:Due today",
+        "text:Languages",
+        "text:Biology",
+        "text:lang",
+    ] {
+        let x = label_x(&app, selector)?;
+        assert!(
+            (x - spine).abs() < 0.5,
+            "{selector} label x {x} diverges from Home spine {spine}"
+        );
+    }
+
+    // Section headers share the leading icon spine (12pt inside 8pt sidebar inset = 20pt).
+    let decks_header_x = label_x(&app, "text:Decks")?;
+    assert!(
+        (decks_header_x - 20.0).abs() < 0.5,
+        "Decks header x {decks_header_x} must align with the 20pt icon spine"
+    );
+
+    // Every unselected count aligns on the same right spine (~220pt).
+    let count_right = right_x(&app, "text:5")?;
+    for selector in ["text:3", "text:6"] {
+        let r = right_x(&app, selector)?;
+        assert!(
+            (r - count_right).abs() < 1.0,
+            "{selector} right edge {r} diverges from Due today count right edge {count_right}"
+        );
+    }
     Ok(())
 }

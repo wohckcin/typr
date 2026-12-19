@@ -17,6 +17,7 @@ use crate::ui::{
     icons::{self, IconSize},
     input::{InputSubmit, InputValueChange, input},
     menu::{Entry as MenuEntry, menu_of},
+    motion,
     progress::{ProgressTone, progress},
     separator::separator,
     size::Size,
@@ -24,6 +25,7 @@ use crate::ui::{
     surface::surface,
     text_view::text_view,
     tokens,
+    tooltip::tooltip,
 };
 
 /// The line a refused grade leaves on screen, so a failed write is visible.
@@ -436,6 +438,7 @@ fn study_view(
                 .icon(Lucide::Ellipsis)
                 .accessible("Session menu")
                 .variant(Variant::Ghost)
+                .tooltip(tooltip().label("Session menu"))
                 .test_id("review-menu")
                 .on_press(|| {}),
             entries,
@@ -485,37 +488,101 @@ fn study_view(
             )
             .into_element()
     });
+    let leave_back = on_leave.clone();
+    let leave_chord = hint_label(Surface::Session, Command::Leave).map(SharedString::from);
     let top_bar = view()
         .w_full()
+        .max_w(tokens::reading_max_width)
         .flex_row()
         .items_center()
         .justify_between()
-        .gap_4()
-        .px_4()
-        .pt_2()
+        .gap_3()
+        .pt_3()
         .pb_1()
         .child(
-            text(review.title.clone())
-                .text_sm()
-                .text_color(tokens::muted_foreground),
+            view()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(
+                    icon_button()
+                        .icon(Lucide::ArrowLeft)
+                        .accessible("Back")
+                        .variant(Variant::Ghost)
+                        .size(Size::Sm)
+                        .tooltip(tooltip().label("Leave session").chord(leave_chord))
+                        .test_id("review-back")
+                        .on_press(leave_back),
+                )
+                .child(
+                    text(review.title.clone())
+                        .text_sm()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(tokens::muted_foreground),
+                ),
         )
         .child(menu);
-    let header = view().w_full().items_center().child(top_bar).child(
-        view().w_full().items_center().px_4().pb_2().child(
-            view()
-                .w_full()
-                .max_w(tokens::reading_max_width)
-                .child(progress_row),
-        ),
+    let header = view().w_full().items_center().px_4().child(top_bar).child(
+        view()
+            .w_full()
+            .max_w(tokens::reading_max_width)
+            .pb_2()
+            .child(progress_row),
     );
     let attachments = review.attachments.clone();
     let preview_font_size = review.preview_font_size.clone();
+    // Split card identity from reveal count so revealing an answer keeps the prompt mounted and
+    // stationary while animating only the divider and answer band.
+    let card_key = computed(move || {
+        version.get();
+        session.with(|s| {
+            let s = s.borrow();
+            if s.finished() {
+                None
+            } else {
+                s.current().map(|e| (e.card, e.prompt.clone()))
+            }
+        })
+    });
+    let answer_count = computed(move || {
+        version.get();
+        session.with(|s| s.borrow().lines().len().saturating_sub(1))
+    });
+    let diagram_shown = computed(move || {
+        version.get();
+        session.with(|s| {
+            let s = s.borrow();
+            let Some(entry) = s.current() else {
+                return false;
+            };
+            let at = s.revealed().min(entry.faces.len().saturating_sub(1));
+            s.revealed() > at
+        })
+    });
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum ActionPhase {
+        Reveal,
+        Grade,
+        Done,
+    }
+    let action_phase = computed(move || {
+        version.get();
+        session.with(|s| {
+            let s = s.borrow();
+            if s.finished() {
+                ActionPhase::Done
+            } else if s.gradeable() {
+                ActionPhase::Grade
+            } else {
+                ActionPhase::Reveal
+            }
+        })
+    });
     let body = view()
         .gap_4()
         .child(dynamic(move || {
-            version.get();
-            let finished = session.with(|s| s.borrow().finished());
-            if finished {
+            let active_key = card_key.get();
+            if active_key.is_none() {
                 let cram = session.with(|s| s.borrow().mode() == Mode::Cram);
                 let (remembered, forgot) = session.with(|s| {
                     let grades = s.borrow().grades().to_vec();
@@ -554,14 +621,23 @@ fn study_view(
                         again(ReviewAction::Cram)
                     }));
                 }
+                let summary_motion = nsh_core::prelude::motion().entering(motion::summary_enter());
+                let medallion = view()
+                    .size(tokens::summary_medallion_size())
+                    .rounded_full()
+                    .bg(tokens::success_surface)
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        icons::icon(Lucide::CircleCheck, IconSize::Lg).text_color(tokens::success),
+                    );
                 let mut card = surface()
                     .p_8()
                     .gap_4()
                     .items_center()
                     .test_id("review-summary")
-                    .child(
-                        icons::icon(Lucide::CircleCheck, IconSize::Lg).text_color(tokens::success),
-                    )
+                    .bind_motion(&summary_motion)
+                    .child(medallion)
                     .child(
                         text("You're done!")
                             .text_xl()
@@ -586,40 +662,10 @@ fn study_view(
                 let entry = s.current()?;
                 let at = s.revealed().min(entry.faces.len().saturating_sub(1));
                 let (image, caption, masks) = entry.faces.get(at)?.picture()?;
-                let shown = s.revealed() > at;
-                Some((
-                    image.to_owned(),
-                    caption.map(str::to_owned),
-                    masks.to_vec(),
-                    shown,
-                ))
+                Some((image.to_owned(), caption.map(str::to_owned), masks.to_vec()))
             });
-            let lines: Vec<String> = session.with(|s| {
-                s.borrow()
-                    .lines()
-                    .iter()
-                    .map(|(t, _)| t.to_string())
-                    .collect()
-            });
+            let has_prompt_line: bool = session.with(|s| !s.borrow().lines().is_empty());
             // Two reserved bands keep the prompt anchored on reveal while tall sides grow downward.
-            let make_text = |line: String| {
-                let preview_font_size = preview_font_size.clone();
-                text_view()
-                    .text_size(move || {
-                        let size = match (preview_font_size)() {
-                            0 => Settings::DEFAULT_PREVIEW_FONT_SIZE,
-                            chosen => chosen,
-                        };
-                        tokens::points(size as f32)
-                    })
-                    .text_color(tokens::foreground)
-                    .source(move || SharedString::from(line.clone()))
-            };
-            let mut lines_iter = lines.into_iter();
-            let prompt_line = lines_iter.next();
-            let answer_lines: Vec<String> = lines_iter.collect();
-            let has_answer = !answer_lines.is_empty();
-
             // Each band reserves half the card's minimum inner height (minus p_8 padding, borders,
             // and 1pt divider) so short cards split evenly and tall content grows naturally without
             // crushing either band.
@@ -636,41 +682,117 @@ fn study_view(
                 .justify_center()
                 .py_4()
                 .gap_4();
-            if let Some((image, caption, masks, shown)) = picture {
-                prompt_band =
-                    prompt_band.child(diagram_face(&attachments, &image, caption, masks, shown));
+            if let Some((image, caption, masks)) = picture {
+                let attachments = attachments.clone();
+                prompt_band = prompt_band.child(dynamic(move || {
+                    let shown = diagram_shown.get();
+                    diagram_face(&attachments, &image, caption.clone(), masks.clone(), shown)
+                        .into_element()
+                }));
             }
-            if let Some(prompt_text) = prompt_line {
-                prompt_band = prompt_band.child(make_text(prompt_text));
+            if has_prompt_line {
+                let preview_font_size = preview_font_size.clone();
+                prompt_band = prompt_band.child(
+                    text_view()
+                        .text_size(move || {
+                            let size = match (preview_font_size)() {
+                                0 => Settings::DEFAULT_PREVIEW_FONT_SIZE,
+                                chosen => chosen,
+                            };
+                            tokens::points(size as f32)
+                        })
+                        .text_color(tokens::foreground)
+                        .source(move || {
+                            version.get();
+                            session.with(|s| {
+                                s.borrow()
+                                    .lines()
+                                    .first()
+                                    .map(|(t, _)| SharedString::from(t.to_string()))
+                                    .unwrap_or_default()
+                            })
+                        }),
+                );
             }
 
             let divider = view()
                 .test_id("review-divider")
                 .w_full()
                 .flex_shrink_0()
-                .opacity(if has_answer { 1.0 } else { 0.0 })
+                .opacity(move || {
+                    if answer_count.get() > 0 {
+                        1.0_f32
+                    } else {
+                        0.0_f32
+                    }
+                })
                 .child(separator());
+            let divider = if reduce_motion() {
+                divider
+            } else {
+                divider
+                    .transition_opacity()
+                    .duration(motion::FAST)
+                    .ease_out()
+            };
 
-            let mut answer_band = view()
+            let answer_preview_font = preview_font_size.clone();
+            let answer_band = view()
                 .test_id("answer-band")
                 .w_full()
                 .min_h(band_min_h)
                 .items_center()
                 .justify_center()
                 .py_4()
-                .gap_4();
-            for (i, line) in answer_lines.into_iter().enumerate() {
-                if i > 0 {
-                    answer_band = answer_band.child(separator());
-                }
-                answer_band = answer_band.child(make_text(line));
-            }
+                .gap_4()
+                .child(dynamic(move || {
+                    let count = answer_count.get();
+                    if count == 0 {
+                        return view().into_element();
+                    }
+                    let answer_lines: Vec<String> = session.with(|s| {
+                        s.borrow()
+                            .lines()
+                            .iter()
+                            .skip(1)
+                            .map(|(t, _)| t.to_string())
+                            .collect()
+                    });
+                    let reveal_motion =
+                        nsh_core::prelude::motion().entering(motion::answer_reveal());
+                    let mut revealed = view()
+                        .w_full()
+                        .items_center()
+                        .gap_4()
+                        .bind_motion(&reveal_motion);
+                    for (i, line) in answer_lines.into_iter().enumerate() {
+                        if i > 0 {
+                            revealed = revealed.child(separator());
+                        }
+                        let preview_font_size = answer_preview_font.clone();
+                        revealed = revealed.child(
+                            text_view()
+                                .text_size(move || {
+                                    let size = match (preview_font_size)() {
+                                        0 => Settings::DEFAULT_PREVIEW_FONT_SIZE,
+                                        chosen => chosen,
+                                    };
+                                    tokens::points(size as f32)
+                                })
+                                .text_color(tokens::foreground)
+                                .source(move || SharedString::from(line.clone())),
+                        );
+                    }
+                    revealed.into_element()
+                }));
 
+            let card_motion = nsh_core::prelude::motion().entering(motion::card_enter());
             surface()
                 .p_8()
                 .gap_0()
                 .min_h(move || tokens::review_card_min_height_for(window().height))
                 .test_id("review-card")
+                .bind_motion(&card_motion)
                 .child(prompt_band)
                 .child(divider)
                 .child(answer_band)
@@ -682,11 +804,15 @@ fn study_view(
                 .items_center()
                 .gap_3()
                 .child(dynamic(move || {
-                    version.get();
-                    let reveal_ok = session.with(|s| can_reveal(&s.borrow()));
-                    let grading_ok = session.with(|s| s.borrow().gradeable());
-                    let mut row = view().flex_row().gap_2().test_id("review-actions");
-                    if reveal_ok {
+                    let phase = action_phase.get();
+                    let actions_motion =
+                        nsh_core::prelude::motion().entering(motion::actions_enter());
+                    let mut row = view()
+                        .flex_row()
+                        .gap_2()
+                        .test_id("review-actions")
+                        .bind_motion(&actions_motion);
+                    if phase == ActionPhase::Reveal {
                         row = row.child(
                             button()
                                 .variant(Variant::Inverted)
@@ -695,7 +821,7 @@ fn study_view(
                                 .on_press(reveal),
                         );
                     }
-                    if grading_ok {
+                    if phase == ActionPhase::Grade {
                         let forgot = grade_forgot.clone();
                         let remembered = grade_remembered.clone();
                         row = row
@@ -717,47 +843,6 @@ fn study_view(
                     row.into_element()
                 }))
                 .child(dynamic(move || {
-                    version.get();
-                    let reveal_ok = session.with(|s| can_reveal(&s.borrow()));
-                    let pairs = if session.with(|s| s.borrow().finished()) {
-                        vec![(Command::Leave, "Leave")]
-                    } else if reveal_ok {
-                        vec![(Command::Reveal, "Show answer")]
-                    } else {
-                        vec![
-                            (Command::GradeForgot, "Forgot"),
-                            (Command::GradeRemembered, "Remembered"),
-                            (Command::Shuffle, "Shuffle"),
-                            (Command::Leave, "Leave"),
-                        ]
-                    };
-                    let mut row = view()
-                        .flex_row()
-                        .items_center()
-                        .gap_3()
-                        .test_id("review-hints");
-                    let mut first = true;
-                    for (command, label) in pairs {
-                        let Some(chord) = hint_label(Surface::Session, command) else {
-                            continue;
-                        };
-                        if !first {
-                            row =
-                                row.child(text("·").text_xs().text_color(tokens::muted_foreground));
-                        }
-                        first = false;
-                        row = row.child(
-                            view()
-                                .flex_row()
-                                .items_center()
-                                .gap_1()
-                                .child(keycap().chord(chord))
-                                .child(text(label).text_xs().text_color(tokens::muted_foreground)),
-                        );
-                    }
-                    row.into_element()
-                }))
-                .child(dynamic(move || {
                     if refused.get() {
                         text(REFUSED)
                             .text_sm()
@@ -768,6 +853,55 @@ fn study_view(
                     }
                 })),
         );
+    let footer = view()
+        .test_id("review-footer")
+        .w_full()
+        .flex_shrink_0()
+        .items_center()
+        .px_4()
+        .pt_2()
+        .pb_4()
+        .bg(tokens::review_backdrop)
+        .child(dynamic(move || {
+            version.get();
+            let reveal_ok = session.with(|s| can_reveal(&s.borrow()));
+            let pairs = if session.with(|s| s.borrow().finished()) {
+                vec![(Command::Leave, "Leave")]
+            } else if reveal_ok {
+                vec![(Command::Reveal, "Show answer")]
+            } else {
+                vec![
+                    (Command::GradeForgot, "Forgot"),
+                    (Command::GradeRemembered, "Remembered"),
+                    (Command::Shuffle, "Shuffle"),
+                    (Command::Leave, "Leave"),
+                ]
+            };
+            let mut row = view()
+                .flex_row()
+                .items_center()
+                .gap_3()
+                .test_id("review-hints");
+            let mut first = true;
+            for (command, label) in pairs {
+                let Some(chord) = hint_label(Surface::Session, command) else {
+                    continue;
+                };
+                if !first {
+                    row = row.child(text("·").text_xs().text_color(tokens::muted_foreground));
+                }
+                first = false;
+                row = row.child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_1()
+                        .child(keycap().chord(chord))
+                        .child(text(label).text_xs().text_color(tokens::muted_foreground)),
+                );
+            }
+            row.into_element()
+        }));
     // A tall card scrolls the page, not the card; the card is top-anchored so a reveal never moves it.
     view()
         .test_id("study-screen")
@@ -789,4 +923,5 @@ fn study_view(
                     .child(view().w_full().max_w(tokens::reading_max_width).child(body)),
             ),
         )
+        .child(footer)
 }

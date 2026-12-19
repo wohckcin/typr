@@ -24,19 +24,27 @@ pub fn child_decks_strip(
         for deck in list {
             let on_open = on_open.clone();
             let id = deck.id;
-            let mut meta = view().flex_row().items_center().gap_2().child(
-                text(format!("{} cards", deck.cards))
+            let count = if deck.cards == 1 {
+                "1 card".to_owned()
+            } else {
+                format!("{} cards", deck.cards)
+            };
+            let mut meta = view().flex_row().items_center().gap_1().child(
+                text(count)
                     .text_xs()
                     .text_color(tokens::muted_foreground),
             );
             if deck.due > 0 {
-                meta = meta.child(
-                    text(format!("{} due", deck.due))
-                        .text_xs()
-                        .text_color(tokens::muted_foreground),
-                );
+                meta = meta
+                    .child(text("·").text_xs().text_color(tokens::muted_foreground))
+                    .child(
+                        text(format!("{} due", deck.due))
+                            .text_xs()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(tokens::link),
+                    );
             }
-            // The rim is the border colour showing 2pt under the tile's own surface.
+            // The rim is the border colour showing 2pt under the tile's own hairline surface.
             row = row.child(
                 view()
                     .min_w(tokens::child_deck_min_width())
@@ -46,26 +54,31 @@ pub fn child_decks_strip(
                     .child(
                         view()
                             .rounded(tokens::radius_card)
+                            .border_1()
+                            .border_color(tokens::card_border)
                             .bg(tokens::card)
-                            .p_3()
+                            .overflow_hidden()
                             .child(
                                 tile()
                                     .label(format!("Open {}", deck.name))
                                     .on_press(move || on_open(id))
                                     .child(
                                         view()
+                                            .p_3()
                                             .gap_1()
                                             .child(
                                                 view()
                                                     .flex_row()
                                                     .items_center()
                                                     .gap_2()
-                                                    .child(icons::icon(
-                                                        Lucide::Folder,
-                                                        IconSize::Md,
-                                                    ))
+                                                    .child(
+                                                        icons::icon(Lucide::Folder, IconSize::Md)
+                                                            .text_color(tokens::muted_foreground),
+                                                    )
                                                     .child(
                                                         text(deck.name.clone())
+                                                            .text_sm()
+                                                            .font_weight(FontWeight::MEDIUM)
                                                             .text_color(tokens::foreground),
                                                     ),
                                             )

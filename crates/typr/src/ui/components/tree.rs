@@ -93,6 +93,8 @@ pub enum TreeEvent {
     ValueChange(TreeValueChange),
     /// An item was folded or opened.
     ExpandedChange(TreeExpandedChange),
+    /// The hovered item changed (`None` when the pointer leaves the active row).
+    HoverChange(TreeValueChange),
 }
 
 /// Props for [`Tree`]: the app owns which items are open and which one is selected.
@@ -108,6 +110,13 @@ pub struct TreeProps {
     /// The selected item's value.
     #[prop(default)]
     pub value: Prop<Option<SharedString>>,
+    /// The item whose trailing control replaces its badge (for example while hovered or menu-open).
+    #[prop(default)]
+    pub active_trailing: Prop<Option<SharedString>>,
+    /// Renders `trailing` as a right-aligned overlay that swaps in place of `badge` on hover,
+    /// focus-within, or when listed in `active_trailing`.
+    #[prop(default)]
+    pub overlay_trailing: Prop<bool>,
     /// What a screen reader calls the tree.
     #[prop(default)]
     pub accessibility_label: Prop<Option<SharedString>>,
@@ -144,20 +153,31 @@ fn collect_meta(items: &[TreeItemData], into: &mut HashMap<SharedString, RowMeta
     }
 }
 
-/// A row: indent, chevron on a folder, icon, label, optional trailing badge; filled while selected.
+/// The group a tree row's hover-revealed controls answer to.
+const TREE_ROW: &str = "tree-row";
+
+/// A row: indent, icon, label with hover-revealed chevron on folders, optional trailing badge/menu;
+/// filled while selected.
 fn row(
     entry: &TreeEntry,
     meta: RowMeta,
-    has_folders: bool,
-    value: Prop<Option<SharedString>>,
-    expanded: Prop<Vec<SharedString>>,
-    trailing: Prop<Option<Renderer<TreeValueChange>>>,
+    props: &TreeProps,
+    on_hover: impl Fn(Option<SharedString>) + Clone + 'static,
 ) -> AnyElement {
+    let value = props.value;
+    let expanded = props.expanded;
+    let active_trailing = props.active_trailing;
+    let overlay_trailing = props.overlay_trailing.get_untracked();
+    let trailing = props.trailing;
     let id = entry.id.clone();
     let disabled = entry.disabled;
     let selected = {
         let id = id.clone();
         move || value.with(|v| v.as_ref() == Some(&id))
+    };
+    let is_active_trailing = {
+        let id = id.clone();
+        move || active_trailing.with(|a| a.as_ref() == Some(&id))
     };
     let tone = if disabled {
         tokens::muted_foreground
@@ -167,98 +187,62 @@ fn row(
     let hover_sel = selected.clone();
     let active_sel = selected.clone();
     let text_sel = selected.clone();
-    let mut content = view()
-        .test_id(&format!("tree-row:{id}"))
-        .flex_row()
-        .items_center()
-        .gap_2()
-        .w_full()
-        .pl(px(12.0 + 12.0 * entry.depth as f32))
-        .pr_2()
-        .py_1()
-        .min_h(tokens::sidebar_row_height())
-        .rounded_full()
-        .style_with({
-            let selected = selected.clone();
-            move |s| {
-                if !selected() {
-                    return s
-                        .glass_effect(nsh_core::GlassEffect::None)
-                        .glass_tint_color(None)
-                        .backdrop_filter_none()
-                        .shadow_none()
-                        .bg(AdaptiveColor::TRANSPARENT);
-                }
+    let enter_id = id.clone();
+    let leave_id = id.clone();
+    let on_enter = on_hover.clone();
+    let on_leave = on_hover;
+    let mut content = glass::apply_selected_pill(
+        view()
+            .test_id(&format!("tree-row:{id}"))
+            .group_named(TREE_ROW)
+            .relative()
+            .flex_row()
+            .items_center()
+            .gap_2()
+            .w_full()
+            .pl(px(12.0 + 12.0 * entry.depth as f32))
+            .pr_3()
+            .py_1()
+            .min_h(tokens::sidebar_row_height())
+            .rounded_full()
+            .on_mouse_enter(move |_: &MouseEvent| on_enter(Some(enter_id.clone())))
+            .on_mouse_leave(move |_: &MouseEvent| {
+                // Signal leaving this row; `Tree` ignores stale leaves after entering another row.
+                let _ = &leave_id;
+                on_leave(None);
+            }),
+        selected.clone(),
+    )
+    .transition_colors()
+    .duration(motion::INSTANT)
+    .hover(move |style| {
+        style.bg(move || {
+            if disabled {
+                tokens::row_fill(hover_sel())
+            } else if hover_sel() {
                 if glass::is_glass() {
-                    s.glass_effect(nsh_core::GlassEffect::Regular.interactive())
-                        .backdrop_blur(px(24.0))
-                        .backdrop_saturate(1.6)
-                        .bg(AdaptiveColor::TRANSPARENT)
-                        .shadow_none()
-                } else {
-                    crate::ui::elevation::selected_pill(
-                        s.glass_effect(nsh_core::GlassEffect::None)
-                            .glass_tint_color(None)
-                            .backdrop_filter_none()
-                            .bg(tokens::sidebar_selected()),
-                    )
-                }
-            }
-        })
-        .transition_colors()
-        .duration(motion::INSTANT)
-        .hover(move |style| {
-            style.bg(move || {
-                if disabled {
-                    tokens::row_fill(hover_sel())
-                } else if hover_sel() {
-                    if glass::is_glass() {
-                        AdaptiveColor::TRANSPARENT
-                    } else {
-                        tokens::sidebar_selected()
-                    }
-                } else if glass::is_glass() {
-                    tokens::glass_hover()
-                } else {
-                    tokens::sidebar_hover()
-                }
-            })
-        })
-        .active(move |style| {
-            style.bg(move || {
-                if disabled {
-                    tokens::row_fill(active_sel())
-                } else if glass::is_glass() {
-                    tokens::glass_pressed()
+                    AdaptiveColor::TRANSPARENT
                 } else {
                     tokens::sidebar_selected()
                 }
-            })
-        });
-    if entry.folder {
-        let open = move || expanded.with(|e| e.contains(&id));
-        content = content.child(
-            view()
-                .w(px(16.0))
-                .h(px(16.0))
-                .flex_shrink_0()
-                .items_center()
-                .justify_center()
-                .text_color(tone)
-                .child(dynamic(move || {
-                    icons::icon(
-                        if open() {
-                            Lucide::ChevronDown
-                        } else {
-                            Lucide::ChevronRight
-                        },
-                        IconSize::Sm,
-                    )
-                })),
-        );
-    } else if has_folders {
-        content = content.child(view().w(px(16.0)).h(px(16.0)).flex_shrink_0());
-    }
+            } else if glass::is_glass() {
+                tokens::glass_hover()
+            } else {
+                tokens::sidebar_hover()
+            }
+        })
+    })
+    .active(move |style| {
+        style.bg(move || {
+            if disabled {
+                tokens::row_fill(active_sel())
+            } else if glass::is_glass() {
+                tokens::glass_pressed()
+            } else {
+                tokens::sidebar_selected()
+            }
+        })
+    });
     if let Some(glyph) = meta.icon {
         content = content.child(
             view()
@@ -267,35 +251,113 @@ fn row(
                 .child(icons::icon(ImageSrc::from(glyph), IconSize::Md)),
         );
     }
-    content = content.child(
-        text(entry.label.clone())
-            .flex_1()
-            .min_w(px(0.0))
-            .truncate()
-            .text_sm()
-            .style_when(text_sel, |s| s.font_weight(FontWeight::MEDIUM))
-            .text_color(tone),
-    );
-    if let Some(badge) = meta.badge {
-        content = content.child(
-            text(badge)
-                .flex_shrink_0()
-                .text_xs()
-                .text_color(tokens::muted_foreground),
+    let mut title_slot = view()
+        .flex_1()
+        .min_w(px(0.0))
+        .flex_row()
+        .items_center()
+        .gap_1()
+        .child(
+            text(entry.label.clone())
+                .flex_shrink(1.0)
+                .min_w(px(0.0))
+                .truncate()
+                .text_sm()
+                .style_when(text_sel, |s| s.font_weight(FontWeight::MEDIUM))
+                .text_color(tone),
         );
-    }
-    if let Some(render) = trailing.get() {
-        let change = TreeValueChange {
-            value: Some(entry.id.clone()),
+    if entry.folder {
+        let open_id = id.clone();
+        let open = move || expanded.with(|e| e.contains(&open_id));
+        let chevron_id = format!("tree-chevron:{id}");
+        let chevron_box = view()
+            .test_id(&chevron_id)
+            .flex_shrink_0()
+            .text_color(tokens::muted_foreground)
+            .opacity(0.0)
+            .group_hover_named(TREE_ROW, |s| s.opacity(1.0))
+            .group_focus_within_named(TREE_ROW, |s| s.opacity(1.0))
+            .child(dynamic(move || {
+                icons::icon(
+                    if open() {
+                        Lucide::ChevronDown
+                    } else {
+                        Lucide::ChevronRight
+                    },
+                    IconSize::Sm,
+                )
+            }));
+        let chevron_box = if reduce_motion() {
+            chevron_box
+        } else {
+            chevron_box.transition_opacity().duration(motion::INSTANT)
         };
+        title_slot = title_slot.child(chevron_box);
+    }
+    let has_badge = meta.badge.is_some();
+    if overlay_trailing && !has_badge {
+        let active_pad = is_active_trailing.clone();
+        title_slot = title_slot.style_with(move |s| {
+            if active_pad() { s.pr(px(24.0)) } else { s }
+        });
+    }
+    content = content.child(title_slot);
+    let trailing_renderer = trailing.get();
+    if let Some(badge) = meta.badge {
+        let active_badge = is_active_trailing.clone();
         content = content.child(
-            // No height of its own: a control drawn only on the selected row must not grow it.
             view()
                 .flex_shrink_0()
-                .h(px(0.0))
-                .justify_center()
-                .child(render.render(format!("trailing:{}", entry.id), change)),
+                .style_with(move |s| {
+                    if overlay_trailing && active_badge() {
+                        s.opacity(0.0)
+                    } else {
+                        s.opacity(1.0)
+                    }
+                })
+                .group_focus_within_named(TREE_ROW, move |s| {
+                    if overlay_trailing { s.opacity(0.0) } else { s }
+                })
+                .child(
+                    text(badge)
+                        .flex_shrink_0()
+                        .text_xs()
+                        .text_color(tokens::muted_foreground),
+                ),
         );
+    }
+    if let Some(render) = trailing_renderer {
+        let entry_id = entry.id.clone();
+        let change = TreeValueChange {
+            value: Some(entry_id.clone()),
+        };
+        if overlay_trailing {
+            let active_trail = is_active_trailing;
+            content = content.child(
+                view()
+                    .absolute()
+                    .right(px(7.0))
+                    .top_0()
+                    .bottom_0()
+                    .items_center()
+                    .justify_center()
+                    .style_with(move |s| {
+                        if active_trail() {
+                            s.opacity(1.0)
+                        } else {
+                            s.opacity(0.0)
+                        }
+                    })
+                    .group_focus_within_named(TREE_ROW, |s| s.opacity(1.0))
+                    .child(render.render(format!("trailing:{entry_id}"), change)),
+            );
+        } else {
+            content = content.child(
+                view()
+                    .flex_shrink_0()
+                    .child(render.render(format!("trailing:{entry_id}"), change)),
+            );
+        }
     }
     content.into_element()
 }
@@ -308,28 +370,34 @@ pub fn Tree(props: TreeProps, cx: Scope<TreeEvent>) -> impl IntoElement {
         props.items.with(|items| collect_meta(items, &mut map));
         map
     });
-    let has_folders = computed(move || {
-        props
-            .items
-            .with(|items| items.iter().any(|i| !i.children.is_empty()))
-    });
+    let hovered = signal(None::<SharedString>);
+    let row_props = props.clone();
     base_tree()
         .items(move || props.items.with(|items| base_items(items)))
         .expanded(move || Some(props.expanded.get()))
         .selected(move || props.value.get())
         .accessibility_label(move || props.accessibility_label.get())
         .flex_1()
-        .item_class("focus-visible:outline-2 focus-visible:outline-ring rounded")
+        .item_class("focus-visible:outline-2 focus-visible:outline-ring rounded-full")
         .render_item(move |entry: &TreeEntry| {
             let meta = row_meta.with_untracked(|m| m.get(&entry.id).cloned().unwrap_or_default());
-            let has_folders = has_folders.get_untracked();
+            let leave_id = entry.id.clone();
             row(
                 entry,
                 meta,
-                has_folders,
-                props.value,
-                props.expanded,
-                props.trailing,
+                &row_props,
+                move |next| match next {
+                    Some(id) => {
+                        hovered.set(Some(id.clone()));
+                        cx.emit(TreeEvent::HoverChange(TreeValueChange { value: Some(id) }));
+                    }
+                    None => {
+                        if hovered.with_untracked(|h| h.as_ref() == Some(&leave_id)) {
+                            hovered.set(None);
+                            cx.emit(TreeEvent::HoverChange(TreeValueChange { value: None }));
+                        }
+                    }
+                },
             )
         })
         .on_selected_change(move |id: &SharedString| {

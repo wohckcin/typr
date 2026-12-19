@@ -13,6 +13,7 @@ use crate::ui::{
     menu::{Mark, changed_dot, menu_row, menu_rule, menu_width},
     popover::popover_menu,
     size::Size,
+    tooltip::tooltip,
 };
 
 /// A `Filter & Sort` button that opens the controls over `filter`. `key` is the scope on screen:
@@ -36,6 +37,7 @@ pub fn filter_popover(
         .icon(Lucide::ListFilter)
         .accessible("Filter & Sort")
         .variant(Variant::Ghost)
+        .tooltip(tooltip().label("Filter & sort"))
         .on_press(|| {});
     let dot = changed_dot(move || changed.get());
 

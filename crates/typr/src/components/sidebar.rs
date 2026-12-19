@@ -15,15 +15,13 @@ use nsh_icon::Icon;
 use nsh_icon_lucide::Lucide;
 
 use crate::ui::{
-    button::{Variant, icon_button, tile},
+    button::{Variant, icon_button},
     glass,
-    icons::{self, IconSize},
     input::{InputSubmit, InputValueChange, input},
-    menu::{Commands, menu},
-    rows::list_row,
-    size,
-    status::keycap,
-    tokens,
+    menu::{Commands, menu_tracked},
+    rows::{sidebar_section_header, sidebar_trigger, sidebar_utility_button},
+    size, tokens,
+    tooltip::tooltip,
 };
 
 /// What the column asks of its owner: a row chosen, a dialog opened, or a deck or view changed.
@@ -158,6 +156,10 @@ pub struct Sidebar {
     draft: Signal<SharedString>,
     /// The sections the user folded away; all are open at start and none is kept between runs.
     folded_sections: Signal<Vec<Group>>,
+    /// The tree row currently hovered by the pointer, for swapping its count with `…`.
+    hovered_row: Signal<Option<SharedString>>,
+    /// The tree row whose overflow menu is currently open, keeping its trigger mounted.
+    menu_open_row: Signal<Option<SharedString>>,
 }
 
 impl Sidebar {
@@ -180,6 +182,8 @@ impl Sidebar {
             naming: signal(None),
             draft: signal(SharedString::default()),
             folded_sections: signal(Vec::new()),
+            hovered_row: signal(None),
+            menu_open_row: signal(None),
         }
     }
 
@@ -397,8 +401,7 @@ pub fn sidebar(state: Sidebar, act: impl Fn(&Action) + Clone + 'static) -> impl 
             .relative()
             .w_full()
             .h_full()
-            .px_3()
-            .pb_3()
+            .pb_2()
             .pt(top)
             .gap_3(),
     )
@@ -411,11 +414,15 @@ pub fn sidebar(state: Sidebar, act: impl Fn(&Action) + Clone + 'static) -> impl 
             .h(top)
             .window_drag(true),
     )
-    .child(top_row(act.clone()))
+    .child(view().px_2().child(top_row(act.clone())))
     // One dynamic for every section: one owner for the rows, so a row's controls and the name
     // field are not rebuilt under a nested owner that the next render disposes.
-    .child(scroll().flex_1().child(sections_view(state, act.clone())))
-    .child(footer(state, act))
+    .child(
+        scroll()
+            .flex_1()
+            .child(view().px_2().py_0p5().child(sections_view(state, act.clone()))),
+    )
+    .child(view().px_2().child(footer(state, act)))
 }
 
 /// The search trigger, which opens Jump to. The control that hides the column is in the window chrome.
@@ -424,38 +431,9 @@ fn top_row(act: impl Fn(&Action) + Clone + 'static) -> impl IntoElement {
     let chord = chord_of(Surface::Library, Command::ShowPalette)
         .map(|chord| chord.to_string())
         .unwrap_or_default();
-    view().flex_row().items_center().gap_2().child(
-        view().flex_1().child(
-            tile()
-                .label("Jump to…")
-                .on_press(move || jump(&Action::OpenJumpTo))
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap_2()
-                        .w_full()
-                        .px_3()
-                        .py_1()
-                        .rounded_full()
-                        .bg(tokens::input)
-                        .border_1()
-                        .border_color(tokens::border)
-                        .child(
-                            view()
-                                .text_color(tokens::muted_foreground)
-                                .child(icons::icon(Lucide::Search, IconSize::Sm)),
-                        )
-                        .child(
-                            text("Jump to…")
-                                .flex_1()
-                                .text_sm()
-                                .text_color(tokens::muted_foreground),
-                        )
-                        .children((!chord.is_empty()).then(|| keycap().chord(chord))),
-                ),
-        ),
-    )
+    sidebar_trigger("Jump to…", Lucide::Search, chord, move || {
+        jump(&Action::OpenJumpTo)
+    })
 }
 
 /// A tree of `group`'s rows: the base element folds them, moves the selection with the arrow keys
@@ -485,34 +463,68 @@ fn group_tree(
             state.set_expanded(group, &ev.expanded);
         });
     if matches!(group, Group::Decks | Group::Views) {
-        rows = rows.trailing(move |ev: &crate::ui::tree::TreeValueChange| {
-            let id = ev.value.clone().unwrap_or_default();
-            let act = act.clone();
-            dynamic(move || {
-                // Only the row in force carries its menu.
-                if state.selected.with(|s| s.as_ref() != Some(&id)) {
-                    return view().into_element();
-                }
-                match group {
-                    Group::Decks => deck_menu(state, id.clone(), act.clone()).into_element(),
-                    _ => view_menu(state, id.clone(), act.clone()).into_element(),
-                }
+        rows = rows
+            .overlay_trailing(true)
+            .active_trailing(move || state.menu_open_row.get().or_else(|| state.hovered_row.get()))
+            .on_hover_change(move |ev: &crate::ui::tree::TreeValueChange| {
+                state.hovered_row.set(ev.value.clone());
             })
-        });
+            .trailing(move |ev: &crate::ui::tree::TreeValueChange| {
+                let id = ev.value.clone().unwrap_or_default();
+                let act = act.clone();
+                let mount_id = id.clone();
+                // Memoize membership so opening the menu does not rebuild and dismiss its popup.
+                let mounted = computed(move || {
+                    state.selected.with(|s| s.as_ref() == Some(&mount_id))
+                        || state.hovered_row.with(|h| h.as_ref() == Some(&mount_id))
+                        || state.menu_open_row.with(|m| m.as_ref() == Some(&mount_id))
+                });
+                dynamic(move || {
+                    if !mounted.get() {
+                        return view().into_element();
+                    }
+                    let menu_id = id.clone();
+                    let on_open_change = move |open: bool| {
+                        if open {
+                            state.menu_open_row.set(Some(menu_id.clone()));
+                        } else {
+                            state.menu_open_row.update(|cur| {
+                                if cur.as_ref() == Some(&menu_id) {
+                                    *cur = None;
+                                }
+                            });
+                        }
+                    };
+                    match group {
+                        Group::Decks => {
+                            deck_menu(state, id.clone(), act.clone(), on_open_change).into_element()
+                        }
+                        _ => {
+                            view_menu(state, id.clone(), act.clone(), on_open_change).into_element()
+                        }
+                    }
+                })
+            });
     }
     rows
 }
 
 /// The "more" button of a row, opening `commands`.
-fn row_menu(label: &'static str, commands: Commands) -> impl IntoElement {
-    menu(
+fn row_menu(
+    label: &'static str,
+    commands: Commands,
+    on_open_change: impl Fn(bool) + Clone + 'static,
+) -> impl IntoElement {
+    menu_tracked(
         icon_button()
             .icon(Lucide::Ellipsis)
             .accessible(label)
             .variant(Variant::Ghost)
             .size(size::Size::Sm)
+            .tooltip(tooltip().label(label))
             .on_press(|| {}),
         commands,
+        on_open_change,
     )
 }
 
@@ -520,6 +532,7 @@ fn deck_menu(
     state: Sidebar,
     key: SharedString,
     act: impl Fn(&Action) + Clone + 'static,
+    on_open_change: impl Fn(bool) + Clone + 'static,
 ) -> AnyElement {
     let Some(id) = deck_of_key(&key) else {
         return view().into_element();
@@ -542,6 +555,7 @@ fn deck_menu(
             ),
             ("Delete", Box::new(move || delete(&Action::DeleteDeck(id)))),
         ],
+        on_open_change,
     )
     .into_element()
 }
@@ -550,6 +564,7 @@ fn view_menu(
     state: Sidebar,
     key: SharedString,
     act: impl Fn(&Action) + Clone + 'static,
+    on_open_change: impl Fn(bool) + Clone + 'static,
 ) -> AnyElement {
     let Some(id) = view_of_key(&key) else {
         return view().into_element();
@@ -563,78 +578,35 @@ fn view_menu(
             ),
             ("Delete", Box::new(move || act(&Action::DeleteView(id)))),
         ],
+        on_open_change,
     )
     .into_element()
 }
 
-/// A section's heading, as Rex's: a muted label that folds the section when pressed. The chevron and
-/// the `+` that starts naming a new member show only while the pointer or the focus is on the heading.
+/// A section's heading, as Rex's: a muted label that folds the section when pressed. The chevron
+/// stays visible when folded; while open, the chevron and `+` appear on hover or focus within.
 fn section_header(
     state: Sidebar,
     group: Group,
-    count: Option<usize>,
     add: Option<(&'static str, Naming)>,
 ) -> impl IntoElement {
-    view()
-        .group_named(SECTION_HEADER)
-        .flex_row()
-        .items_center()
-        .gap_1()
-        .h(tokens::sidebar_header_height())
-        .child(
-            view().flex_1().child(
-                tile()
-                    .label(group.label())
-                    .on_press(move || state.toggle_section(group))
-                    .child(
-                        view()
-                            .flex_row()
-                            .items_center()
-                            .gap_1()
-                            .px_2()
-                            .text_color(tokens::muted_foreground)
-                            .child(
-                                text(group.label())
-                                    .text_xs()
-                                    .font_weight(FontWeight::MEDIUM),
-                            )
-                            .children(count.map(|n| text(n.to_string()).text_xs()))
-                            .child(on_header_hover(dynamic(move || {
-                                icons::icon(
-                                    if state.section_open(group) {
-                                        Lucide::ChevronDown
-                                    } else {
-                                        Lucide::ChevronRight
-                                    },
-                                    IconSize::Sm,
-                                )
-                            }))),
-                    ),
-            ),
-        )
-        .children(add.map(|(label, naming)| {
-            on_header_hover(
-                icon_button()
-                    .icon(Lucide::Plus)
-                    .accessible(label)
-                    .variant(Variant::Ghost)
-                    .size(size::Size::Sm)
-                    .disabled(move || !state.library_open.get())
-                    .on_press(move || state.start_naming(naming)),
-            )
-        }))
-}
-
-/// The group every section heading's hidden controls answer to.
-const SECTION_HEADER: &str = "section-header";
-
-/// `child`, drawn only while its section heading is hovered or holds the focus.
-fn on_header_hover(child: impl IntoElement) -> impl IntoElement {
-    view()
-        .opacity(0.0)
-        .group_hover_named(SECTION_HEADER, |s| s.opacity(1.0))
-        .group_focus_within_named(SECTION_HEADER, |s| s.opacity(1.0))
-        .child(child)
+    let trailing = add.map(|(label, naming)| {
+        icon_button()
+            .icon(Lucide::Plus)
+            .accessible(label)
+            .variant(Variant::Ghost)
+            .size(size::Size::Sm)
+            .tooltip(tooltip().label(label))
+            .disabled(move || !state.library_open.get())
+            .on_press(move || state.start_naming(naming))
+            .into_element()
+    });
+    sidebar_section_header(
+        group.label(),
+        move || state.section_open(group),
+        move || state.toggle_section(group),
+        trailing,
+    )
 }
 
 /// Navigation, then the Decks, Tags and Views sections. Tags draws only when there are tags.
@@ -652,17 +624,25 @@ fn sections_view(state: Sidebar, act: impl Fn(&Action) + Clone + 'static) -> imp
                 column = column.child(group_tree(state, group, act.clone()));
                 continue;
             }
-            let (count, add) = match group {
-                Group::Decks => (None, Some(("New deck", Naming::Deck { parent: None }))),
-                Group::Views => (None, Some(("New view", Naming::View))),
-                _ => (None, None),
+            let add = match group {
+                Group::Decks => Some(("New deck", Naming::Deck { parent: None })),
+                Group::Views => Some(("New view", Naming::View)),
+                _ => None,
             };
-            let mut section = view()
-                .gap_1()
-                .child(section_header(state, group, count, add));
+            let mut section = view().gap_1().child(section_header(state, group, add));
             if state.section_open(group) {
                 if rows > 0 {
                     section = section.child(group_tree(state, group, act.clone()));
+                } else if group == Group::Views
+                    && !matches!(state.naming(), Some(Naming::View | Naming::RenameView(_)))
+                {
+                    section = section.child(
+                        view().px_3().py_1().child(
+                            text("No saved views")
+                                .text_xs()
+                                .text_color(tokens::muted_foreground),
+                        ),
+                    );
                 }
                 section = section.child(naming_row(state, group, act.clone()));
             }
@@ -715,45 +695,92 @@ fn naming_field(
 fn naming_row(state: Sidebar, group: Group, act: impl Fn(&Action) + Clone + 'static) -> AnyElement {
     match (group, state.naming()) {
         (Group::Decks, Some(naming @ (Naming::Deck { .. } | Naming::RenameDeck(_))))
-        | (Group::Views, Some(naming @ (Naming::View | Naming::RenameView(_)))) => {
-            naming_field(state, naming, act)
-        }
+        | (Group::Views, Some(naming @ (Naming::View | Naming::RenameView(_)))) => view()
+            .gap_1()
+            .child(naming_field(state, naming, act))
+            .child(
+                view().px_1().child(
+                    text("Enter to save · blank to cancel")
+                        .text_xs()
+                        .text_color(tokens::muted_foreground),
+                ),
+            )
+            .into_element(),
         _ => view().into_element(),
     }
 }
 
-/// The foot of the column, which does not scroll: the account, Archived, Settings and Trash, why a
-/// command was refused, and, when the library is closed, the state saying so.
+/// The foot of the column, which does not scroll: a compact Rex-style utility bar for Settings,
+/// Archived and Trash, any refusal notice, and, when the library is closed, the state saying so.
 fn footer(state: Sidebar, act: impl Fn(&Action) + Clone + 'static) -> impl IntoElement {
-    let account = act.clone();
-    // No rule above it: as in Rex, the foot sits on the glass with nothing drawn between.
-    let column = view().gap_1().child(
-        list_row()
-            .title("Local Library")
-            .icon(Lucide::User)
-            .outlined(false)
-            .selected(|| false)
-            .trailing(|| None::<SharedString>)
-            .trailing_badge(|| Some(SharedString::from("Local")))
-            .on_press(move || account(&Action::Select("settings".into()))),
-    );
-    let rows = dynamic(move || {
-        let mut rows = view().gap_1();
-        for item in state.items.with(|items| {
+    let settings_chord =
+        chord_of(Surface::Library, Command::Settings).map(|chord| SharedString::from(chord.to_string()));
+    let utility_bar = dynamic(move || {
+        let utilities = state.items.with(|items| {
             items
                 .iter()
                 .filter(|item| item.group == Group::Utilities)
                 .cloned()
                 .collect::<Vec<_>>()
-        }) {
-            rows = rows.child(row_view(state, item, act.clone()));
+        });
+        let archived = utilities.iter().find(|i| i.key == "archived").cloned();
+        let trash = utilities.iter().find(|i| i.key == "trash").cloned();
+        let settings_disabled = utilities
+            .iter()
+            .find(|i| i.key == "settings")
+            .is_some_and(|i| i.disabled);
+
+        let settings_act = act.clone();
+        let mut bar = view()
+            .flex_row()
+            .items_center()
+            .px_1()
+            .gap_1()
+            .child(sidebar_utility_button(
+                "Settings",
+                Lucide::Settings,
+                None,
+                settings_chord.clone(),
+                || false,
+                settings_disabled,
+                move || settings_act(&Action::Select("settings".into())),
+            ))
+            .child(view().flex_1());
+        if let Some(item) = archived {
+            let press = act.clone();
+            bar = bar.child(sidebar_utility_button(
+                "Archived",
+                item.icon.unwrap_or(Lucide::Archive),
+                (item.due > 0).then(|| SharedString::from(item.due.to_string())),
+                None,
+                move || state.selected.with(|s| s.as_deref() == Some("archived")),
+                item.disabled,
+                move || press(&Action::Select("archived".into())),
+            ));
         }
-        if let Some(why) = state.refusal.get() {
-            rows = rows.child(text(why).text_sm().text_color(tokens::destructive));
+        if let Some(item) = trash {
+            let press = act.clone();
+            bar = bar.child(sidebar_utility_button(
+                "Trash",
+                item.icon.unwrap_or(Lucide::Trash),
+                (item.due > 0).then(|| SharedString::from(item.due.to_string())),
+                None,
+                move || state.selected.with(|s| s.as_deref() == Some("trash")),
+                item.disabled,
+                move || press(&Action::Select("trash".into())),
+            ));
         }
-        rows.into_element()
+        bar.into_element()
     });
-    let column = column.child(rows);
+    let refusal = dynamic(move || match state.refusal.get() {
+        Some(why) => view()
+            .px_3()
+            .pt_1()
+            .child(text(why).text_sm().text_color(tokens::destructive))
+            .into_element(),
+        None => view().into_element(),
+    });
+    let column = view().child(utility_bar).child(refusal);
     // An open library is the normal case and says nothing; only a closed one needs the state row.
     if state.library_open.get_untracked() {
         column
@@ -792,26 +819,6 @@ fn library_state(state: Sidebar) -> impl IntoElement {
     .text_color(tokens::destructive)
 }
 
-/// A footer row: a glyph and a label, one press target, with its count when it has one.
-fn row_view(
-    state: Sidebar,
-    item: Item,
-    act: impl Fn(&Action) + Clone + 'static,
-) -> impl IntoElement {
-    let in_force = item.key.clone();
-    let press = item.key.clone();
-    let due = item.due;
-    list_row()
-        .title(item.label.clone())
-        .icon(item.icon.map(SharedString::from).unwrap_or_default())
-        .outlined(false)
-        .trailing(|| None::<SharedString>)
-        .trailing_badge(move || (due > 0).then(|| SharedString::from(due.to_string())))
-        .disabled(item.disabled)
-        .selected(move || state.selected.with(|s| s.as_ref() == Some(&in_force)))
-        .on_press(move || act(&Action::Select(press.clone())))
-}
-
 /// The rows the column shows for a library at `now_ms`: Home, Due today and All cards, every live
 /// deck with its due count (`due` comes from [`typr_core`]'s subtree counts, so a parent counts its
 /// children), the tags nested by path, the saved views, and Archived, Settings and Trash.
@@ -838,7 +845,7 @@ pub fn items_from(snapshot: &Snapshot, due: &HashMap<Id, u32>, now_ms: i64) -> V
     for deck in &live {
         let mut item = Item::new(format!("deck:{}", deck.id), deck.name.clone(), Group::Decks)
             .with_icon(if deck.name == "Notes" {
-                Lucide::Archive
+                Lucide::NotebookText
             } else {
                 Lucide::Book
             });

@@ -29,9 +29,9 @@ explains. The line is revisited if the sidebar measures its rows for another rea
 
 | Change | Motion | Reduced motion | Kind |
 |---|---|---|---|
-| Heatmap cell hover | `ui::tooltip` fade and scale from `ENTER_SCALE`, `delay 300ms`, `INSTANT` | instant (no transition) | plays |
+| Heatmap cell hover | hairline border transition `INSTANT`; `ui::tooltip` fade and scale from `ENTER_SCALE`, `delay 120ms`, `INSTANT` | instant (no transition) | plays |
 | Deck progress bars | `ui::progress` fill tone transition `FAST` (`180ms`), determinate width follows layout | instant (no transition) | plays |
-| Deck card hover `"Review"` action | `opacity` reveal on hover/`focus_within`, no transition | n/a | no motion |
+| Deck card hover | `surface::interactive_card` fill wash (`card → card_hover`), `INSTANT`; `"Review"` action fades in (`opacity 0 → 1`, `INSTANT`) on hover/`focus_within` when studyable | instant (no transition) | plays |
 | Stats strip and heatmap grid cells | none: draw immediately from the snapshot and query result | n/a | no motion |
 
 ## Library and card grid
@@ -39,7 +39,8 @@ explains. The line is revisited if the sidebar measures its rows for another rea
 | Change | Motion | Reduced motion | Kind |
 |---|---|---|---|
 | Tile press | scale to `PRESS_SCALE`, `FAST` | no scale | plays |
-| Tile hover | colour wash, `INSTANT`; the card does not move | instant | plays |
+| Tile hover | `surface::interactive_card` fill wash (`card → card_hover`) and border colour transition, `INSTANT`; the card does not move | instant | plays |
+| Tile quick actions & checkbox reveal | schedule/both-ways fades out (`opacity 1 → 0`, `INSTANT`) while quick actions fade and rise (`RISE → 0`, `INSTANT`, `ease-out`); checkbox fades in (`INSTANT`) | instant opacity, no rise | plays |
 | Tile delete button press | scale to `PRESS_SCALE`, `FAST`, through the app's button | no scale | plays |
 | Card trashed or empty deck deleted | none: the grid and sidebar rebuild in place | n/a | no motion |
 | Tiles arrive on page entry | none: a recycled virtual cell replays whatever plays in it, and the library reads in one frame | n/a | no motion |
@@ -50,8 +51,10 @@ explains. The line is revisited if the sidebar measures its rows for another rea
 
 | Change | Motion | Reduced motion | Kind |
 |---|---|---|---|
-| Tile hover (grid, child decks) | the app's `tile` button: colour transition, `INSTANT`; the tile does not move | instant | plays |
+| Tile hover (grid, child decks) | `surface::interactive_card` and full-card `tile()` button: colour transition, `INSTANT`; the tile does not move | instant | plays |
 | Tile press (grid, child decks) | the same `tile` button: scale to `PRESS_SCALE` | no scale | plays |
+| Breadcrumb & deck title hover | `crumb_button` text tone and `inline_heading_button` fill transition, `INSTANT`; no scale | instant | plays |
+| Notebook actions & add-card divider reveal | opacity transition, `INSTANT` | instant | plays |
 | Selection bar appears / leaves | fade and an `8pt` slide, `FAST`; the bar stays mounted through its exit | appears and leaves at once | plays |
 | View switch (grid, list, column, notebook, table) | none: the new view is the answer, and a cross-fade would show two layouts at once | n/a | no motion |
 | Filter popover opens / closes | `ui::popover`'s own motion, unchanged: opacity and scale from `ENTER_SCALE`, `INSTANT` | none (no starting or ending style) | plays |
@@ -76,12 +79,13 @@ explains. The line is revisited if the sidebar measures its rows for another rea
 
 | Change | Motion | Reduced motion | Kind |
 |---|---|---|---|
-| Reveal the answer | none: the answer appears in place; the reveal is the result, not a transition | n/a | no motion |
+| Reveal the answer | `review-divider` fades in (`FAST`, `ease-out`); `answer-band` content plays `motion::answer_reveal()` (`Opacity 0 → 1`, `TranslateY SLIDE → 0`, `BASE`, `SOFT_SETTLE`) while `prompt-band` stays mounted and stationary | instant (lands at end) | plays |
 | Progress fill advances | width eases over `FAST` (in `ui::progress`) | instant | plays |
 | Show answer pressed | scale to `PRESS_SCALE`, `FAST`, through the app's button | no scale | plays |
 | Grade pressed | scale to `PRESS_SCALE`, `FAST`, through the app's button | no scale | plays |
-| Next card | none: the next prompt is set in place | n/a | no motion |
-| Session complete | none: the summary draws at once | n/a | no motion |
+| Action row phase swap (`Reveal ↔ Grade`) | `motion::actions_enter()` (`Opacity 0 → 1`, `TranslateY RISE → 0`, `FAST`, `ease-out`) keyed on phase | instant (lands at end) | plays |
+| Next card | `motion::card_enter()` (`Opacity 0 → 1`, `TranslateY RISE → 0`, `Scale ENTER_SCALE → 1`, `FAST`, `SOFT_SETTLE`) keyed on `(card, prompt)` | instant (lands at end) | plays |
+| Session complete | `motion::summary_enter()` (`Opacity 0 → 1`, `TranslateY SLIDE → 0`, `Scale ENTER_SCALE → 1`, `BASE`, `SOFT_SETTLE`) on `review-summary` with `44pt` success medallion | instant (lands at end) | plays |
 
 ## History
 

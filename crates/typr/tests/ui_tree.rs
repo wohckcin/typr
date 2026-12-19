@@ -324,7 +324,7 @@ fn FlatAlignmentProbe() -> impl IntoElement {
 }
 
 #[test]
-fn flat_tree_without_folders_keeps_zero_disclosure_indent() -> Result<(), String> {
+fn foldered_and_flat_trees_share_the_same_leading_spine() -> Result<(), String> {
     let mut folder_cfg = EngineConfig {
         viewport: size(px(400.0), px(400.0)),
         ..EngineConfig::new(nsh_testing::windowed_root::<AlignmentProbe>())
@@ -337,6 +337,28 @@ fn flat_tree_without_folders_keeps_zero_disclosure_indent() -> Result<(), String
         .screen()
         .layout("text:Leaf")?
         .ok_or("missing layout for text:Leaf")?;
+    let folder_label = folder_app
+        .screen()
+        .layout("text:Folder")?
+        .ok_or("missing layout for text:Folder")?;
+    let chevron = folder_app
+        .screen()
+        .layout("id:tree-chevron:folder")?
+        .ok_or("missing layout for id:tree-chevron:folder")?;
+    assert!(
+        chevron.bounds.origin.x.0 >= folder_label.bounds.origin.x.0 + folder_label.bounds.size.width.0,
+        "folder chevron {:?} must sit to the right of label {:?}",
+        chevron.bounds,
+        folder_label.bounds
+    );
+    let chevron_style = folder_app
+        .screen()
+        .view_style("id:tree-chevron:folder")?
+        .ok_or("missing style for id:tree-chevron:folder")?;
+    assert_eq!(
+        chevron_style.effective_opacity, 0.0,
+        "folder chevron must stay hidden at rest until hovered"
+    );
 
     let mut flat_cfg = EngineConfig {
         viewport: size(px(400.0), px(400.0)),
@@ -350,10 +372,9 @@ fn flat_tree_without_folders_keeps_zero_disclosure_indent() -> Result<(), String
         .screen()
         .layout("text:Flat")?
         .ok_or("missing layout for text:Flat")?;
-    // Foldered trees reserve a 16pt disclosure box + 8pt gap = 24pt ahead of icons/labels.
     assert!(
-        (foldered_leaf.bounds.origin.x.0 - flat_leaf.bounds.origin.x.0 - 24.0).abs() < 0.5,
-        "expected 24pt disclosure lane offset: foldered={} flat={}",
+        (foldered_leaf.bounds.origin.x.0 - flat_leaf.bounds.origin.x.0).abs() < 0.5,
+        "foldered and flat rows must share one leading spine: foldered={} flat={}",
         foldered_leaf.bounds.origin.x.0,
         flat_leaf.bounds.origin.x.0
     );

@@ -11,11 +11,13 @@ use typr_core::model::{CardSummary, Id};
 use crate::ui::{
     button::{Variant, button, icon_button},
     icons::Lucide,
+    motion,
     separator::separator,
     size::Size,
     surface::surface,
     text_view::text_view,
     tokens,
+    tooltip::tooltip,
 };
 
 /// The notebook over `cards`. `chosen` is the card the keys act on; `inline` draws the editor that
@@ -104,6 +106,7 @@ fn note(
                 .size(Size::Sm)
                 .icon(Lucide::ChevronUp)
                 .accessible("Move up")
+                .tooltip(tooltip().label("Move up"))
                 .on_press(move || up(id, true)),
         )
         .child(
@@ -112,6 +115,7 @@ fn note(
                 .size(Size::Sm)
                 .icon(Lucide::ChevronDown)
                 .accessible("Move down")
+                .tooltip(tooltip().label("Move down"))
                 .on_press(move || down(id, false)),
         )
         .child(dynamic(move || {
@@ -122,6 +126,11 @@ fn note(
                 .label(if on { "Done" } else { "Edit" })
                 .on_press(move || editing.set((!on).then_some(id)))
         }));
+    let actions = if reduce_motion() {
+        actions
+    } else {
+        actions.transition_opacity().duration(motion::INSTANT)
+    };
     let divider = view()
         .flex_row()
         .justify_center()
@@ -134,6 +143,11 @@ fn note(
                 .label("+ Add card")
                 .on_press(move || insert(id, true)),
         );
+    let divider = if reduce_motion() {
+        divider
+    } else {
+        divider.transition_opacity().duration(motion::INSTANT)
+    };
     view()
         .w_full()
         .max_w(tokens::reading_width())

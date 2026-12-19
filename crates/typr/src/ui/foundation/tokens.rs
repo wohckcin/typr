@@ -717,6 +717,17 @@ pub fn tile_preview_max_height() -> Points {
     px(140.0)
 }
 
+/// Minimum height of a card tile and the trailing `+ New card` slot (`164pt`), keeping grid rows
+/// balanced without jagged height jumps.
+pub fn tile_min_height() -> Points {
+    px(164.0)
+}
+
+/// Diameter of the circular completion badge on the review summary card (`44pt`).
+pub fn summary_medallion_size() -> Points {
+    px(44.0)
+}
+
 /// The height of a sidebar row, as Rex's (`32pt`).
 pub fn sidebar_row_height() -> Points {
     px(32.0)
@@ -905,6 +916,17 @@ pub fn heatmap_column_offset(col: usize) -> Points {
 /// Minimum width of a deck progress card in the Dashboard grid (`280pt`).
 pub fn deck_card_min_width() -> Points {
     px(280.0)
+}
+
+/// Number of equal-width columns for the Dashboard deck progress grid at `width` points.
+pub fn deck_grid_columns(width: f32) -> usize {
+    if width >= 840.0 {
+        3
+    } else if width >= 560.0 {
+        2
+    } else {
+        1
+    }
 }
 
 /// Maximum width of the Settings modal (`820pt`).

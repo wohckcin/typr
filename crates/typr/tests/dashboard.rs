@@ -7,7 +7,7 @@ use nsh_testing::Headless;
 use typr::pages::dashboard::{
     DashboardAction, DashboardStats, DeckProgress, HeatmapCell, MonthMarker, YearHeatmap,
     available_years, build_year_heatmap, compute_deck_progress, compute_stats, current_study_year,
-    dashboard, intensity_level, snapped_heatmap_width,
+    dashboard, heatmap_cell_metrics, intensity_level, snapped_heatmap_width,
 };
 use typr_core::model::{CardSummary, DayActivity, Deck, Id, Snapshot};
 use typr_core::session::Queue;
@@ -292,6 +292,7 @@ fn deck_progress_aggregates_live_subtrees_and_excludes_archived_trashed_and_note
                 name: "Empty deck".to_owned(),
                 due: 0,
                 new_cards: 0,
+                total_cards: 0,
                 learned: 0,
                 total_prompts: 0,
                 mastery_pct: 0.0,
@@ -301,6 +302,7 @@ fn deck_progress_aggregates_live_subtrees_and_excludes_archived_trashed_and_note
                 name: "Parent".to_owned(),
                 due: 1,
                 new_cards: 1,
+                total_cards: 2,
                 learned: 1,
                 total_prompts: 2,
                 mastery_pct: 50.0,
@@ -312,6 +314,7 @@ fn deck_progress_aggregates_live_subtrees_and_excludes_archived_trashed_and_note
     let _ = [
         DashboardAction::ReviewDue,
         DashboardAction::StudyNew,
+        DashboardAction::NewCard,
         DashboardAction::ReviewDeck {
             id: 1,
             queue: Queue::Due,
@@ -424,9 +427,12 @@ fn empty_dashboard_renders_zero_stats_heatmap_and_empty_decks() -> Result<(), St
 
     assert!(!app.screen().enabled("role:button[Review]")?);
     assert!(!app.screen().enabled("role:button[Study new]")?);
+    assert!(app.screen().enabled("role:button[New card]")?);
     assert!(app.press("role:button[Review]").is_err());
     assert!(app.press("role:button[Study new]").is_err());
     assert!(app.screen().shows("actions="));
+    app.press("role:button[New card]")?;
+    app.wait_for("actions=NewCard")?;
     Ok(())
 }
 
@@ -578,8 +584,12 @@ fn NewAndEmptyDecksProbe() -> impl IntoElement {
     snapshot.decks = vec![
         deck(1, None, "French", false),
         deck(2, None, "Empty", false),
+        deck(3, None, "Notes", false),
     ];
-    snapshot.cards = vec![card(10, 1, 2, 1, None, false, None)];
+    snapshot.cards = vec![
+        card(10, 1, 2, 1, None, false, None),
+        card(11, 3, 0, 0, None, false, None),
+    ];
     render_probe(snapshot, Vec::new(), None, 2026, now_ms)
 }
 
@@ -589,8 +599,12 @@ fn deck_review_launches_new_queue_when_only_new_cards_exist_and_disables_empty_d
     let mut app = start_probe::<NewAndEmptyDecksProbe>(1280.0, 800.0);
     app.wait_for("French")?;
     assert!(app.screen().shows("1/2 learned"));
-    assert!(app.screen().shows("0/0 learned"));
-    assert!(!app.screen().enabled("role:button[Review Empty]")?);
+    assert!(app.screen().shows("Empty"));
+    assert!(app.screen().shows("1 note"));
+    assert!(!app.screen().matches("role:button[Review Empty]")?);
+    assert!(!app.screen().matches("role:button[Review Notes]")?);
+    assert!(!app.screen().matches("label:Empty progress")?);
+    assert!(!app.screen().matches("label:Notes progress")?);
     assert!(app.screen().enabled("role:button[Review French]")?);
     app.press("role:button[Review French]")?;
     app.wait_for("actions=ReviewDeck { id: 1, queue: New }")?;
@@ -796,5 +810,68 @@ fn narrow_720x520_heatmap_keeps_weekday_gutter_fixed_and_snaps_scroll_viewport()
             );
         }
     }
+    Ok(())
+}
+
+#[test]
+fn heatmap_cell_metrics_keeps_compact_pitch_when_narrow_and_expands_to_fill_wide() {
+    assert_eq!(heatmap_cell_metrics(0.0, 53), (12.0, 2.0));
+    assert_eq!(heatmap_cell_metrics(400.0, 53), (12.0, 2.0));
+    assert_eq!(heatmap_cell_metrics(f32::NAN, 53), (12.0, 2.0));
+    assert_eq!(heatmap_cell_metrics(800.0, 0), (12.0, 2.0));
+
+    let (cell, gap) = heatmap_cell_metrics(844.0, 53);
+    assert_eq!(gap, 3.0);
+    assert!((12.0..=15.0).contains(&cell), "unexpected cell={cell}");
+    let total = 53.0 * cell + 52.0 * gap;
+    assert!(
+        (840.0..=844.5).contains(&total),
+        "expected expanded 53-week grid to fill ~844pt cleanly, got {total}"
+    );
+}
+
+#[component]
+fn FourDecksProbe() -> impl IntoElement {
+    let now_ms = utc_noon_ms(2026, 11, 12);
+    let mut snapshot = Snapshot::default();
+    snapshot.decks = vec![
+        deck(1, None, "Alpha", false),
+        deck(2, None, "Beta", false),
+        deck(3, None, "Gamma", false),
+        deck(4, None, "Delta", false),
+    ];
+    snapshot.cards = vec![
+        card(10, 1, 2, 1, Some(now_ms - 1000), false, None),
+        card(11, 4, 2, 0, None, false, None),
+    ];
+    render_probe(snapshot, Vec::new(), Some(2), 2026, now_ms)
+}
+
+#[test]
+fn four_deck_grid_keeps_orphan_card_same_width_as_first_row() -> Result<(), String> {
+    let mut app = start_probe::<FourDecksProbe>(1280.0, 800.0);
+    app.wait_for("role:button[Open Gamma]")?;
+    let alpha = app
+        .screen()
+        .layout("role:button[Open Alpha]")?
+        .ok_or("missing Open Alpha")?
+        .bounds;
+    let gamma = app
+        .screen()
+        .layout("role:button[Open Gamma]")?
+        .ok_or("missing Open Gamma")?
+        .bounds;
+    assert!(
+        (alpha.size.width.0 - gamma.size.width.0).abs() <= 1.0,
+        "expected 4th deck card ({gamma:?}) to match first row width ({alpha:?})"
+    );
+    assert!(
+        (alpha.origin.x.0 - gamma.origin.x.0).abs() <= 1.0,
+        "expected 4th deck card ({gamma:?}) to align with column 1 ({alpha:?})"
+    );
+    assert!(
+        gamma.origin.y.0 > alpha.origin.y.0,
+        "expected 4th deck card ({gamma:?}) on second row below ({alpha:?})"
+    );
     Ok(())
 }

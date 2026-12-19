@@ -16,13 +16,15 @@ use crate::components::filter_popover::filter_popover;
 use crate::components::sidebar::{deck_of_key, search_chord};
 use crate::pages::library::{Crumb, Filter, crumbs, offers_new_card, review_counts, title_of};
 use crate::ui::{
-    button::{Variant, button, icon_button, tile},
+    button::{Variant, button, crumb_button, icon_button},
     icons::{self, IconSize},
     input::{Input, InputSubmit, InputValueChange, input},
     menu::{Entry, menu_of},
+    rows::inline_heading_button,
     size::Size,
     toggle::{ToggleVariant, toggle, toggle_group},
     tokens,
+    tooltip::tooltip,
 };
 
 /// What the header asks of its owner.
@@ -118,13 +120,9 @@ pub fn deck_header(
                 }
                 let on_action = on_action.clone();
                 let target = crumb.key.clone();
-                row = row.child(
-                    button()
-                        .variant(Variant::Ghost)
-                        .size(Size::Sm)
-                        .label(crumb.label)
-                        .on_press(move || on_action(HeaderAction::Navigate(target.clone()))),
-                );
+                row = row.child(crumb_button(crumb.label, move || {
+                    on_action(HeaderAction::Navigate(target.clone()))
+                }));
             }
             row.into_element()
         })
@@ -171,14 +169,11 @@ pub fn deck_header(
             }
             let name = title.get();
             let current = name.clone();
-            tile()
-                .label(SharedString::from(format!("Rename {name}")))
-                .on_press(move || {
-                    draft.set(current.clone().into());
-                    editing.set(true);
-                })
-                .child(big(name))
-                .into_element()
+            inline_heading_button(format!("Rename {name}"), name, move || {
+                draft.set(current.clone().into());
+                editing.set(true);
+            })
+            .into_element()
         })
     };
 
@@ -238,7 +233,8 @@ pub fn deck_header(
                     .icon(Some(SharedString::from(icon_of(mode))))
                     .accessibility_label(Some(SharedString::from(mode.label())))
                     .pressed(move || layout.get() == mode)
-                    .on_change(move |_: &bool| on_action(HeaderAction::SetView(mode))),
+                    .on_change(move |_: &bool| on_action(HeaderAction::SetView(mode)))
+                    .tooltip(tooltip().label(mode.label())),
             );
         }
         group
@@ -315,25 +311,29 @@ pub fn deck_header(
                 .icon(Lucide::Ellipsis)
                 .accessible("Deck menu")
                 .variant(Variant::Ghost)
+                .tooltip(tooltip().label("Deck menu"))
                 .on_press(|| {}),
             entries,
         )
         .into_element()
     });
 
-    view().gap_2().child(breadcrumbs).child(heading).child(
-        view()
-            .flex_row()
-            .flex_wrap()
-            .items_center()
-            .gap_1()
-            .child(primary)
-            .child(new_card)
-            .child(switcher)
-            .child(search_field)
-            .child(filter_popover(snapshot, key, filter, on_save))
-            .child(deck_menu),
-    )
+    view()
+        .gap_3()
+        .child(view().gap_1().child(breadcrumbs).child(heading))
+        .child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .child(primary)
+                .child(new_card)
+                .child(switcher)
+                .child(search_field)
+                .child(filter_popover(snapshot, key, filter, on_save))
+                .child(deck_menu),
+        )
 }
 
 /// The glyph of each layout in the switcher.

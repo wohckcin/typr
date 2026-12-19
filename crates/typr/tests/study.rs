@@ -575,8 +575,21 @@ fn the_backdrop_fills_the_window() -> Result<(), String> {
         .layout("id:review-canvas")?
         .ok_or("review-canvas missing layout")?
         .bounds;
-    let bottom = canvas.origin.y.0 + canvas.size.height.0;
-    assert!((bottom - 640.0).abs() <= 1.0, "{canvas:?}");
+    let footer = app
+        .screen()
+        .layout("id:review-footer")?
+        .ok_or("review-footer missing layout")?
+        .bounds;
+    let canvas_bottom = canvas.origin.y.0 + canvas.size.height.0;
+    let footer_bottom = footer.origin.y.0 + footer.size.height.0;
+    assert!(
+        (canvas_bottom - footer.origin.y.0).abs() <= 1.0,
+        "canvas should fill down to footer: {canvas:?} vs {footer:?}"
+    );
+    assert!(
+        (footer_bottom - 640.0).abs() <= 1.0,
+        "footer should reach the bottom of the window: {footer:?}"
+    );
     Ok(())
 }
 
@@ -604,6 +617,11 @@ fn the_hints_sit_under_the_card() -> Result<(), String> {
     assert!(
         hints.origin.y.0 >= card.origin.y.0 + card.size.height.0,
         "{hints:?} vs {card:?}"
+    );
+    let bottom_gap = 640.0 - (hints.origin.y.0 + hints.size.height.0);
+    assert!(
+        (0.0..=24.0).contains(&bottom_gap),
+        "hints should sit pinned at the bottom of the display (gap={bottom_gap}pt): {hints:?}"
     );
     let in_hints = |app: &Headless, label: &str| {
         app.screen()
@@ -1376,5 +1394,25 @@ fn cram_summary_keeps_at_most_one_inverted_primary_cta() -> Result<(), String> {
         Some(inverted_bg),
         "Back to library should restore to Variant::Inverted after saving"
     );
+    Ok(())
+}
+
+#[test]
+fn review_header_back_button_aligns_with_reading_column_and_leaves() -> Result<(), String> {
+    let mut cfg = EngineConfig::new(Root::of::<Leaving>());
+    cfg.viewport = size(px(1440.0), px(900.0));
+    let mut app = Headless::start(cfg).unwrap();
+    app.wait_for("id:review-back")?;
+    app.wait_for("id:review-card")?;
+    let back = layout_of(&app, "id:review-back")?.bounds;
+    let card = layout_of(&app, "id:review-card")?.bounds;
+    assert!(
+        (back.origin.x.0 - card.origin.x.0).abs() <= 1.0,
+        "back button left ({}) should align with review card left ({})",
+        back.origin.x.0,
+        card.origin.x.0
+    );
+    app.press("id:review-back")?;
+    app.wait_for("text:left=true")?;
     Ok(())
 }

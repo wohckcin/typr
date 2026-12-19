@@ -35,6 +35,38 @@ pub fn Surface(props: SurfaceProps) -> impl IntoElement {
     .child(props.children)
 }
 
+/// An interactive card container with a single hairline border (eliminating double-border halos),
+/// smooth hover surface wash, and focus/selected border transition.
+pub fn interactive_card(
+    chosen: impl Fn() -> bool + 'static,
+    hovered: impl Fn() -> bool + 'static,
+) -> View {
+    let base = elevation::card(
+        view()
+            .rounded(tokens::radius_card)
+            .border_1()
+            .bg(move || {
+                if hovered() {
+                    tokens::card_hover()
+                } else {
+                    tokens::card()
+                }
+            })
+            .border_color(move || {
+                if chosen() {
+                    tokens::selection()
+                } else {
+                    tokens::card_border()
+                }
+            }),
+    );
+    if reduce_motion() {
+        base
+    } else {
+        base.transition_colors().duration(motion::INSTANT)
+    }
+}
+
 /// A dashed card's props.
 #[derive(Clone, PartialEq, Props)]
 #[non_exhaustive]
@@ -76,6 +108,8 @@ pub fn DashedCard(props: DashedCardProps, cx: Scope<DashedCardEvent>) -> impl In
                 cx.emit(DashedCardEvent::Press);
             }
         })
+        .w_full()
+        .flex_1()
         .p_4()
         .items_center()
         .justify_center()

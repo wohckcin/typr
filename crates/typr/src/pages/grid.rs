@@ -17,13 +17,15 @@ pub use typr_core::schedule::{Schedule, schedule_of};
 use crate::ui::{
     button::{Variant, icon_button},
     checkbox::checkbox,
-    icons::Lucide,
+    icons::{self, IconSize, Lucide},
+    motion,
     size::Size,
     status::badge,
     surface::{self, dashed_card},
     text_view::text_view,
     toggle::toggle,
     tokens,
+    tooltip::tooltip,
 };
 
 /// The key of the trailing New card slot: no card has it, so the list's keys stay unique.
@@ -152,7 +154,7 @@ pub(crate) fn pick_box(
         let id = id.clone();
         move || id().is_some_and(|id| picked.with(|set| set.contains(&id)))
     };
-    view()
+    let box_view = view()
         .opacity(move || {
             if shown() || picked.with(|set| !set.is_empty()) {
                 1.0_f32
@@ -160,8 +162,13 @@ pub(crate) fn pick_box(
                 0.0_f32
             }
         })
-        .focus_within(|s| s.opacity(1.0_f32))
-        .child(
+        .focus_within(|s| s.opacity(1.0_f32));
+    let box_view = if reduce_motion() {
+        box_view
+    } else {
+        box_view.transition_opacity().duration(motion::INSTANT)
+    };
+    box_view.child(
             checkbox()
                 .compact(true)
                 .label(name)
@@ -280,10 +287,16 @@ fn slot(
     dynamic(move || {
         if is_new.get() {
             let new = handlers.new.clone();
-            dashed_card()
-                .label("New card")
-                .icon(Some(Lucide::Plus.into()))
-                .on_press(move || new())
+            view()
+                .w_full()
+                .h_full()
+                .min_h(tokens::tile_min_height())
+                .child(
+                    dashed_card()
+                        .label("New card")
+                        .icon(Some(Lucide::Plus.into()))
+                        .on_press(move || new()),
+                )
                 .into_element()
         } else {
             tile_cell(tiles, at, chosen, picked, handlers.clone()).into_element()
@@ -372,13 +385,9 @@ fn tile_cell(
     let named = move || -> SharedString { embed::plain(&preview()).into() };
     // The keyboard's card wears a ring, by identity so a filter or a reorder cannot move it to a
     // different card at the same position.
-    let ring = move || {
+    let is_chosen = move || {
         let chosen_id = chosen.get();
-        if tile.with(|t| t.as_ref().is_some_and(|t| chosen_id == Some(t.id))) {
-            tokens::selection()
-        } else {
-            tokens::background()
-        }
+        tile.with(|t| t.as_ref().is_some_and(|t| chosen_id == Some(t.id)))
     };
     // shortcut: a long preview is guessed from its text, since its height is known only once
     // drawn; replace with a measured overflow when the text view reports one.
@@ -388,28 +397,57 @@ fn tile_cell(
     };
     let preview_box = view()
         .relative()
+        .pr_6()
         .max_h(tokens::tile_preview_max_height())
         .overflow_hidden()
         .child(text_view().source(preview))
         .child(dynamic(move || {
             fades().then(|| {
+                let surface_fill = if hovered.get() {
+                    tokens::card_hover
+                } else {
+                    tokens::card
+                };
                 view()
                     .absolute()
                     .bottom_0()
                     .left_0()
                     .right_0()
-                    .child(view().h_1().bg(tokens::card().opacity(0.3)))
-                    .child(view().h_1().bg(tokens::card().opacity(0.6)))
-                    .child(view().h_2().bg(tokens::card().opacity(0.9)))
+                    .child(view().h_1().bg(move || surface_fill().opacity(0.3)))
+                    .child(view().h_1().bg(move || surface_fill().opacity(0.6)))
+                    .child(view().h_2().bg(move || surface_fill().opacity(0.9)))
             })
         }));
     // Hidden until the pointer or the keyboard is on it, but always in the tree: a control that is
     // not drawn still has to be reachable by Tab and by a screen reader.
-    let shown = move || {
-        let chosen_id = chosen.get();
-        hovered.get() || tile.with(|t| t.as_ref().is_some_and(|t| chosen_id == Some(t.id)))
+    let shown = move || hovered.get() || is_chosen();
+    let status_row = view()
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .min_h(Size::Sm.min_height())
+        .opacity(move || if shown() { 0.0_f32 } else { 1.0_f32 })
+        .focus_within(|s| s.opacity(0.0_f32))
+        .child(
+            text(schedule)
+                .text_xs()
+                .text_color(tokens::muted_foreground),
+        )
+        .child(dynamic(move || {
+            both().then(|| {
+                icons::labeled_icon(Lucide::ArrowLeftRight, IconSize::Sm, "Both ways")
+                    .test_id("tile-both-ways")
+                    .text_color(tokens::muted_foreground)
+            })
+        }));
+    let status_row = if reduce_motion() {
+        status_row
+    } else {
+        status_row.transition_opacity().duration(motion::INSTANT)
     };
     let quick = view()
+        .absolute()
+        .inset(tokens::flush())
         .flex_row()
         .items_center()
         .justify_between()
@@ -434,6 +472,7 @@ fn tile_cell(
                         .size(Size::Sm)
                         .icon(Lucide::Pencil)
                         .accessible(spoken("Edit", preview))
+                        .tooltip(tooltip().label("Edit"))
                         .on_press(edit),
                 )
                 .child(
@@ -452,6 +491,7 @@ fn tile_cell(
                             let verb = if pinned() { "Unpin" } else { "Pin" };
                             spoken(verb, preview)()
                         })
+                        .tooltip(tooltip().label(move || if pinned() { "Unpin" } else { "Pin" }))
                         .on_press(pin),
                 )
                 .child(
@@ -460,71 +500,77 @@ fn tile_cell(
                         .size(Size::Sm)
                         .icon(Lucide::Trash)
                         .accessible(spoken("Trash", preview))
+                        .tooltip(tooltip().label("Trash"))
                         .on_press(trash),
                 ),
         );
+    let quick = if reduce_motion() {
+        quick
+    } else {
+        quick
+            .translate_y(move || tokens::points(if shown() { 0.0 } else { motion::RISE }))
+            .transition_opacity()
+            .transition_transform()
+            .duration(motion::INSTANT)
+            .ease_out()
+    };
+    let footer_slot = view()
+        .relative()
+        .w_full()
+        .min_h(Size::Sm.min_height())
+        .child(status_row)
+        .child(quick);
     view()
         .relative()
+        .h_full()
         .on_mouse_enter(move |_: &MouseEvent| hovered.set(true))
         .on_mouse_leave(move |_: &MouseEvent| hovered.set(false))
-        .rounded(tokens::radius_card)
-        .border_1()
-        .border_color(ring)
         .child(
-            surface::surface().p_3().child(
-                view()
-                    .gap_2()
-                    .child(
-                        crate::ui::button::tile()
-                            .label(named)
-                            .on_press(press)
-                            .on_shift_press(shift_press)
-                            .child(
-                                view()
-                                    .gap_2()
-                                    .child(preview_box)
-                                    .child(dynamic(move || {
-                                        if !pinned() {
-                                            return view().into_element();
-                                        }
-                                        badge().label("Pinned").into_element()
-                                    }))
-                                    .child(dynamic(move || {
-                                        let n = hidden();
-                                        if n == 0 {
-                                            return view().into_element();
-                                        }
-                                        let label = if n == 1 {
-                                            "1 hidden side".to_owned()
-                                        } else {
-                                            format!("{n} hidden sides")
-                                        };
-                                        text(label)
-                                            .text_xs()
-                                            .text_color(tokens::muted_foreground)
-                                            .into_element()
-                                    }))
-                                    .child(dynamic(move || tag_row().into_element())),
-                            ),
-                    )
-                    .child(
-                        view()
-                            .flex_row()
-                            .items_center()
-                            .gap_2()
-                            .child(
-                                text(schedule)
-                                    .text_xs()
-                                    .text_color(tokens::muted_foreground),
-                            )
-                            .child(dynamic(move || {
-                                both().then(|| {
-                                    text("⇄").text_xs().text_color(tokens::muted_foreground)
-                                })
-                            })),
-                    )
-                    .child(quick),
-            ),
+            surface::interactive_card(is_chosen, move || hovered.get())
+                .p_3()
+                .h_full()
+                .min_h(tokens::tile_min_height())
+                .justify_between()
+                .gap_2()
+                .child(
+                    crate::ui::button::tile()
+                        .label(named)
+                        .hover_fill(false)
+                        .on_press(press)
+                        .on_shift_press(shift_press)
+                        .child(
+                            view()
+                                .gap_2()
+                                .child(preview_box)
+                                .child(dynamic(move || {
+                                    if !pinned() {
+                                        return view().into_element();
+                                    }
+                                    view()
+                                        .flex_row()
+                                        .items_center()
+                                        .child(badge().label("Pinned"))
+                                        .into_element()
+                                }))
+                                .child(dynamic(move || {
+                                    let n = hidden();
+                                    if n == 0 {
+                                        return view().into_element();
+                                    }
+                                    let label = if n == 1 {
+                                        "1 hidden side".to_owned()
+                                    } else {
+                                        format!("{n} hidden sides")
+                                    };
+                                    text(label)
+                                        .text_xs()
+                                        .text_color(tokens::muted_foreground)
+                                        .into_element()
+                                }))
+                                .child(dynamic(move || tag_row().into_element())),
+                        ),
+                )
+                .child(footer_slot),
         )
         // In the tile's corner rather than the schedule row, so while hidden it leaves no gap there.
         .child(view().absolute().top_0().right_0().p_2().child(pick_box(

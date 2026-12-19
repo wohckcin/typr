@@ -10,13 +10,16 @@ use typr_core::model::{DayActivity, Id, Snapshot};
 use typr_core::session::Queue;
 use typr_core::time::{DAY_MS, study_day};
 
+use crate::keymap::{Command, Surface};
+use crate::pages::study::hint_label;
 use crate::ui::{
     button::{Variant, button, tile},
+    motion,
     progress::{ProgressTone, progress},
     select::{SelectItem, select},
     size::Size,
     status::{badge, empty},
-    surface::surface,
+    surface::{interactive_card, surface},
     tokens,
     tooltip::tooltip,
 };
@@ -39,6 +42,7 @@ pub struct DeckProgress {
     pub name: String,
     pub due: usize,
     pub new_cards: usize,
+    pub total_cards: usize,
     pub learned: u32,
     pub total_prompts: u32,
     pub mastery_pct: f32,
@@ -85,6 +89,7 @@ pub struct YearHeatmap {
 pub enum DashboardAction {
     ReviewDue,
     StudyNew,
+    NewCard,
     ReviewDeck { id: Id, queue: Queue },
     OpenDeck(Id),
     SelectYear(i32),
@@ -99,6 +104,20 @@ pub fn intensity_level(reviews: u32) -> u8 {
         16..=30 => 3,
         _ => 4,
     }
+}
+
+/// Computes `(cell_size, cell_gap)` for a `week_count`-column heatmap inside `available_width`.
+/// Returns the compact `(12.0, 2.0)` pitch when narrow so [`snapped_heatmap_width`] continues to
+/// snap cleanly; expands evenly up to `15pt` cells with a `3pt` gap once the full year fits.
+pub fn heatmap_cell_metrics(available_width: f32, week_count: usize) -> (f32, f32) {
+    let min_full_width = (week_count as f32) * 14.0 - 2.0;
+    if week_count == 0 || !available_width.is_finite() || available_width < min_full_width {
+        return (12.0, 2.0);
+    }
+    let gap = 3.0_f32;
+    let total_gaps = week_count.saturating_sub(1) as f32 * gap;
+    let cell = ((available_width - total_gaps) / week_count as f32).clamp(12.0, 15.0);
+    (cell, gap)
 }
 
 /// Snaps a narrow heatmap scroll viewport down to whole `14pt` week-column boundaries
@@ -232,15 +251,16 @@ pub fn compute_deck_progress(snapshot: &Snapshot, now_ms: i64) -> Vec<DeckProgre
 
             let mut due = 0usize;
             let mut new_cards = 0usize;
+            let mut total_cards = 0usize;
             let mut learned = 0u32;
             let mut total_prompts = 0u32;
 
             for card in &snapshot.cards {
-                if card.archived
-                    || card.trashed_at.is_some()
-                    || card.prompts == 0
-                    || !live_subtree.contains(&card.deck)
-                {
+                if card.archived || card.trashed_at.is_some() || !live_subtree.contains(&card.deck) {
+                    continue;
+                }
+                total_cards += 1;
+                if card.prompts == 0 {
                     continue;
                 }
                 total_prompts = total_prompts.saturating_add(card.prompts);
@@ -264,6 +284,7 @@ pub fn compute_deck_progress(snapshot: &Snapshot, now_ms: i64) -> Vec<DeckProgre
                 name: deck.name.clone(),
                 due,
                 new_cards,
+                total_cards,
                 learned,
                 total_prompts,
                 mastery_pct,
@@ -359,6 +380,36 @@ fn day_to_date(day_epoch_ms: i64) -> Option<Date> {
         .map(OffsetDateTime::date)
 }
 
+fn weekday_label(weekday: time::Weekday) -> &'static str {
+    match weekday {
+        time::Weekday::Monday => "Mon",
+        time::Weekday::Tuesday => "Tue",
+        time::Weekday::Wednesday => "Wed",
+        time::Weekday::Thursday => "Thu",
+        time::Weekday::Friday => "Fri",
+        time::Weekday::Saturday => "Sat",
+        time::Weekday::Sunday => "Sun",
+    }
+}
+
+fn format_iso_date(date: Date) -> String {
+    format!(
+        "{:04}-{:02}-{:02}",
+        date.year(),
+        u8::from(date.month()),
+        date.day()
+    )
+}
+
+fn format_header_date(date: Date) -> String {
+    format!(
+        "{}, {} {}",
+        weekday_label(date.weekday()),
+        month_label(date.month()),
+        date.day()
+    )
+}
+
 fn month_label(month: Month) -> &'static str {
     match month {
         Month::January => "Jan",
@@ -406,7 +457,8 @@ fn archived_deck_ids(snapshot: &Snapshot) -> HashSet<Id> {
         .collect()
 }
 
-/// Renders the Home Dashboard: Today's stats strip, year activity heatmap, and deck progress grid.
+/// Renders the Home Dashboard: page header, Today's stats strip, year activity heatmap, and
+/// equal-column deck progress grid.
 #[allow(clippy::too_many_arguments)]
 pub fn dashboard(
     snapshot: Signal<Snapshot>,
@@ -418,6 +470,9 @@ pub fn dashboard(
     offset_ms: i64,
     on_action: impl Fn(DashboardAction) + Clone + 'static,
 ) -> impl IntoElement {
+    let heatmap_avail_width = signal(None::<f32>);
+    let deck_grid_width = signal(None::<f32>);
+
     scroll().flex_1().bg(tokens::background()).child(
         view().w_full().items_center().child(
             view()
@@ -438,26 +493,82 @@ pub fn dashboard(
                     let selected_year = year.get();
                     let is_closed = closed.get();
 
+                    let today_anchor_ms = study_day(now, offset_ms) * DAY_MS;
+                    let today = day_to_date(today_anchor_ms);
+                    let today_date = today.map(format_iso_date);
+                    let header_date = today.map(format_header_date).unwrap_or_default();
+
                     let stats = compute_stats(&snap, &act, avail, now, offset_ms);
                     let current_year = current_study_year(now, offset_ms);
                     let years = available_years(&act, current_year);
                     let heatmap = build_year_heatmap(selected_year, &act);
                     let decks = compute_deck_progress(&snap, now);
 
+                    let on_new_card = on_action.clone();
+                    let new_card_chord =
+                        hint_label(Surface::Library, Command::NewCard).map(SharedString::from);
+                    let empty_first_run = !is_closed
+                        && stats.due_today == 0
+                        && stats.new_available == 0
+                        && stats.reviewed_today == 0;
+                    let page_header = view()
+                        .w_full()
+                        .flex_row()
+                        .flex_wrap()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            text("Home")
+                                .text_size(tokens::deck_title_size())
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(tokens::foreground),
+                        )
+                        .child(
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .gap_3()
+                                .child(
+                                    text(header_date)
+                                        .text_sm()
+                                        .text_color(tokens::muted_foreground),
+                                )
+                                .child(
+                                    button()
+                                        .variant(if empty_first_run {
+                                            Variant::Inverted
+                                        } else {
+                                            Variant::Default
+                                        })
+                                        .size(Size::Sm)
+                                        .label("New card")
+                                        .tooltip(
+                                            tooltip().label("New card").chord(new_card_chord),
+                                        )
+                                        .disabled(is_closed)
+                                        .on_press(move || on_new_card(DashboardAction::NewCard)),
+                                ),
+                        );
+
                     view()
                         .w_full()
                         .gap_6()
+                        .child(page_header)
                         .child(stats_strip(&stats, is_closed, on_action.clone()))
                         .child(heatmap_section(
                             &heatmap,
                             &years,
                             selected_year,
+                            today_date,
+                            heatmap_avail_width,
                             on_action.clone(),
                         ))
                         .child(deck_progress_section(
                             &decks,
                             stats.new_available,
                             is_closed,
+                            deck_grid_width,
                             on_action.clone(),
                         ))
                         .into_element()
@@ -471,11 +582,17 @@ fn plural<'a>(count: usize, singular: &'a str, plural: &'a str) -> &'a str {
 }
 
 fn heatmap_cell_box(level: u8) -> View {
-    view()
+    let cell = view()
         .w(tokens::heatmap_cell_size())
         .h(tokens::heatmap_cell_size())
         .rounded(tokens::heatmap_cell_radius())
-        .bg(move || tokens::heatmap_level(level))
+        .bg(move || tokens::heatmap_level(level));
+    if level == 0 {
+        cell.border_1()
+            .border_color(move || tokens::card_border().opacity(0.45))
+    } else {
+        cell
+    }
 }
 
 fn stats_strip(
@@ -503,6 +620,8 @@ fn stats_strip(
 
     let review_enabled = !closed && stats.due_today > 0;
     let new_enabled = !closed && stats.new_available > 0;
+    let due_chord = hint_label(Surface::Library, Command::StartDueSession).map(SharedString::from);
+    let new_chord = hint_label(Surface::Library, Command::StartNewSession).map(SharedString::from);
 
     view()
         .flex_row()
@@ -528,6 +647,7 @@ fn stats_strip(
                     })
                     .size(Size::Sm)
                     .label("Review")
+                    .tooltip(tooltip().label("Review due").chord(due_chord))
                     .disabled(!review_enabled)
                     .on_press(move || on_due(DashboardAction::ReviewDue)),
             ),
@@ -544,6 +664,7 @@ fn stats_strip(
                     })
                     .size(Size::Sm)
                     .label("Study new")
+                    .tooltip(tooltip().label("Study new").chord(new_chord))
                     .disabled(!new_enabled)
                     .on_press(move || on_new(DashboardAction::StudyNew)),
             ),
@@ -574,7 +695,13 @@ fn stat_card(header: &'static str, value: String, footer: impl IntoElement) -> i
                             .text_color(tokens::foreground),
                     ),
             )
-            .child(footer),
+            .child(
+                view()
+                    .min_h(Size::Sm.min_height())
+                    .flex_row()
+                    .items_center()
+                    .child(footer),
+            ),
     )
 }
 
@@ -582,6 +709,8 @@ fn heatmap_section(
     heatmap: &YearHeatmap,
     years: &[i32],
     selected_year: i32,
+    today_date: Option<String>,
+    avail_width: Signal<Option<f32>>,
     on_action: impl Fn(DashboardAction) + Clone + 'static,
 ) -> impl IntoElement {
     let summary = format!(
@@ -590,10 +719,25 @@ fn heatmap_section(
         plural(heatmap.total_reviews as usize, "review", "reviews"),
         heatmap.year
     );
+    let active_days = heatmap
+        .weeks
+        .iter()
+        .flatten()
+        .filter(|cell| cell.date.is_some() && cell.reviews > 0)
+        .count();
     let items: Vec<SelectItem> = years
         .iter()
         .map(|y| SelectItem::new(y.to_string(), y.to_string()))
         .collect();
+
+    let week_count = heatmap.weeks.len();
+    let months = heatmap.months.clone();
+    let metrics = computed(move || heatmap_cell_metrics(avail_width.get().unwrap_or(0.0), week_count));
+    let snapped_width = computed(move || {
+        avail_width
+            .get()
+            .and_then(|width| snapped_heatmap_width(width, week_count, &months))
+    });
 
     let header = view()
         .flex_row()
@@ -629,11 +773,7 @@ fn heatmap_section(
                 }),
         );
 
-    let mut weekday_gutter = view()
-        .w(tokens::heatmap_weekday_width())
-        .flex_shrink_0()
-        .gap(tokens::heatmap_cell_gap())
-        .child(view().h(tokens::heatmap_month_height()));
+    let mut weekday_rows = view().gap(move || tokens::points(metrics.get().1));
     for row in 0..7 {
         let label = match row {
             1 => Some("Mon"),
@@ -641,23 +781,39 @@ fn heatmap_section(
             5 => Some("Fri"),
             _ => None,
         };
-        let mut slot = view().h(tokens::heatmap_cell_size()).justify_center();
+        let mut slot = view()
+            .h(move || tokens::points(metrics.get().0))
+            .justify_center();
         if let Some(day) = label {
             slot = slot.child(text(day).text_xs().text_color(tokens::muted_foreground));
         }
-        weekday_gutter = weekday_gutter.child(slot);
+        weekday_rows = weekday_rows.child(slot);
     }
+    let weekday_gutter = view()
+        .w(tokens::heatmap_weekday_width())
+        .flex_shrink_0()
+        .gap_1()
+        .child(view().h(tokens::heatmap_month_height()))
+        .child(weekday_rows);
 
     let mut month_strip = view()
         .relative()
         .h(tokens::heatmap_month_height())
-        .w(tokens::heatmap_column_offset(heatmap.weeks.len()));
+        .style_with(move |s| {
+            let (cell, gap) = metrics.get();
+            let width = (week_count as f32) * (cell + gap) - gap;
+            s.w(tokens::points(width.max(0.0)))
+        });
     for marker in &heatmap.months {
+        let col = marker.col;
         month_strip = month_strip.child(
             view()
                 .absolute()
-                .left(tokens::heatmap_column_offset(marker.col))
                 .top(tokens::flush())
+                .style_with(move |s| {
+                    let (cell, gap) = metrics.get();
+                    s.left(tokens::points(col as f32 * (cell + gap)))
+                })
                 .child(
                     text(marker.label)
                         .text_xs()
@@ -668,53 +824,69 @@ fn heatmap_section(
 
     let mut grid = view()
         .flex_row()
-        .gap(tokens::heatmap_cell_gap())
+        .gap(move || tokens::points(metrics.get().1))
         .test_id("heatmap-grid");
     for week in &heatmap.weeks {
-        let mut col = view().gap(tokens::heatmap_cell_gap());
+        let mut col = view().gap(move || tokens::points(metrics.get().1));
         for cell in week {
             let cell_view = match (&cell.date, &cell.tooltip) {
                 (Some(date), Some(tip)) => {
                     let tip = tip.clone();
-                    heatmap_cell_box(cell.level)
+                    let is_today = today_date.as_deref() == Some(date.as_str());
+                    let is_future = today_date
+                        .as_deref()
+                        .is_some_and(|today| date.as_str() > today);
+                    let level = cell.level;
+                    let mut box_view = view()
+                        .w(move || tokens::points(metrics.get().0))
+                        .h(move || tokens::points(metrics.get().0))
+                        .rounded(tokens::heatmap_cell_radius())
+                        .bg(move || tokens::heatmap_level(level))
+                        .border_1();
+                    box_view = if is_today {
+                        box_view.border_color(tokens::ring)
+                    } else if level == 0 {
+                        box_view.border_color(move || tokens::card_border().opacity(0.45))
+                    } else {
+                        box_view.border_color(move || tokens::heatmap_level(level))
+                    };
+                    if is_future {
+                        box_view = box_view.opacity(0.45_f32);
+                    }
+                    let box_view = box_view
+                        .hover(|s| {
+                            s.border_1()
+                                .border_color(move || tokens::foreground().opacity(0.55))
+                        })
                         .test_id(&format!("heatmap-{date}"))
                         .accessible(true)
                         .label(tip.clone())
-                        .tooltip(tooltip().label(tip).delay(300.0))
+                        .tooltip(tooltip().label(tip).delay(120.0));
+                    if reduce_motion() {
+                        box_view
+                    } else {
+                        box_view.transition_colors().duration(motion::INSTANT)
+                    }
                 }
                 _ => view()
-                    .w(tokens::heatmap_cell_size())
-                    .h(tokens::heatmap_cell_size()),
+                    .w(move || tokens::points(metrics.get().0))
+                    .h(move || tokens::points(metrics.get().0)),
             };
             col = col.child(cell_view);
         }
         grid = grid.child(col);
     }
 
-    let avail_width = signal(None::<f32>);
-    let week_count = heatmap.weeks.len();
-    let months = heatmap.months.clone();
-    let snapped_width = computed(move || {
-        avail_width
-            .get()
-            .and_then(|width| snapped_heatmap_width(width, week_count, &months))
-    });
-
     let heatmap_scroll = scroll()
         .horizontal()
         .w_full()
         .test_id("heatmap-scroll")
-        .child(
-            view()
-                .gap(tokens::heatmap_cell_gap())
-                .child(month_strip)
-                .child(grid),
-        );
+        .child(view().gap_1().child(month_strip).child(grid));
 
     let heatmap_row = view()
         .flex_row()
         .w_full()
-        .gap(tokens::heatmap_cell_gap())
+        .gap_2()
         .child(weekday_gutter)
         .child(
             view()
@@ -740,17 +912,36 @@ fn heatmap_section(
                 ),
         );
 
-    let mut legend = view()
+    let mut swatches = view().flex_row().items_center().gap_1();
+    for level in 0..=4 {
+        swatches = swatches.child(heatmap_cell_box(level));
+    }
+    let active_summary = if active_days > 0 {
+        text(format!(
+            "{active_days} active {}",
+            plural(active_days, "day", "days")
+        ))
+        .text_xs()
+        .text_color(tokens::muted_foreground)
+    } else {
+        text("").text_xs().text_color(tokens::muted_foreground)
+    };
+    let footer = view()
         .flex_row()
         .flex_wrap()
         .items_center()
-        .justify_end()
-        .gap(tokens::heatmap_cell_gap())
-        .child(text("Less").text_xs().text_color(tokens::muted_foreground));
-    for level in 0..=4 {
-        legend = legend.child(heatmap_cell_box(level));
-    }
-    legend = legend.child(text("More").text_xs().text_color(tokens::muted_foreground));
+        .justify_between()
+        .gap_2()
+        .child(active_summary)
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(text("Less").text_xs().text_color(tokens::muted_foreground))
+                .child(swatches)
+                .child(text("More").text_xs().text_color(tokens::muted_foreground)),
+        );
 
     surface()
         .w_full()
@@ -758,13 +949,14 @@ fn heatmap_section(
         .test_id("activity-heatmap")
         .child(header)
         .child(heatmap_row)
-        .child(legend)
+        .child(footer)
 }
 
 fn deck_progress_section(
     decks: &[DeckProgress],
     new_available: usize,
     closed: bool,
+    grid_width: Signal<Option<f32>>,
     on_action: impl Fn(DashboardAction) + Clone + 'static,
 ) -> impl IntoElement {
     let section = view().w_full().gap_3().test_id("deck-progress-grid").child(
@@ -777,73 +969,101 @@ fn deck_progress_section(
         return section.child(empty().message("No decks yet"));
     }
 
-    let mut grid = view().flex_row().flex_wrap().gap_3();
-    for deck in decks {
-        let deck_id = deck.id;
-        let hovered = signal(false);
-        let on_open = on_action.clone();
-        let on_review = on_action.clone();
-        let review_disabled =
-            closed || (deck.due == 0 && (deck.new_cards == 0 || new_available == 0));
-        let review_queue = if deck.due > 0 { Queue::Due } else { Queue::New };
+    let decks_owned = decks.to_vec();
+    let grid = view()
+        .w_full()
+        .on_layout(move |bounds: &Bounds<Points>| {
+            let width = bounds.size.width.0;
+            if width > 0.0
+                && grid_width
+                    .get_untracked()
+                    .is_none_or(|prev| (prev - width).abs() > 0.5)
+            {
+                grid_width.set(Some(width));
+            }
+        })
+        .child(dynamic(move || {
+            let cols = tokens::deck_grid_columns(grid_width.get().unwrap_or(900.0)).max(1);
+            let mut rows = view().w_full().gap_3();
+            for chunk in decks_owned.chunks(cols) {
+                let mut row = view().w_full().flex_row().gap_3();
+                for deck in chunk {
+                    row = row.child(
+                        view()
+                            .flex_1()
+                            .min_w_0()
+                            .child(deck_card(deck, new_available, closed, on_action.clone())),
+                    );
+                }
+                for _ in chunk.len()..cols {
+                    row = row.child(view().flex_1().min_w_0());
+                }
+                rows = rows.child(row);
+            }
+            rows.into_element()
+        }));
 
-        let review_button = view()
-            .opacity(move || if hovered.get() { 1.0_f32 } else { 0.0_f32 })
-            .focus_within(|s| s.opacity(1.0_f32))
-            .child(
-                button()
-                    .variant(Variant::Ghost)
-                    .size(Size::Sm)
-                    .label("Review")
-                    .accessible(Some(SharedString::from(format!("Review {}", deck.name))))
-                    .disabled(review_disabled)
-                    .on_press(move || {
-                        on_review(DashboardAction::ReviewDeck {
-                            id: deck_id,
-                            queue: review_queue,
-                        });
-                    }),
+    section.child(grid)
+}
+
+fn deck_card(
+    deck: &DeckProgress,
+    new_available: usize,
+    closed: bool,
+    on_action: impl Fn(DashboardAction) + Clone + 'static,
+) -> impl IntoElement {
+    let deck_id = deck.id;
+    let hovered = signal(false);
+    let on_open = on_action.clone();
+    let on_review = on_action;
+    let is_studyable = deck.total_prompts > 0;
+    let review_disabled =
+        !is_studyable || closed || (deck.due == 0 && (deck.new_cards == 0 || new_available == 0));
+    let review_queue = if deck.due > 0 { Queue::Due } else { Queue::New };
+    let mastery_complete =
+        is_studyable && deck.learned == deck.total_prompts && deck.due == 0;
+    let progress_tone = if mastery_complete {
+        ProgressTone::Success
+    } else {
+        ProgressTone::Strong
+    };
+
+    let title = text(deck.name.clone())
+        .text_sm()
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(tokens::foreground)
+        .truncate();
+    let title_row = if review_disabled {
+        view().w_full().min_w_0().child(title)
+    } else {
+        view().w_full().min_w_0().pr_16().child(title)
+    };
+
+    let mut top = view().w_full().gap_2().child(title_row);
+    if is_studyable && (deck.due > 0 || deck.new_cards > 0) {
+        let mut badges = view().flex_row().flex_wrap().items_center().gap_2();
+        if deck.due > 0 {
+            badges = badges.child(
+                text(format!("{} due", deck.due))
+                    .text_xs()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(tokens::link),
             );
-
-        let header = view()
-            .flex_row()
-            .items_center()
-            .justify_between()
-            .gap_2()
-            .child(
-                tile()
-                    .label(format!("Open {}", deck.name))
-                    .on_press(move || on_open(DashboardAction::OpenDeck(deck_id)))
-                    .flex_1()
-                    .min_w_0()
-                    .child(
-                        text(deck.name.clone())
-                            .text_sm()
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(tokens::foreground)
-                            .truncate(),
-                    ),
-            )
-            .child(review_button);
-
-        let mut top = view().gap_2().child(header);
-        if deck.due > 0 || deck.new_cards > 0 {
-            let mut badges = view().flex_row().flex_wrap().gap_1();
-            if deck.due > 0 {
-                badges = badges.child(badge().label(format!("{} due", deck.due)));
-            }
-            if deck.new_cards > 0 {
-                badges = badges.child(badge().label(format!("{} new", deck.new_cards)));
-            }
-            top = top.child(badges);
         }
+        if deck.new_cards > 0 {
+            badges = badges.child(badge().label(format!("{} new", deck.new_cards)));
+        }
+        top = top.child(badges);
+    }
 
-        let bottom = view()
+    let bottom = if is_studyable {
+        view()
+            .w_full()
             .gap_2()
             .child(
                 progress()
                     .value(deck.mastery_pct)
-                    .tone(ProgressTone::Strong)
+                    .tone(progress_tone)
                     .accessibility_label(Some(SharedString::from(format!(
                         "{} progress",
                         deck.name
@@ -853,25 +1073,80 @@ fn deck_progress_section(
                 text(format!("{}/{} learned", deck.learned, deck.total_prompts))
                     .text_xs()
                     .text_color(tokens::muted_foreground),
-            );
-
-        let card = surface()
+            )
+    } else {
+        let caption = if deck.total_cards == 0 {
+            "Empty".to_owned()
+        } else {
+            format!(
+                "{} {}",
+                deck.total_cards,
+                plural(deck.total_cards, "note", "notes")
+            )
+        };
+        view()
             .w_full()
-            .h_full()
-            .justify_between()
-            .gap_3()
-            .on_mouse_enter(move |_: &MouseEvent| hovered.set(true))
-            .on_mouse_leave(move |_: &MouseEvent| hovered.set(false))
-            .child(top)
-            .child(bottom);
+            .child(text(caption).text_xs().text_color(tokens::muted_foreground))
+    };
 
-        grid = grid.child(
-            view()
-                .flex_1()
-                .min_w(tokens::deck_card_min_width())
-                .child(card),
+    let mut card = interactive_card(|| false, move || hovered.get())
+        .relative()
+        .w_full()
+        .h_full()
+        .on_mouse_enter(move |_: &MouseEvent| hovered.set(true))
+        .on_mouse_leave(move |_: &MouseEvent| hovered.set(false))
+        .child(
+            tile()
+                .hover_fill(false)
+                .label(format!("Open {}", deck.name))
+                .on_press(move || on_open(DashboardAction::OpenDeck(deck_id)))
+                .w_full()
+                .h_full()
+                .p_4()
+                .justify_between()
+                .gap_3()
+                .child(top)
+                .child(bottom),
         );
+
+    if is_studyable {
+        let review_btn = button()
+            .variant(Variant::Ghost)
+            .size(Size::Sm)
+            .label("Review")
+            .accessible(Some(SharedString::from(format!("Review {}", deck.name))))
+            .disabled(review_disabled)
+            .on_press(move || {
+                on_review(DashboardAction::ReviewDeck {
+                    id: deck_id,
+                    queue: review_queue,
+                });
+            });
+        let review_wrap = if review_disabled {
+            view()
+                .absolute()
+                .top_0()
+                .right_0()
+                .p_3()
+                .opacity(0.0_f32)
+                .child(review_btn)
+        } else {
+            let wrap = view()
+                .absolute()
+                .top_0()
+                .right_0()
+                .p_3()
+                .opacity(move || if hovered.get() { 1.0_f32 } else { 0.0_f32 })
+                .focus_within(|s| s.opacity(1.0_f32))
+                .child(review_btn);
+            if reduce_motion() {
+                wrap
+            } else {
+                wrap.transition_opacity().duration(motion::INSTANT)
+            }
+        };
+        card = card.child(review_wrap);
     }
 
-    section.child(grid)
+    card
 }

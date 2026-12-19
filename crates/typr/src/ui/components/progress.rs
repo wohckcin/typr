@@ -16,6 +16,8 @@ pub enum ProgressTone {
     Strong,
     /// Overdue or warning fill (`tokens::progress_fill_red`).
     Danger,
+    /// Completed mastery fill (`tokens::success`).
+    Success,
 }
 
 /// Props for [`Progress`].
@@ -44,6 +46,7 @@ pub fn Progress(props: ProgressProps) -> impl IntoElement {
         ProgressTone::Muted => tokens::progress_fill(),
         ProgressTone::Strong => tokens::progress_fill_strong(),
         ProgressTone::Danger => tokens::progress_fill_red(),
+        ProgressTone::Success => tokens::success(),
     };
     base_progress()
         .value(props.value)

@@ -164,13 +164,13 @@
       "sidebar-accent": "#1c1f22",
       "sidebar-accent-foreground": "#e6edf3",
       "sidebar-border": "#2e3135",
-      "chart-1": "#282c32",
+      "chart-1": "#16191e",
       "chart-2": "#0e4429",
       "chart-3": "#006d32",
       "chart-4": "#26a641",
       "chart-5": "#39d353",
 
-      "chrome": "#0c0e11",
+      "chrome": "#131519",
       "canvas": "#0c0e11",
       "pane": "#0d1117",
       "pane-border": "#2e3135",
@@ -246,8 +246,8 @@
       "switch-off": "#63686e",
       "switch-on": "#1c6be0",
 
-      "sidebar-hover": "#15181b",
-      "sidebar-selected": "#1e2126",
+      "sidebar-hover": "#1c1f25",
+      "sidebar-selected": "#252930",
 
       "glass-hover": "rgba(230, 237, 243, 0.06)",
       "glass-pressed": "rgba(230, 237, 243, 0.12)",
