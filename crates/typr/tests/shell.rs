@@ -246,6 +246,115 @@ fn the_modal_splits_the_source_and_preview_evenly_and_keeps_the_toolbar_on_one_r
     Ok(())
 }
 
+/// Height of the source editor inside `source-pane` (field-table slot, source editor, toolbar).
+fn source_editor_height(app: &Headless) -> Result<f32, String> {
+    let nodes = app.screen().layout_nodes();
+    let pane = nodes
+        .iter()
+        .find(|node| node.test_id.as_deref() == Some("source-pane"))
+        .ok_or("no view with test id source-pane")?;
+    let mut children: Vec<_> = nodes.iter().filter(|node| node.parent == pane.id).collect();
+    children.sort_by(|a, b| a.bounds.origin.y.0.total_cmp(&b.bounds.origin.y.0));
+    if children.len() != 3 {
+        return Err(format!(
+            "expected 3 direct children in source-pane (fields, editor, toolbar), found {}",
+            children.len()
+        ));
+    }
+    Ok(children[1].bounds.size.height.0)
+}
+
+#[test]
+fn the_modal_source_editor_stays_visible_in_edit_mode() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = library_on_disk("modal-edit-height");
+    unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
+    let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    app.set_viewport(Size {
+        width: px(960.0),
+        height: px(640.0),
+    })?;
+    open_all_cards(&mut app)?;
+    app.wait_for("gato")?;
+    app.press("role:button[gato]")?;
+    app.wait_for("role:button[Close]")?;
+    app.press("role:button[Edit]")?;
+    app.settle();
+    let height = source_editor_height(&app)?;
+    assert!(
+        height >= 200.0,
+        "source editor collapsed in Edit mode: height={height}pt"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_modal_source_editor_stays_visible_on_a_new_empty_card() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = library_on_disk("modal-new-card-height");
+    unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
+    let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    app.set_viewport(Size {
+        width: px(960.0),
+        height: px(640.0),
+    })?;
+    open_all_cards(&mut app)?;
+    app.wait_for("role:button[New card] >> nth=0")?;
+    app.press("role:button[New card] >> nth=0")?;
+    app.wait_for("role:button[Close]")?;
+    app.settle();
+    let height = source_editor_height(&app)?;
+    assert!(
+        height >= 200.0,
+        "source editor collapsed on a new empty card: height={height}pt"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_modal_source_editor_keeps_a_usable_height_on_a_short_card() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = std::env::temp_dir().join(format!("typr-shell-short-height-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let db = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();
+    let deck = match db.apply(
+        &typr_core::store::Command::CreateDeck {
+            parent: None,
+            name: "Spanish".to_owned(),
+        },
+        0,
+    ) {
+        Ok(typr_core::store::Outcome::Deck(id)) => id,
+        other => panic!("deck: {other:?}"),
+    };
+    db.apply(
+        &typr_core::store::Command::CreateCard {
+            deck,
+            markdown: "Hello".to_owned(),
+        },
+        0,
+    )
+    .unwrap();
+    unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
+    let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    app.set_viewport(Size {
+        width: px(960.0),
+        height: px(640.0),
+    })?;
+    open_all_cards(&mut app)?;
+    app.wait_for("Hello")?;
+    app.press("role:button[Hello]")?;
+    app.wait_for("role:button[Close]")?;
+    app.settle();
+    let height = source_editor_height(&app)?;
+    assert!(
+        height >= 200.0,
+        "source editor squeezed on a short card: height={height}pt"
+    );
+    Ok(())
+}
+
 /// The source pane's width is within 10% of the preview pane's.
 fn assert_even_split(app: &Headless) -> Result<(), String> {
     let (source, preview) = (

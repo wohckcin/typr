@@ -738,6 +738,12 @@ pub fn editor_narrow_source_min_height() -> Points {
     px(120.0)
 }
 
+/// Minimum height of the source editor when its container has no height of its own, as in the
+/// modal dialog or inline notebook editor (`220pt`).
+pub fn editor_source_min_height() -> Points {
+    px(220.0)
+}
+
 /// The Column view's list pane at first (`280pt`).
 pub fn column_list_width() -> Points {
     px(280.0)

@@ -545,7 +545,7 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
             pane
         };
         let table_template = table_template.clone();
-        let source = source_editor::editor(
+        let source = source_editor::editor_with_min_height(
             draft,
             move |text: &str| {
                 cx.emit(EditorEvent::Draft(CardText {
@@ -553,6 +553,11 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
                 }))
             },
             Some(&source_handle),
+            if stacked {
+                tokens::editor_narrow_source_min_height()
+            } else {
+                tokens::editor_source_min_height()
+            },
         );
         let source_slot = if stacked {
             view()
