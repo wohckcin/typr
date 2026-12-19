@@ -54,7 +54,7 @@ The agent checks for relevant skills before any task. Mandatory workflows, not s
 ## Prerequisites
 
 - [mise](https://mise.jdx.dev), which installs the pinned tools: Rust `1.100.1` with `rustfmt` and
-  `clippy`, and the `nsh` CLI `0.10.0`, all from `mise.toml`.
+  `clippy`, and the `nsh` CLI `0.10.1`, all from `mise.toml`.
 
   ```sh
   mise install     # Rust and nsh, at the versions mise.toml pins
