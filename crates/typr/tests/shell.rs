@@ -2610,7 +2610,7 @@ fn a_tile_toggle_sets_the_cards_reverse_and_not_the_decks() -> Result<(), String
     for _ in 0..40 {
         if cards_on_disk(&root)[0].reverse == Some(true) {
             assert_eq!(decks_on_disk(&root)[0].reverse, None);
-            app.wait_for("⇄")?;
+            app.wait_for("id:tile-both-ways")?;
             return Ok(());
         }
         std::thread::sleep(std::time::Duration::from_millis(50));

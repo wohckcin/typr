@@ -418,9 +418,12 @@ pub fn sidebar(state: Sidebar, act: impl Fn(&Action) + Clone + 'static) -> impl 
     // One dynamic for every section: one owner for the rows, so a row's controls and the name
     // field are not rebuilt under a nested owner that the next render disposes.
     .child(
-        scroll()
-            .flex_1()
-            .child(view().px_2().py_0p5().child(sections_view(state, act.clone()))),
+        scroll().flex_1().child(
+            view()
+                .px_2()
+                .py_0p5()
+                .child(sections_view(state, act.clone())),
+        ),
     )
     .child(view().px_2().child(footer(state, act)))
 }
@@ -465,7 +468,12 @@ fn group_tree(
     if matches!(group, Group::Decks | Group::Views) {
         rows = rows
             .overlay_trailing(true)
-            .active_trailing(move || state.menu_open_row.get().or_else(|| state.hovered_row.get()))
+            .active_trailing(move || {
+                state
+                    .menu_open_row
+                    .get()
+                    .or_else(|| state.hovered_row.get())
+            })
             .on_hover_change(move |ev: &crate::ui::tree::TreeValueChange| {
                 state.hovered_row.set(ev.value.clone());
             })
@@ -713,8 +721,8 @@ fn naming_row(state: Sidebar, group: Group, act: impl Fn(&Action) + Clone + 'sta
 /// The foot of the column, which does not scroll: a compact Rex-style utility bar for Settings,
 /// Archived and Trash, any refusal notice, and, when the library is closed, the state saying so.
 fn footer(state: Sidebar, act: impl Fn(&Action) + Clone + 'static) -> impl IntoElement {
-    let settings_chord =
-        chord_of(Surface::Library, Command::Settings).map(|chord| SharedString::from(chord.to_string()));
+    let settings_chord = chord_of(Surface::Library, Command::Settings)
+        .map(|chord| SharedString::from(chord.to_string()));
     let utility_bar = dynamic(move || {
         let utilities = state.items.with(|items| {
             items

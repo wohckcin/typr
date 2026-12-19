@@ -256,7 +256,8 @@ pub fn compute_deck_progress(snapshot: &Snapshot, now_ms: i64) -> Vec<DeckProgre
             let mut total_prompts = 0u32;
 
             for card in &snapshot.cards {
-                if card.archived || card.trashed_at.is_some() || !live_subtree.contains(&card.deck) {
+                if card.archived || card.trashed_at.is_some() || !live_subtree.contains(&card.deck)
+                {
                     continue;
                 }
                 total_cards += 1;
@@ -543,9 +544,7 @@ pub fn dashboard(
                                         })
                                         .size(Size::Sm)
                                         .label("New card")
-                                        .tooltip(
-                                            tooltip().label("New card").chord(new_card_chord),
-                                        )
+                                        .tooltip(tooltip().label("New card").chord(new_card_chord))
                                         .disabled(is_closed)
                                         .on_press(move || on_new_card(DashboardAction::NewCard)),
                                 ),
@@ -732,7 +731,8 @@ fn heatmap_section(
 
     let week_count = heatmap.weeks.len();
     let months = heatmap.months.clone();
-    let metrics = computed(move || heatmap_cell_metrics(avail_width.get().unwrap_or(0.0), week_count));
+    let metrics =
+        computed(move || heatmap_cell_metrics(avail_width.get().unwrap_or(0.0), week_count));
     let snapped_width = computed(move || {
         avail_width
             .get()
@@ -988,12 +988,12 @@ fn deck_progress_section(
             for chunk in decks_owned.chunks(cols) {
                 let mut row = view().w_full().flex_row().gap_3();
                 for deck in chunk {
-                    row = row.child(
-                        view()
-                            .flex_1()
-                            .min_w_0()
-                            .child(deck_card(deck, new_available, closed, on_action.clone())),
-                    );
+                    row = row.child(view().flex_1().min_w_0().child(deck_card(
+                        deck,
+                        new_available,
+                        closed,
+                        on_action.clone(),
+                    )));
                 }
                 for _ in chunk.len()..cols {
                     row = row.child(view().flex_1().min_w_0());
@@ -1020,8 +1020,7 @@ fn deck_card(
     let review_disabled =
         !is_studyable || closed || (deck.due == 0 && (deck.new_cards == 0 || new_available == 0));
     let review_queue = if deck.due > 0 { Queue::Due } else { Queue::New };
-    let mastery_complete =
-        is_studyable && deck.learned == deck.total_prompts && deck.due == 0;
+    let mastery_complete = is_studyable && deck.learned == deck.total_prompts && deck.due == 0;
     let progress_tone = if mastery_complete {
         ProgressTone::Success
     } else {

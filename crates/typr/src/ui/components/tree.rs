@@ -297,9 +297,7 @@ fn row(
     let has_badge = meta.badge.is_some();
     if overlay_trailing && !has_badge {
         let active_pad = is_active_trailing.clone();
-        title_slot = title_slot.style_with(move |s| {
-            if active_pad() { s.pr(px(24.0)) } else { s }
-        });
+        title_slot = title_slot.style_with(move |s| if active_pad() { s.pr(px(24.0)) } else { s });
     }
     content = content.child(title_slot);
     let trailing_renderer = trailing.get();
@@ -382,23 +380,18 @@ pub fn Tree(props: TreeProps, cx: Scope<TreeEvent>) -> impl IntoElement {
         .render_item(move |entry: &TreeEntry| {
             let meta = row_meta.with_untracked(|m| m.get(&entry.id).cloned().unwrap_or_default());
             let leave_id = entry.id.clone();
-            row(
-                entry,
-                meta,
-                &row_props,
-                move |next| match next {
-                    Some(id) => {
-                        hovered.set(Some(id.clone()));
-                        cx.emit(TreeEvent::HoverChange(TreeValueChange { value: Some(id) }));
+            row(entry, meta, &row_props, move |next| match next {
+                Some(id) => {
+                    hovered.set(Some(id.clone()));
+                    cx.emit(TreeEvent::HoverChange(TreeValueChange { value: Some(id) }));
+                }
+                None => {
+                    if hovered.with_untracked(|h| h.as_ref() == Some(&leave_id)) {
+                        hovered.set(None);
+                        cx.emit(TreeEvent::HoverChange(TreeValueChange { value: None }));
                     }
-                    None => {
-                        if hovered.with_untracked(|h| h.as_ref() == Some(&leave_id)) {
-                            hovered.set(None);
-                            cx.emit(TreeEvent::HoverChange(TreeValueChange { value: None }));
-                        }
-                    }
-                },
-            )
+                }
+            })
         })
         .on_selected_change(move |id: &SharedString| {
             cx.emit(TreeEvent::ValueChange(TreeValueChange {

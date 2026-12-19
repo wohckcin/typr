@@ -29,11 +29,11 @@ pub fn child_decks_strip(
             } else {
                 format!("{} cards", deck.cards)
             };
-            let mut meta = view().flex_row().items_center().gap_1().child(
-                text(count)
-                    .text_xs()
-                    .text_color(tokens::muted_foreground),
-            );
+            let mut meta = view()
+                .flex_row()
+                .items_center()
+                .gap_1()
+                .child(text(count).text_xs().text_color(tokens::muted_foreground));
             if deck.due > 0 {
                 meta = meta
                     .child(text("·").text_xs().text_color(tokens::muted_foreground))

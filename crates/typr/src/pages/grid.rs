@@ -169,16 +169,16 @@ pub(crate) fn pick_box(
         box_view.transition_opacity().duration(motion::INSTANT)
     };
     box_view.child(
-            checkbox()
-                .compact(true)
-                .label(name)
-                .checked(checked)
-                .on_change(move |_: &bool| {
-                    if let Some(id) = id() {
-                        toggle_picked(picked, id);
-                    }
-                }),
-        )
+        checkbox()
+            .compact(true)
+            .label(name)
+            .checked(checked)
+            .on_change(move |_: &bool| {
+                if let Some(id) = id() {
+                    toggle_picked(picked, id);
+                }
+            }),
+    )
 }
 
 /// `list`, keeping the row `index` reads (the chosen card's) in view: scrolled to the nearer edge

@@ -51,15 +51,13 @@ fn probe(open: bool) -> impl IntoElement {
             view()
                 .w(typr::ui::tokens::sidebar_width())
                 .h_full()
-                .child(sidebar(
-            state,
-            move |action: &Action| {
-                last.set(format!("{action:?}"));
-                if let Action::Select(key) = action {
-                    state.select(key);
-                }
-            },
-        )))
+                .child(sidebar(state, move |action: &Action| {
+                    last.set(format!("{action:?}"));
+                    if let Action::Select(key) = action {
+                        state.select(key);
+                    }
+                })),
+        )
         .child(text(move || format!("selected={}", state.selected_text())))
         .child(text(move || format!("last={}", last.get())))
         .child(
@@ -520,15 +518,13 @@ fn Views() -> impl IntoElement {
             view()
                 .w(typr::ui::tokens::sidebar_width())
                 .h_full()
-                .child(sidebar(
-            state,
-            move |action: &Action| {
-                last.set(format!("{action:?}"));
-                if let Action::Select(key) = action {
-                    state.select(key);
-                }
-            },
-        )))
+                .child(sidebar(state, move |action: &Action| {
+                    last.set(format!("{action:?}"));
+                    if let Action::Select(key) = action {
+                        state.select(key);
+                    }
+                })),
+        )
         .child(text(move || format!("last={}", last.get())))
 }
 
@@ -775,20 +771,19 @@ fn TrashedFooterProbe() -> impl IntoElement {
             view()
                 .w(typr::ui::tokens::sidebar_width())
                 .h_full()
-                .child(sidebar(
-            state,
-            move |action: &Action| {
-                last.set(format!("{action:?}"));
-                if let Action::Select(key) = action {
-                    state.select(key);
-                }
-            },
-        )))
+                .child(sidebar(state, move |action: &Action| {
+                    last.set(format!("{action:?}"));
+                    if let Action::Select(key) = action {
+                        state.select(key);
+                    }
+                })),
+        )
         .child(text(move || format!("last={}", last.get())))
 }
 
 #[test]
-fn compact_footer_bar_aligns_on_one_row_and_keeps_trash_count_inside_target() -> Result<(), String> {
+fn compact_footer_bar_aligns_on_one_row_and_keeps_trash_count_inside_target() -> Result<(), String>
+{
     let mut config = EngineConfig::new(Root::of::<TrashedFooterProbe>());
     config.viewport = size(px(960.0), px(640.0));
     let mut app = Headless::start(config).unwrap();
@@ -812,10 +807,7 @@ fn compact_footer_bar_aligns_on_one_row_and_keeps_trash_count_inside_target() ->
     let row_y = settings_btn.bounds.origin.y.0;
     let row_h = settings_btn.bounds.size.height.0;
     assert!((row_h - 32.0).abs() < 0.5, "footer height {row_h} != 32pt");
-    for (name, btn) in [
-        ("Archived", &archived_btn),
-        ("Trash", &trash_btn),
-    ] {
+    for (name, btn) in [("Archived", &archived_btn), ("Trash", &trash_btn)] {
         assert!(
             (btn.bounds.origin.y.0 - row_y).abs() < 0.5,
             "{name} y {} differs from Settings y {row_y}",
@@ -887,13 +879,11 @@ fn AlignmentSpinesProbe() -> impl IntoElement {
         ],
         true,
     );
-    view()
-        .flex_row()
-        .child(
-            view()
-                .w(typr::ui::tokens::sidebar_width())
-                .child(sidebar(state, |_: &Action| {})),
-        )
+    view().flex_row().child(
+        view()
+            .w(typr::ui::tokens::sidebar_width())
+            .child(sidebar(state, |_: &Action| {})),
+    )
 }
 
 #[test]

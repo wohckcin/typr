@@ -346,7 +346,8 @@ fn foldered_and_flat_trees_share_the_same_leading_spine() -> Result<(), String> 
         .layout("id:tree-chevron:folder")?
         .ok_or("missing layout for id:tree-chevron:folder")?;
     assert!(
-        chevron.bounds.origin.x.0 >= folder_label.bounds.origin.x.0 + folder_label.bounds.size.width.0,
+        chevron.bounds.origin.x.0
+            >= folder_label.bounds.origin.x.0 + folder_label.bounds.size.width.0,
         "folder chevron {:?} must sit to the right of label {:?}",
         chevron.bounds,
         folder_label.bounds
