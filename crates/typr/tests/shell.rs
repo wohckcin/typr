@@ -4982,6 +4982,28 @@ fn deck_header_uses_icon_breadcrumb_and_keycap_search() -> Result<(), String> {
     app.wait_for("role:button[Spanish]")?;
     app.wait_for("text:Search cards")?;
 
+    let home_btn = app
+        .screen()
+        .layout("role:button[Home]")?
+        .ok_or("missing Home breadcrumb button")?;
+    let home_icon = app
+        .screen()
+        .layout("id:crumb-icon:Home")?
+        .ok_or("missing Home breadcrumb icon")?;
+    assert_eq!(home_icon.bounds.size.width.0, 14.0);
+    assert_eq!(home_icon.bounds.size.height.0, 14.0);
+    assert!(
+        home_icon.bounds.origin.x.0 >= home_btn.bounds.origin.x.0 - 0.5
+            && home_icon.bounds.origin.x.0 + home_icon.bounds.size.width.0
+                < home_btn.bounds.origin.x.0 + home_btn.bounds.size.width.0,
+        "home icon {home_icon:?} should sit beside Home label inside {home_btn:?}"
+    );
+    assert_eq!(
+        app.screen().count("id:crumb-icon:Spanish")?,
+        0,
+        "non-home crumbs should not show an icon"
+    );
+
     assert_eq!(
         app.screen().count("text:›")?,
         0,

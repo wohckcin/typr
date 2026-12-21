@@ -561,11 +561,21 @@ pub fn action(
 /// Flush-leading quiet breadcrumb link button so parent crumbs align directly with the deck title
 /// spine instead of being inset by standard button padding.
 pub fn crumb_button(
+    icon: Option<icons::Icon>,
     label: impl Into<SharedString>,
     on_press: impl Fn() + 'static,
 ) -> impl IntoElement {
+    let label = label.into();
+    let leading = icon.map(|glyph| {
+        icons::icon(glyph, IconSize::Sm)
+            .flex_shrink_0()
+            .test_id(&format!("crumb-icon:{label}"))
+    });
     base_button()
         .on_press(on_press)
+        .flex_row()
+        .items_center()
+        .gap_1()
         .px_0()
         .py(px(2.0))
         .rounded(tokens::radius_field())
@@ -575,7 +585,8 @@ pub fn crumb_button(
         .hover(|s| s.text_color(tokens::foreground))
         .active(|s| s.text_color(tokens::foreground))
         .focus_visible(tokens::focus_ring)
-        .child(text(label.into()).text_sm())
+        .children(leading)
+        .child(text(label).text_sm())
 }
 
 #[cfg(test)]

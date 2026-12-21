@@ -162,7 +162,7 @@ base element owns the keyboard model, the states it reports and what a screen re
 | Card source, embeds | `editor`, `text_view` | `ui/components/editor.rs`, `ui/components/text_view` |
 | Dialogs, menus, popovers, toasts | `dialog`, `menu`, `popover`, `toast` | `ui/components/dialog.rs`, `ui/components/menu.rs`, `ui/components/popover.rs`, `ui/components/toast.rs`, `ui/components/status.rs` |
 | Progress indicators and tooltips | `progress`, `tooltip` | `ui/components/progress.rs`, `ui/components/tooltip.rs` |
-| Deck header | `28pt` bold title, Lucide `ChevronRight` breadcrumbs, `Search cards` with trailing `/` keycap, toolbar and centered `ToggleVariant::Segment` view tabs | `components/deck_header.rs` |
+| Deck header | `28pt` bold title, Lucide `House` home breadcrumb and `ChevronRight` separators, `Search cards` with trailing `/` keycap, toolbar and centered `ToggleVariant::Segment` view tabs | `components/deck_header.rs` |
 | Filter & Sort popover | `popover` over `select` and `input` | `components/filter_popover.rs` |
 | Child decks | tiles with a `2pt` stacked rim | `components/child_decks.rs` |
 | Selection bar | the app's buttons in a floating pill | `components/selection_bar.rs` |

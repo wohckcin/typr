@@ -110,19 +110,36 @@ pub fn deck_header(
                             .text_color(tokens::muted_foreground),
                     );
                 }
+                let is_home = crumb.key.as_ref() == "home";
                 if at == last {
-                    row = row.child(
+                    row = row.child(if is_home {
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap_1()
+                            .text_color(tokens::muted_foreground)
+                            .child(
+                                icons::icon(Lucide::House, IconSize::Sm)
+                                    .flex_shrink_0()
+                                    .test_id("crumb-icon:Home"),
+                            )
+                            .child(text(crumb.label).text_sm())
+                            .into_element()
+                    } else {
                         text(crumb.label)
                             .text_sm()
-                            .text_color(tokens::muted_foreground),
-                    );
+                            .text_color(tokens::muted_foreground)
+                            .into_element()
+                    });
                     continue;
                 }
                 let on_action = on_action.clone();
                 let target = crumb.key.clone();
-                row = row.child(crumb_button(crumb.label, move || {
-                    on_action(HeaderAction::Navigate(target.clone()))
-                }));
+                row = row.child(crumb_button(
+                    is_home.then_some(Lucide::House),
+                    crumb.label,
+                    move || on_action(HeaderAction::Navigate(target.clone())),
+                ));
             }
             row.into_element()
         })
