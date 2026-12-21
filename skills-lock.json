@@ -1,8 +1,8 @@
 {
   "skills": {
     "nsh": {
-      "commit": "d30879d785464af44cded70d23922170f54f1d47",
-      "computedHash": "d127f3b8eeac5f73cc3d36a97d2278e9ffc6a8e016a03b38b72640f775e7bad1",
+      "commit": "d2835312c0e2d4f201bb246bdb6609f7dd0b579c",
+      "computedHash": "c1634c9f968d6b54bdbfbe2dc882514f6e1d1047526f340cc4abc1f81a8a7f9a",
       "skillPath": "skills/nsh/SKILL.md",
       "source": "longbridge/nsh",
       "sourceType": "github"
