@@ -120,8 +120,10 @@ recognise with a message naming what it found, and SHALL leave the library uncha
 
 ### Requirement: Text formats import and export
 
-The system SHALL export a deck's cards as CSV with a documented header and as Markdown with the
-separator and hidden-text syntax preserved, and SHALL import a CSV whose header names the columns into a
+The system SHALL export a deck's cards as CSV with a documented header and as Markdown that holds each
+card after a `<!-- typr:card -->` line with its separator and hidden-text syntax preserved, SHALL import
+that Markdown with every card whole, SHALL split a Markdown file without that line on blank lines, and
+SHALL import a CSV whose header names the columns into a
 chosen deck, mapping sides, tags and fields.
 
 #### Scenario: A CSV round trip keeps the sides
@@ -133,6 +135,18 @@ chosen deck, mapping sides, tags and fields.
 
 - **WHEN** a card with a separator and a hidden-text group is exported to Markdown
 - **THEN** the file holds `---` and `{{1::…}}` verbatim, and importing it reproduces the same prompts
+
+#### Scenario: A Markdown round trip keeps cards whole
+
+- **WHEN** cards holding blank lines, or a line reading `<!-- typr:card -->`, are exported to Markdown and
+  the file is imported, with LF or CRLF endings
+- **THEN** each card arrives once with the same text, its line endings as LF
+
+#### Scenario: A Markdown file without card lines
+
+- **WHEN** a Markdown file holding no `<!-- typr:card -->` line is imported
+- **THEN** each block between blank lines becomes a card, and a first `# ` line followed by a blank line is
+  not one
 
 #### Scenario: A CSV without a header is refused
 

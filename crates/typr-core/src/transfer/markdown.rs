@@ -1,11 +1,11 @@
 //! Markdown, one file per deck.
 //!
-//! A file starts with `# <deck name>` and holds that deck's text cards separated by a blank line
-//! pair. A card's own `---` and `{{…}}` are written verbatim, so importing the file reproduces the
-//! same prompts rather than approximating them.
+//! A file starts with `# <deck name>` and holds that deck's text cards, each after a
+//! `<!-- typr:card -->` line and followed by one newline. A card line that reads as the separator,
+//! bare or behind backslashes, is written with one more backslash, so a card holding anything comes
+//! back whole, and its own `---` and `{{…}}` are written verbatim. CRLF endings come back as LF.
 //!
-//! The separator is the one thing Markdown cannot represent: a card that itself holds a blank line
-//! would be cut in two on the way back. `.typr` and CSV carry those cards unchanged.
+//! A file with no separator line, written by hand or elsewhere, is split on blank lines.
 
 use std::path::{Path, PathBuf};
 
@@ -14,6 +14,13 @@ use crate::model::{CardKind, Id, ImportReport};
 use crate::store::{Command, Outcome};
 
 use super::target::TransferTarget;
+
+const SEPARATOR: &str = "<!-- typr:card -->";
+
+/// Whether a card line has to carry one more backslash in a file than it does in the card.
+fn reads_as_separator(line: &str) -> bool {
+    line.trim_start_matches('\\') == SEPARATOR
+}
 
 /// Write one file per deck under `target`, and answer how many cards were written.
 pub(crate) fn export(
@@ -35,18 +42,18 @@ pub(crate) fn export(
     let under = snapshot.subtree(Some(deck));
     let mut written = 0;
     for row in snapshot.decks.iter().filter(|row| under.contains(&row.id)) {
-        let cards: Vec<&str> = snapshot
+        let cards: Vec<String> = snapshot
             .cards
             .iter()
             .filter(|card| {
                 card.deck == row.id && card.trashed_at.is_none() && card.kind != CardKind::Diagram
             })
-            .map(|card| card.markdown.as_str())
+            .map(|card| escape(&card.markdown))
             .collect();
-        let mut body = format!("# {}\n\n", row.name);
-        body.push_str(&cards.join("\n\n"));
-        if !cards.is_empty() {
-            body.push('\n');
+        // A line break in a name would put lines of its own into the file.
+        let mut body = format!("# {}\n\n", row.name.replace(['\r', '\n'], " "));
+        for card in &cards {
+            body.push_str(&format!("{SEPARATOR}\n{card}\n"));
         }
         let file = free_name(target, &file_name(&row.name));
         std::fs::write(&file, body).map_err(|source| StoreError::Write {
@@ -76,21 +83,14 @@ pub(crate) fn import(
         .strip_prefix('\u{feff}')
         .unwrap_or(&text)
         .replace("\r\n", "\n");
-    let body = match text.find('\n') {
-        Some(end)
-            if text[..end].trim_start().starts_with("# ")
-                && (text[end + 1..].is_empty() || text[end + 1..].starts_with('\n')) =>
-        {
-            &text[end + 1..]
-        }
-        None if text.trim_start().starts_with("# ") => "",
-        _ => text.as_str(),
+    let cards = if text.split('\n').any(|line| line == SEPARATOR) {
+        separated(&text)
+    } else {
+        blocks(&text)
     };
-
-    let cards: Vec<&str> = body
-        .split("\n\n")
-        .map(|block| block.trim_matches(['\n', '\r']))
-        .filter(|block| !block.trim().is_empty())
+    let cards: Vec<String> = cards
+        .into_iter()
+        .filter(|card| !card.trim().is_empty())
         .collect();
     if cards.is_empty() {
         return Err(StoreError::Malformed {
@@ -101,13 +101,7 @@ pub(crate) fn import(
 
     let mut report = ImportReport::default();
     for markdown in cards {
-        let outcome = db.staged(
-            &Command::CreateCard {
-                deck,
-                markdown: markdown.to_string(),
-            },
-            now_ms,
-        )?;
+        let outcome = db.staged(&Command::CreateCard { deck, markdown }, now_ms)?;
         if !matches!(outcome, Outcome::Card(_)) {
             return Err(StoreError::Malformed {
                 path: source.to_path_buf(),
@@ -117,6 +111,56 @@ pub(crate) fn import(
         report.cards += 1;
     }
     Ok(report)
+}
+
+fn escape(markdown: &str) -> String {
+    // CRLF first: import reads it as LF, which would bare a separator line that ended in one.
+    let lines: Vec<String> = markdown
+        .replace("\r\n", "\n")
+        .split('\n')
+        .map(|line| {
+            if reads_as_separator(line) {
+                format!("\\{line}")
+            } else {
+                line.to_string()
+            }
+        })
+        .collect();
+    lines.join("\n")
+}
+
+/// The cards of a file that marks them. What precedes the first mark is the heading.
+fn separated(text: &str) -> Vec<String> {
+    let mut cards: Vec<Vec<&str>> = Vec::new();
+    for line in text.strip_suffix('\n').unwrap_or(text).split('\n') {
+        if line == SEPARATOR {
+            cards.push(Vec::new());
+        } else if let Some(card) = cards.last_mut() {
+            card.push(if reads_as_separator(line) {
+                &line[1..]
+            } else {
+                line
+            });
+        }
+    }
+    cards.into_iter().map(|lines| lines.join("\n")).collect()
+}
+
+/// The cards of a file without marks: the blocks between blank lines, after a deck heading.
+fn blocks(text: &str) -> Vec<String> {
+    let body = match text.find('\n') {
+        Some(end)
+            if text[..end].trim_start().starts_with("# ")
+                && (text[end + 1..].is_empty() || text[end + 1..].starts_with('\n')) =>
+        {
+            &text[end + 1..]
+        }
+        None if text.trim_start().starts_with("# ") => "",
+        _ => text,
+    };
+    body.split("\n\n")
+        .map(|block| block.trim_matches(['\n', '\r']).to_string())
+        .collect()
 }
 
 /// A deck name that is safe as a file name on every desktop the app runs on.

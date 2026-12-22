@@ -477,3 +477,92 @@ fn a_headingless_markdown_file_keeps_a_first_card_that_starts_with_a_hash() {
     cards.sort();
     assert_eq!(cards, ["# not a heading\nbody", "second card"]);
 }
+
+/// Export a deck holding `cards` to Markdown, pass the file through `edit`, and import it into another.
+fn through_markdown(name: &str, cards: &[&str], edit: fn(String) -> String) -> Vec<String> {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let mut db = open(&dir.path().join("typr.sqlite3"));
+    let from = deck(&mut db, None, name);
+    for markdown in cards {
+        card(&mut db, from, markdown);
+    }
+    let folder = dir.path().join("markdown");
+    db.apply(
+        &Command::ExportMarkdown {
+            deck: from,
+            target: folder.clone(),
+        },
+        NOW,
+    )
+    .expect("the export");
+    let source = std::fs::read_dir(&folder)
+        .expect("the export folder")
+        .next()
+        .expect("one file")
+        .expect("a readable entry")
+        .path();
+    let text = std::fs::read_to_string(&source).expect("the exported file");
+    std::fs::write(&source, edit(text)).expect("the edited file");
+    let into = deck(&mut db, None, "Copy");
+    db.apply(&Command::ImportMarkdown { deck: into, source }, NOW)
+        .expect("the import");
+    let mut imported: Vec<_> = db.snapshot().expect("the library").cards;
+    imported.retain(|card| card.deck == into);
+    imported.sort_by_key(|card| card.id);
+    imported.into_iter().map(|card| card.markdown).collect()
+}
+
+fn round_trips(cards: &[&str]) {
+    assert_eq!(through_markdown("Notes", cards, |text| text), cards);
+}
+
+#[test]
+fn a_card_with_blank_lines_round_trips() {
+    round_trips(&["# a heading\n\nfirst paragraph\n\n\nsecond", "another card"]);
+}
+
+#[test]
+fn one_card_with_a_blank_line_round_trips() {
+    round_trips(&["# a heading\n\nbody"]);
+}
+
+#[test]
+fn a_card_holding_the_separator_round_trips() {
+    round_trips(&[
+        "<!-- typr:card -->",
+        "a\n<!-- typr:card -->\n\\<!-- typr:card -->\n\\\\<!-- typr:card -->\nb",
+    ]);
+}
+
+#[test]
+fn leading_and_trailing_blank_lines_round_trip() {
+    round_trips(&["\n\nfront\n\n", "\nback\n"]);
+}
+
+#[test]
+fn a_markdown_file_with_crlf_endings_round_trips() {
+    let cards = ["one\n\ntwo", "<!-- typr:card -->\nthree"];
+    let imported = through_markdown("Notes", &cards, |text| text.replace('\n', "\r\n"));
+    assert_eq!(imported, cards);
+}
+
+#[test]
+fn a_card_with_crlf_endings_is_not_cut_at_its_separator_line() {
+    let cards = ["one\r\n<!-- typr:card -->\r\ntwo"];
+    let imported = through_markdown("Notes", &cards, |text| text);
+    assert_eq!(imported, ["one\n<!-- typr:card -->\ntwo"]);
+}
+
+#[test]
+fn a_deck_name_cannot_add_a_card() {
+    let imported = through_markdown("Notes\n<!-- typr:card -->\nstray", &["only"], |text| text);
+    assert_eq!(imported, ["only"]);
+}
+
+#[test]
+fn a_file_without_separators_splits_on_blank_lines() {
+    let imported = through_markdown("Notes", &["only"], |_| {
+        "# Notes\n\nfirst\nstill first\n\n\nsecond\n".to_string()
+    });
+    assert_eq!(imported, ["first\nstill first", "second"]);
+}
