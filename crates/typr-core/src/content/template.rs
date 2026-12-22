@@ -14,6 +14,8 @@
 //! Two sigils rather than one: the cloze syntax already spends `{{…}}`, and a template that had to
 //! share it could not contain hidden text.
 
+use super::scan::open_code;
+
 /// A field whose value the card supplies rather than the user. These are never stored, so a card
 /// renamed by editing its first side needs no migration.
 pub const DYNAMIC: [&str; 2] = ["Name", "Deck"];
@@ -273,6 +275,13 @@ fn write_hidden(
     if filled.ends_with('}') {
         filled.push(' ');
     }
+    // A value's open backtick would run past the end and make it code, so it closes in here.
+    if filled != inner
+        && let Some(run) = open_code(&filled).map(str::to_string)
+    {
+        filled.push(' ');
+        filled.push_str(&run);
+    }
     out.push_str(&filled);
     out.push_str("}}");
     start + len + 2
@@ -486,6 +495,16 @@ mod tests {
                 "[ … ], end",
                 "nothing of {value:?} shows"
             );
+        }
+        // A backtick left open would pair with one after the hidden text, whose end is then code.
+        for (value, hidden) in [("`a", "`a `"), ("`a` ``b", "`a` ``b ``"), ("`a`", "`a`")] {
+            let text = plain(
+                "{{1::<<Word>>}} and ``x`` `code`",
+                &pairs(&[("Word", value)]),
+            );
+            assert_eq!(text, format!("{{{{1::{hidden}}}}} and ``x`` `code`"));
+            let shape = crate::content::hidden::shape(&text);
+            assert_eq!(shape.prompt_keys(), ["cloze:1"], "{value:?} stays hidden");
         }
         let fields = pairs(&[("Word", "a}"), ("Meaning", "}b")]);
         assert_eq!(plain("{{<<Word>><<Meaning>>}}", &fields), "{{a} }b}}");

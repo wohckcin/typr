@@ -92,6 +92,14 @@ fn marker_of(trimmed: &str) -> Option<&'static str> {
     }
 }
 
+/// The backticks in `line` that open code and never close it.
+pub(crate) fn open_code(line: &str) -> Option<&str> {
+    let closed = inline_code(line, 0).last().map_or(0, |range| range.end);
+    let open = closed + line[closed..].find('`')?;
+    let after = line[open..].trim_start_matches('`');
+    Some(&line[open..line.len() - after.len()])
+}
+
 /// The spans inside one line that backticks made code.
 fn inline_code(line: &str, offset: usize) -> Vec<Range<usize>> {
     let mut ranges = Vec::new();
