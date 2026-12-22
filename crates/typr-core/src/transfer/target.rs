@@ -14,6 +14,15 @@ pub(crate) trait TransferTarget {
     fn staged(&self, command: &Command, now_ms: i64) -> Result<Outcome, StoreError>;
     /// Create a card that keeps `markdown` even in a deck with a template.
     fn import_text(&self, deck: Id, markdown: &str, now_ms: i64) -> Result<Outcome, StoreError>;
+    /// Store the values a card imported with `text` came with, and let the deck's template take the
+    /// text over when it renders the same.
+    fn import_fields(
+        &self,
+        card: Id,
+        text: &str,
+        fields: &[(String, String)],
+        now_ms: i64,
+    ) -> Result<(), StoreError>;
     fn record_review(
         &self,
         card: Id,

@@ -157,8 +157,12 @@ chosen deck, mapping sides, tags and fields.
 #### Scenario: Imported text is kept under a template
 
 - **WHEN** a Markdown or CSV file is imported into a deck with a template in force
-- **THEN** each card keeps its text, and only a CSV row with a field value of its own is rendered by the
-  template
+- **THEN** each card keeps its text, and a CSV row's field values are stored beside it
+
+#### Scenario: An exported templated deck follows its template again
+
+- **WHEN** a CSV row's text is what the template in force renders from the row's field values, or is blank
+- **THEN** the card's text comes from the template and those values, and follows a later change of either
 
 #### Scenario: Imported text is kept when its deck gains a template
 

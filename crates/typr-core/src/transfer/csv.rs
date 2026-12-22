@@ -192,16 +192,9 @@ pub(crate) fn import(
                 reason: "a card command did not return a card".to_string(),
             });
         };
-        // Saving fields hands the text to the template, so blank ones leave it alone.
-        if fields.values().any(|value| !value.is_empty()) {
-            db.staged(
-                &Command::SetFields {
-                    card: id,
-                    fields: fields.into_iter().collect(),
-                },
-                now_ms,
-            )?;
-        }
+        // Without values too: a template may have words of its own and nothing filled in.
+        let fields: Vec<_> = fields.into_iter().collect();
+        db.import_fields(id, &markdown, &fields, now_ms)?;
         if !tags.is_empty() {
             db.staged(&Command::SetTags { card: id, tags }, now_ms)?;
         }

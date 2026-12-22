@@ -610,6 +610,8 @@ fn an_import_into_a_templated_deck_keeps_its_text() {
 Notes,1,[],{},tres
 Notes,1,[],"{""Word"":""""}",cuatro
 Notes,1,[],"{""Word"":""gato"",""Meaning"":""cat""}",cinco
+Notes,1,[],"{""Other"":""x""}",only copy
+Notes,0,[],"{""Word"":""gato"",""Meaning"":""cat""}",
 "#;
     std::fs::write(&csv, rows).expect("write");
     let source = markdown;
@@ -618,19 +620,80 @@ Notes,1,[],"{""Word"":""gato"",""Meaning"":""cat""}",cinco
     db.apply(&Command::ImportCsv { deck, source: csv }, NOW)
         .expect("csv");
 
-    let texts = |db: &Db| {
-        let mut cards = db.snapshot().expect("snapshot").cards;
-        cards.sort_by_key(|card| card.id);
-        cards.into_iter().map(|c| c.markdown).collect::<Vec<_>>()
+    let before = texts(&db, deck);
+    let kept = [
+        "uno\n---\none",
+        "dos",
+        "tres",
+        "cuatro",
+        "cinco",
+        "only copy",
+    ];
+    assert_eq!(before[..6], kept);
+    assert_eq!(before[6], "gato\n---\ncat", "a blank text is filled");
+    let mut cards = db.snapshot().expect("snapshot").cards;
+    cards.sort_by_key(|card| card.id);
+    let value = |card: usize, name: &str| {
+        let mut fields = cards[card].fields.iter();
+        fields.find(|(own, _)| own == name).map(|(_, v)| v.as_str())
     };
-    let before = texts(&db);
-    assert_eq!(
-        before,
-        ["uno\n---\none", "dos", "tres", "cuatro", "gato\n---\ncat"],
-        "only a card with field values follows the template"
-    );
+    assert_eq!(value(3, "Word"), Some(""), "a blank value is stored");
+    assert_eq!(value(4, "Word"), Some("gato"));
+    assert_eq!(value(5, "Other"), Some("x"));
     let name = "Español".to_string();
     db.apply(&Command::RenameDeck { id: deck, name }, NOW)
         .expect("rename");
-    assert_eq!(texts(&db), before, "and it stays kept");
+    assert_eq!(texts(&db, deck), before, "and it stays kept");
+}
+
+/// The texts of a deck's cards, oldest first.
+fn texts(db: &Db, deck: Id) -> Vec<String> {
+    let mut cards = db.snapshot().expect("snapshot").cards;
+    cards.retain(|card| card.deck == deck);
+    cards.sort_by_key(|card| card.id);
+    cards.into_iter().map(|card| card.markdown).collect()
+}
+
+#[test]
+fn a_templated_deck_round_trips_with_its_fields_in_charge() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let mut db = open(&dir.path().join("typr.sqlite3"));
+    let decks = [deck(&mut db, None, "Spanish"), deck(&mut db, None, "Copy")];
+    let set_template = |db: &Db, deck: Id, template: &str| {
+        let template = Some(template.to_string());
+        db.apply(&Command::SetDeckTemplate { deck, template }, NOW)
+            .expect("template");
+    };
+    for deck in decks {
+        set_template(&db, deck, "Say <<Word>>\n---\n<<Meaning>>");
+    }
+    let filled = card(&mut db, decks[0], "");
+    let fields = vec![
+        ("Word".to_string(), "\"gato\", or\nso".to_string()),
+        ("Meaning".to_string(), "cat".to_string()),
+    ];
+    db.apply(
+        &Command::SetFields {
+            card: filled,
+            fields,
+        },
+        NOW,
+    )
+    .expect("fields");
+    // Nothing filled: its words are the template's alone.
+    card(&mut db, decks[0], "");
+    let path = dir.path().join("deck.csv");
+    let (deck, target) = (decks[0], path.clone());
+    db.apply(&Command::ExportCsv { deck, target }, NOW)
+        .expect("export");
+    let (deck, source) = (decks[1], path);
+    db.apply(&Command::ImportCsv { deck, source }, NOW)
+        .expect("import");
+    assert_eq!(texts(&db, decks[1]), texts(&db, decks[0]));
+
+    for deck in decks {
+        set_template(&db, deck, "<<Meaning>>: <<Word>>");
+    }
+    assert_eq!(texts(&db, decks[1]), ["cat: \"gato\", or\nso", ": "]);
+    assert_eq!(texts(&db, decks[1]), texts(&db, decks[0]));
 }

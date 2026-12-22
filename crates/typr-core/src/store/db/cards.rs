@@ -145,8 +145,7 @@ impl Db {
         // A card created straight into a templated deck says what its template says, not
         // what the caller typed; its fields are empty, so it renders empty, which is the truth.
         if !typed && self.template_of(id)?.is_some() {
-            self.conn
-                .execute("UPDATE card SET typed = 0 WHERE id = ?1", params![id])?;
+            self.hand_to_template(id)?;
         }
         self.rerender(id, now_ms)?;
         self.conn.execute(
@@ -678,6 +677,44 @@ impl Db {
         now_ms: i64,
     ) -> Result<Outcome, StoreError> {
         self.require_card(card)?;
+        let changed = self.write_fields(card, fields)?;
+        self.drop_drafts(card)?;
+        // Without a template the values write nothing into the text, which stays the user's.
+        if self.template_of(card)?.is_some() {
+            self.hand_to_template(card)?;
+        }
+        self.rerender(card, now_ms)?;
+        Ok(Outcome::Changed(changed))
+    }
+
+    /// Store the values an imported card with `text` came with. Its template takes the text over
+    /// only when it renders the same, so an import never loses what a card said.
+    pub(super) fn import_fields(
+        &self,
+        card: Id,
+        text: &str,
+        fields: &[(String, String)],
+        now_ms: i64,
+    ) -> Result<(), StoreError> {
+        self.write_fields(card, fields)?;
+        if let Some((template, _from)) = self.template_of(card)? {
+            let (pairs, deck) = (self.fields_of(card)?, self.deck_name_of(card)?);
+            if template::render_card(&template, &pairs, deck.as_deref()) == text {
+                self.hand_to_template(card)?;
+            }
+        }
+        self.rerender(card, now_ms)
+    }
+
+    /// Mark a card's text as its template's to write.
+    fn hand_to_template(&self, card: Id) -> Result<(), StoreError> {
+        self.conn
+            .execute("UPDATE card SET typed = 0 WHERE id = ?1", params![card])?;
+        Ok(())
+    }
+
+    /// Replace a card's stored values, and answer how many it has now.
+    fn write_fields(&self, card: Id, fields: &[(String, String)]) -> Result<usize, StoreError> {
         self.conn
             .execute("DELETE FROM field WHERE card_id = ?1", params![card])?;
         let mut changed = 0;
@@ -692,14 +729,7 @@ impl Db {
                 params![card, name, value],
             )?;
         }
-        self.drop_drafts(card)?;
-        // Without a template the values write nothing into the text, which stays the user's.
-        if self.template_of(card)?.is_some() {
-            self.conn
-                .execute("UPDATE card SET typed = 0 WHERE id = ?1", params![card])?;
-        }
-        self.rerender(card, now_ms)?;
-        Ok(Outcome::Changed(changed))
+        Ok(changed)
     }
 
     /// Give a card its own text template and name template, or `None` to fall back for either.

@@ -207,6 +207,16 @@ impl TransferTarget for Db {
         self.create_card(deck, markdown, true, now_ms)
     }
 
+    fn import_fields(
+        &self,
+        card: Id,
+        text: &str,
+        fields: &[(String, String)],
+        now_ms: i64,
+    ) -> Result<(), StoreError> {
+        Db::import_fields(self, card, text, fields, now_ms)
+    }
+
     fn record_review(
         &self,
         card: Id,
