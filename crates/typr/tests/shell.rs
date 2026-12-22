@@ -6517,6 +6517,67 @@ fn a_refresh_that_closes_the_question_forgets_the_jump() -> Result<(), String> {
     wait_selected(&mut app, "role:treeitem[All cards]")
 }
 
+/// Refuses the save of "gato" after about a second, so a jump can be made while it runs.
+fn refuse_the_save_slowly(root: &std::path::Path) {
+    rusqlite::Connection::open(root.join("typr.sqlite3"))
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER late_no AFTER UPDATE OF markdown ON card BEGIN
+                 SELECT count(*) FROM (WITH RECURSIVE c(x) AS
+                     (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 6000000) SELECT x FROM c);
+                 SELECT RAISE(ABORT, 'nope');
+             END;",
+        )
+        .unwrap();
+}
+
+#[test]
+fn a_refused_save_forgets_the_jump_made_while_it_ran() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    for (choice, meaning) in [("Discard", "cat"), ("Save and leave", "feline")] {
+        let root = fields_on_disk("jump-in-refused-save");
+        refuse_the_save_slowly(&root);
+        let mut app = edit_a_field(&root)?;
+        app.press("role:button[Save]")?;
+        jump(&mut app, "Biology")?;
+        app.wait_for(LEAVE_ASK)?;
+        app.wait_for("text:/^Not saved: .*nope/")?;
+        rusqlite::Connection::open(root.join("typr.sqlite3"))
+            .unwrap()
+            .execute_batch("DROP TRIGGER late_no")
+            .unwrap();
+        // The question is still up: its answers now lead back to the grid.
+        answer(&mut app, choice)?;
+        editor_closes(&mut app)?;
+        wait_selected(&mut app, "role:treeitem[All cards]")?;
+        drop(app);
+        assert_eq!(meaning_on_disk(&root), (meaning.to_owned(), None));
+    }
+    Ok(())
+}
+
+#[test]
+fn a_refused_save_forgets_a_jump_whose_question_is_gone() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = fields_on_disk("jump-lost-refused-save");
+    slow_down(&root, "UPDATE OF pinned ON card");
+    refuse_the_save_slowly(&root);
+    let mut app = edit_a_field(&root)?;
+    app.press("role:button[More]")?;
+    app.wait_for("Pin card")?;
+    app.press("Pin card")?;
+    app.press("role:button[Save]")?;
+    jump(&mut app, "Biology")?;
+    app.wait_for(LEAVE_ASK)?;
+    // The pin lands first and redraws the editor without its question; then the save is refused.
+    app.wait_for_gone(LEAVE_ASK, FIVE * 4)?;
+    app.wait_for("text:/^Not saved: .*nope/")?;
+    app.press("role:button[Close]")?;
+    answer(&mut app, "Discard")?;
+    editor_closes(&mut app)?;
+    wait_selected(&mut app, "role:treeitem[All cards]")
+}
+
 #[test]
 fn a_clean_editor_is_left_at_once() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());

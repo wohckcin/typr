@@ -877,7 +877,9 @@ impl EditorController {
                             }
                         }
                         Err(error) => {
-                            if leaving {
+                            // A refused save keeps the user here, so a later Close must not follow
+                            // a jump made while it ran. An open question then leads back.
+                            if done.is_open(id) {
                                 done.navigator.stayed();
                             }
                             done.save_error.set(Some(
