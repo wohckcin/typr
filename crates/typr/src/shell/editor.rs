@@ -566,7 +566,7 @@ impl EditorController {
                 let card = snapshot.cards.iter().find(|card| card.id == id);
                 card.map(|card| card.markdown.clone()).unwrap_or_default()
             });
-            return crate::pages::notebook::sides_view(&markdown).into_element();
+            return crate::pages::notebook::sides_view(&markdown, &self.attachments).into_element();
         }
         if self.inline_asked.get() != Some(id) {
             if self.editor_modal_open.get_untracked() {

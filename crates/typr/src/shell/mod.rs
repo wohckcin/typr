@@ -216,6 +216,7 @@ pub fn shell_over(
         new_available,
     );
     let sidebar_open = signal(true);
+    let attachments_dir = library.attachments.clone();
     let study_ctl = StudyController::new(
         bridge.clone(),
         snapshot_signal,
@@ -494,6 +495,7 @@ pub fn shell_over(
             let nav_delete = nav_delete.clone();
             let archive_bridge = archive_bridge.clone();
             let review_study = library_study.clone();
+            let attachments_dir = attachments_dir.clone();
             let open_deck = move |id: Id| state.select(&format!("deck:{id}").into());
             let restore_deck = {
                 let bridge = archive_bridge.clone();
@@ -564,6 +566,7 @@ pub fn shell_over(
                 let table_open = editor_open.clone();
                 let notebook_nav = nav_delete.clone();
                 let notebook_insert = insert_card.clone();
+                let notebook_root = attachments_dir.clone();
                 let grid_view = move || {
                     let (new_card, open, delete) = (new_card.clone(), open.clone(), delete.clone());
                     let (pin_bridge, reverse_bridge) = (pin_bridge.clone(), reverse_bridge.clone());
@@ -608,6 +611,7 @@ pub fn shell_over(
                     notebook(
                         cards,
                         selection,
+                        notebook_root.clone(),
                         move |id: Id| open.render_inline(id),
                         move |anchor: Id, below: bool| insert(anchor, below),
                         move |id: Id, up: bool| nav.shift(id, up),

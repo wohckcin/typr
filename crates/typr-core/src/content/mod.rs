@@ -9,3 +9,4 @@ pub mod template;
 
 pub(crate) mod name;
 pub(crate) mod scan;
+pub use scan::code_ranges;

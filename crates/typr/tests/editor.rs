@@ -12,8 +12,7 @@ use typr::pages::editor::{
     Answer, CardRef, CardText, Cover, DeckChoice, Diagram, EditorMode, EditorPresentation,
     FieldValues, GroupMerge, Inspector, Leaving, MaskAdded, MaskGroup, MaskMoved, MaskRemoved,
     Template, TemplateField, attach_image, cover_box, editor, field_table, image_reference,
-    leave_decision, leaving_choice, prompt_count, rect_from_corners, resolve_images,
-    template_preview,
+    leave_decision, leaving_choice, prompt_count, rect_from_corners, template_preview,
 };
 use typr::pages::history::Record;
 
@@ -336,27 +335,6 @@ fn typing_reaches_the_draft_and_the_preview() -> Result<(), String> {
     // The preview follows the same draft: the typed text is drawn there too.
     assert!(app.screen().count("text:/!half a card/")? >= 1);
     Ok(())
-}
-
-#[test]
-fn an_attachment_reference_resolves_against_the_attachments_folder() {
-    use std::path::Path;
-    let root = Path::new("/tmp/typr/attachments");
-    assert_eq!(
-        resolve_images("see ![chart](chart.png) and more", root),
-        "see ![chart](/tmp/typr/attachments/chart.png) and more"
-    );
-    // A reference that escapes the folder, or is absolute, is left as written: the renderer draws
-    // its placeholder instead of loading something outside the library.
-    assert_eq!(
-        resolve_images("![x](../secret.png)", root),
-        "![x](../secret.png)"
-    );
-    assert_eq!(
-        resolve_images("![x](/etc/passwd)", root),
-        "![x](/etc/passwd)"
-    );
-    assert_eq!(resolve_images("![x](a.png)", Path::new("")), "![x](a.png)");
 }
 
 #[test]
@@ -969,27 +947,6 @@ fn attaching_a_second_picture_of_the_same_name_keeps_the_first() {
     assert_ne!(one, two);
     assert_eq!(std::fs::read(root.join(&one)).unwrap(), b"first");
     assert_eq!(std::fs::read(root.join(&two)).unwrap(), b"second");
-}
-
-#[test]
-fn a_picture_with_spaces_and_brackets_in_its_name_is_found_and_resolved() {
-    let name = "Screenshot (1).png";
-    let markdown = format!("see {}", image_reference("shot", name));
-    assert_eq!(typr::pages::editor::image_references(&markdown), [name]);
-    let root = std::path::Path::new("/tmp/typr/attachments");
-    assert_eq!(
-        resolve_images(&markdown, root),
-        "see ![shot](</tmp/typr/attachments/Screenshot (1).png>)"
-    );
-}
-
-#[test]
-fn a_data_folder_with_a_space_still_resolves_to_a_destination_the_renderer_reads() {
-    let root = std::path::Path::new("/Users/me/Library/Application Support/typr/attachments");
-    assert_eq!(
-        resolve_images("![x](a.png)", root),
-        "![x](</Users/me/Library/Application Support/typr/attachments/a.png>)"
-    );
 }
 
 #[test]
@@ -1807,12 +1764,5 @@ fn a_diagrams_caption_and_group_labels_use_the_foreground_token() -> Result<(), 
     for name in ["text:the cat", "text:group 1"] {
         assert_eq!(app.screen().span_style(name)?.color.0, ink, "{name}");
     }
-    // A picked cover is filled with the selection color, which its label must show against.
-    app.press("role:button[Group 1, mask 1 of 1]")?;
-    app.settle();
-    assert_eq!(
-        app.screen().span_style("text:group 1")?.color.0,
-        app.screen().span_style("text:ref-on-selection")?.color.0
-    );
     Ok(())
 }

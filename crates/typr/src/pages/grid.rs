@@ -400,6 +400,7 @@ fn tile_cell(
         .pr_6()
         .max_h(tokens::tile_preview_max_height())
         .overflow_hidden()
+        // Not card_text: a tile is a short text preview of fixed height, so a picture shows its alt.
         .child(text_view().source(preview))
         .child(dynamic(move || {
             fades().then(|| {

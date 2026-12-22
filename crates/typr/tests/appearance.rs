@@ -181,6 +181,7 @@ fn NotebookScreen() -> impl IntoElement {
             vec![card]
         }),
         signal(None),
+        std::path::PathBuf::new(),
         |_| view().into_element(),
         |_, _| {},
         |_, _| {},
@@ -312,7 +313,12 @@ fn DiagnosticsScreen() -> impl IntoElement {
 #[component]
 fn EmbedScreen() -> impl IntoElement {
     typr::ui::tokens::install();
-    embedded("Body of the note", Vec::new(), "Note".to_owned())
+    embedded(
+        "Body of the note",
+        Vec::new(),
+        "Note".to_owned(),
+        std::path::Path::new(""),
+    )
 }
 
 #[component]

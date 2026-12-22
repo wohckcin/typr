@@ -45,7 +45,7 @@ pub(crate) fn bracket_spans<'a>(text: &'a str, open: &str, close: &str) -> Vec<B
 }
 
 /// The code regions of `markdown`: whole fenced blocks and inline backtick spans.
-pub(crate) fn code_ranges(markdown: &str) -> Vec<Range<usize>> {
+pub fn code_ranges(markdown: &str) -> Vec<Range<usize>> {
     let mut ranges = Vec::new();
     let mut offset = 0;
     let mut fence: Option<Fence> = None;

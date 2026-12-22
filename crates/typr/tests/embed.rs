@@ -1,6 +1,8 @@
 //! Card embeds: an embed draws the other card's body set apart, a missing card is named, and a card
 //! that embeds itself draws a marker rather than its own text.
 
+use std::path::Path;
+
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
@@ -20,20 +22,26 @@ fn Note() -> impl IntoElement {
         "Before ![[Photosynthesis]] after",
         cards(),
         "Note".to_owned(),
+        Path::new(""),
     )
 }
 
 #[component]
 fn Missing() -> impl IntoElement {
     typr::ui::tokens::install();
-    embedded("See ![[Nowhere]] here", cards(), "Note".to_owned())
+    embedded(
+        "See ![[Nowhere]] here",
+        cards(),
+        "Note".to_owned(),
+        Path::new(""),
+    )
 }
 
 #[component]
 fn SelfEmbed() -> impl IntoElement {
     typr::ui::tokens::install();
     let me: Cards = vec![("Loop".to_owned(), "Intro ![[Loop]] end".to_owned())];
-    embedded("Intro ![[Loop]] end", me, "Loop".to_owned())
+    embedded("Intro ![[Loop]] end", me, "Loop".to_owned(), Path::new(""))
 }
 
 #[test]
@@ -64,7 +72,12 @@ fn Nested() -> impl IntoElement {
         ("Outer".to_owned(), "Outer body ![[Inner]] text".to_owned()),
         ("Inner".to_owned(), "Inner body".to_owned()),
     ];
-    embedded("Start ![[Outer]] end", outer, "Note".to_owned())
+    embedded(
+        "Start ![[Outer]] end",
+        outer,
+        "Note".to_owned(),
+        Path::new(""),
+    )
 }
 
 #[test]

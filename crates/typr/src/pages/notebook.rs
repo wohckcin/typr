@@ -1,6 +1,7 @@
 //! The notebook view: the cards as notes, one under another in deck order, each showing every
 //! side. A plain scroll of full cards rather than a virtual list, which is what a notebook is.
 
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use nsh_core::prelude::*;
@@ -8,6 +9,7 @@ use nsh_core::prelude::*;
 use typr_core::content::sides;
 use typr_core::model::{CardSummary, Id};
 
+use crate::components::card_text::card_text;
 use crate::ui::{
     button::{Variant, button, icon_button},
     icons::Lucide,
@@ -15,7 +17,6 @@ use crate::ui::{
     separator::separator,
     size::Size,
     surface::surface,
-    text_view::text_view,
     tokens,
     tooltip::tooltip,
 };
@@ -26,6 +27,7 @@ use crate::ui::{
 pub fn notebook(
     cards: Memo<Vec<CardSummary>>,
     chosen: Signal<Option<Id>>,
+    root: PathBuf,
     inline: impl Fn(Id) -> AnyElement + Clone + 'static,
     on_insert: impl Fn(Id, bool) + 'static,
     on_move: impl Fn(Id, bool) + 'static,
@@ -42,6 +44,7 @@ pub fn notebook(
                 card,
                 chosen,
                 editing,
+                root.clone(),
                 inline.clone(),
                 insert.clone(),
                 step.clone(),
@@ -54,13 +57,14 @@ pub fn notebook(
 }
 
 /// A card's sides as read-only text, a line between each.
-pub fn sides_view(markdown: &str) -> View {
+pub fn sides_view(markdown: &str, root: &Path) -> View {
     let mut text_body = view().gap_3();
     for (at, side) in sides::split(markdown).into_iter().enumerate() {
         if at > 0 {
             text_body = text_body.child(separator());
         }
-        text_body = text_body.child(text_view().source(side.to_owned()));
+        let side = side.to_owned();
+        text_body = text_body.child(card_text(root, move || side.clone().into()));
     }
     text_body
 }
@@ -71,6 +75,7 @@ fn note(
     card: ReadSignal<CardSummary>,
     chosen: Signal<Option<Id>>,
     editing: Signal<Option<Id>>,
+    root: PathBuf,
     inline: impl Fn(Id) -> AnyElement + 'static,
     insert: Rc<dyn Fn(Id, bool)>,
     step: Rc<dyn Fn(Id, bool)>,
@@ -91,7 +96,7 @@ fn note(
             return view().flex_1().child(inline(id)).into_element();
         }
         markdown
-            .with(|markdown| sides_view(markdown))
+            .with(|markdown| sides_view(markdown, &root))
             .into_element()
     });
     let (up, down) = (step.clone(), step);

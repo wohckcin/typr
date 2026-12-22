@@ -1,6 +1,8 @@
 //! The diagram pane: the picture, a cover per rectangle, the drag that draws one, and the geometry
 //! that turns a drag into fractions of the picture.
 
+use std::path::PathBuf;
+
 use nsh_core::keyboard::KeyEvent;
 use nsh_core::prelude::*;
 use nsh_core::{TouchEvent, TouchPhase};
@@ -10,9 +12,9 @@ use super::events::{
     Cover, Diagram, EditorEvent, GroupMerge, MaskAdded, MaskGroup, MaskHeld, MaskRemoved,
 };
 use super::moving::{Keyed, MASK_KEYS, Moving, centred, cover_of, keep_keys, stepped};
+use crate::components::card_text::card_picture;
 use crate::ui::{
     button::{Variant, action, button},
-    text_view::text_view,
     tokens,
 };
 
@@ -25,6 +27,7 @@ use crate::ui::{
 /// `answers` counts the moves the library has answered.
 pub fn diagram_pane(
     diagram: Diagram,
+    root: PathBuf,
     live: impl Fn() -> Vec<Cover> + 'static,
     answers: Prop<u32>,
     cx: Scope<EditorEvent>,
@@ -257,14 +260,17 @@ pub fn diagram_pane(
             }
         })
         .child(
+            text("diagram")
+                .text_xs()
+                .text_color(tokens::muted_foreground),
+        )
+        .child(
             view()
                 .relative()
-                .flex_1()
-                .min_h(tokens::diagram_min_height())
-                .overflow_hidden()
+                .flex_shrink_0()
                 .child(
                     view()
-                        .flex_1()
+                        .w_full()
                         .accessible(true)
                         .role(AccessibilityRole::Image)
                         .label("the picture")
@@ -272,14 +278,7 @@ pub fn diagram_pane(
                         .on_layout(move |bounds: &Bounds<Points>| {
                             size.set((bounds.size.width.0, bounds.size.height.0));
                         })
-                        .child(
-                            text("diagram")
-                                .text_xs()
-                                .text_color(tokens::muted_foreground),
-                        )
-                        .child(
-                            text_view().source(move || SharedString::from(format!("![]({image})"))),
-                        ),
+                        .child(card_picture(&root, &image)),
                 )
                 // Beside the picture, not in it, so each cover is heard and focused on its own.
                 .child(

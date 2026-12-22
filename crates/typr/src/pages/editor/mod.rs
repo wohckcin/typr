@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use nsh_core::file_dialog::OpenDialog;
 use nsh_core::prelude::*;
 
+use crate::components::card_text::card_text;
 use crate::keymap::{Command, Surface, bindings_of};
 use nsh_core::element::Prop;
 use typr_core::content::{destination, hidden, sides};
@@ -27,7 +28,6 @@ use crate::ui::{
     size::Size,
     status::badge,
     surface::surface,
-    text_view::text_view,
     toggle::{ToggleVariant, toggle, toggle_group},
     tokens,
 };
@@ -66,47 +66,6 @@ pub fn attach_image(source: &Path, root: &Path) -> Result<String, StoreError> {
 /// image and the store copies the picture beside the library.
 pub fn image_reference(alt: &str, name: &str) -> String {
     format!("![{alt}]({})", destination::write(name))
-}
-
-/// The card's text with `![alt](name)` rewritten to the absolute path under `root`, so the renderer
-/// loads the copy beside the library. A reference that escapes `root` (an absolute path, a `..`
-/// segment) or names nothing is left as written, which draws the renderer's placeholder.
-pub fn resolve_images(markdown: &str, root: &Path) -> String {
-    if root.as_os_str().is_empty() {
-        return markdown.to_owned();
-    }
-    let mut out = String::with_capacity(markdown.len());
-    let mut rest = markdown;
-    while let Some(at) = rest.find("![") {
-        out.push_str(&rest[..at]);
-        let after = &rest[at..];
-        let Some(close) = after.find("](") else {
-            out.push_str(after);
-            return out;
-        };
-        let tail = &after[close + 2..];
-        let Some((src, used)) = destination::read(tail) else {
-            out.push_str(after);
-            return out;
-        };
-        let inside = !src.trim().is_empty()
-            && Path::new(src.trim()).is_absolute().eq(&false)
-            && !Path::new(src.trim())
-                .components()
-                .any(|c| matches!(c, std::path::Component::ParentDir));
-        out.push_str(&after[..close + 2]);
-        if inside {
-            out.push_str(&destination::write(
-                &root.join(src.trim()).display().to_string(),
-            ));
-        } else {
-            out.push_str(&tail[..used - 1]);
-        }
-        out.push(')');
-        rest = &tail[used..];
-    }
-    out.push_str(rest);
-    out
 }
 
 /// The prompts a card's text holds: one per numbered hidden-text group, the plain group as one, or
@@ -285,7 +244,13 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
                 view()
                     .flex_1()
                     .gap_2()
-                    .child(diagram_pane(diagram, move || rows.get(), answers, cx))
+                    .child(diagram_pane(
+                        diagram,
+                        root.as_path().to_owned(),
+                        move || rows.get(),
+                        answers,
+                        cx,
+                    ))
                     .child(action(
                         Variant::Default,
                         "Clear the diagram…",
@@ -674,12 +639,11 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
                 };
                 let mut column = view().gap_3();
                 for side in sides_of {
-                    let drawn = resolve_images(&preview_of(&side), root.as_path());
+                    let drawn = preview_of(&side);
                     column = column.child(
                         surface().test_id("preview-side").child(
-                            text_view()
-                                .text_size(tokens::points(size as f32))
-                                .source(move || SharedString::from(drawn.clone())),
+                            card_text(&root, move || SharedString::from(drawn.clone()))
+                                .text_size(tokens::points(size as f32)),
                         ),
                     );
                 }

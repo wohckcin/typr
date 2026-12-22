@@ -1,6 +1,7 @@
 //! The app's own components: pieces that know the app's data and that pages and the shell share,
 //! built from `crate::ui` like a page.
 
+pub mod card_text;
 pub mod child_decks;
 pub mod deck_header;
 pub mod embed;

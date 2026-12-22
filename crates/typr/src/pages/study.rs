@@ -10,7 +10,8 @@ use typr_core::session::{Mode, Session};
 pub use typr_core::session::{entries_for, entry_for};
 use typr_core::time::{Clock, SystemClock};
 
-use crate::pages::editor::{cover_box, image_reference, resolve_images};
+use crate::components::card_text::{card_picture, card_text};
+use crate::pages::editor::cover_box;
 use crate::pages::keymap::{keystroke_of, keystroke_of_chord};
 use crate::ui::{
     button::{Variant, action, button, icon_button},
@@ -23,7 +24,6 @@ use crate::ui::{
     size::Size,
     status::keycap,
     surface::surface,
-    text_view::text_view,
     tokens,
     tooltip::tooltip,
 };
@@ -223,9 +223,7 @@ pub fn study_async(
 }
 
 /// A diagram face: the picture with a cover over each rectangle of the active group. A picture that
-/// is missing from disk leaves a muted frame, so the card still reviews. shortcut: the frame is 4:3
-/// whatever the picture's own shape, so a picture of another shape is stretched under its covers;
-/// upgrade when the image's natural size is available.
+/// is missing from disk leaves a muted frame, so the card still reviews.
 fn diagram_face(
     root: &std::path::Path,
     name: &str,
@@ -234,20 +232,11 @@ fn diagram_face(
     shown: bool,
 ) -> impl IntoElement {
     let size = signal((0.0_f32, 0.0_f32));
-    let mut frame = view()
-        .w_full()
-        .aspect_ratio(4.0 / 3.0)
-        .overflow_hidden()
-        .bg(tokens::muted)
+    let frame = card_picture(root, name)
         .test_id("review-diagram")
         .on_layout(move |bounds: &Bounds<Points>| {
             size.set((bounds.size.width.0, bounds.size.height.0));
         });
-    if root.join(name).is_file() {
-        // The editor's own rewrite, so a folder with spaces or parentheses still draws.
-        let markdown = resolve_images(&image_reference("", name), root);
-        frame = frame.child(text_view().source(move || SharedString::from(markdown.clone())));
-    }
     let covers = dynamic(move || {
         let dims = size.get();
         let mut layer = view().absolute().inset(tokens::flush());
@@ -692,27 +681,24 @@ fn study_view(
             }
             if has_prompt_line {
                 let preview_font_size = preview_font_size.clone();
-                prompt_band = prompt_band.child(
-                    text_view()
-                        .text_size(move || {
-                            let size = match (preview_font_size)() {
-                                0 => Settings::DEFAULT_PREVIEW_FONT_SIZE,
-                                chosen => chosen,
-                            };
-                            tokens::points(size as f32)
-                        })
-                        .text_color(tokens::foreground)
-                        .source(move || {
-                            version.get();
-                            session.with(|s| {
-                                s.borrow()
-                                    .lines()
-                                    .first()
-                                    .map(|(t, _)| SharedString::from(t.to_string()))
-                                    .unwrap_or_default()
-                            })
-                        }),
-                );
+                let line = move || {
+                    version.get();
+                    session.with(|s| {
+                        s.borrow()
+                            .lines()
+                            .first()
+                            .map(|(t, _)| SharedString::from(t.to_string()))
+                            .unwrap_or_default()
+                    })
+                };
+                prompt_band =
+                    prompt_band.child(card_text(&attachments, line).text_size(move || {
+                        let size = match (preview_font_size)() {
+                            0 => Settings::DEFAULT_PREVIEW_FONT_SIZE,
+                            chosen => chosen,
+                        };
+                        tokens::points(size as f32)
+                    }));
             }
 
             let divider = view()
@@ -737,6 +723,7 @@ fn study_view(
             };
 
             let answer_preview_font = preview_font_size.clone();
+            let line_root = attachments.clone();
             let answer_band = view()
                 .test_id("answer-band")
                 .w_full()
@@ -771,16 +758,14 @@ fn study_view(
                         }
                         let preview_font_size = answer_preview_font.clone();
                         revealed = revealed.child(
-                            text_view()
+                            card_text(&line_root, move || SharedString::from(line.clone()))
                                 .text_size(move || {
                                     let size = match (preview_font_size)() {
                                         0 => Settings::DEFAULT_PREVIEW_FONT_SIZE,
                                         chosen => chosen,
                                     };
                                     tokens::points(size as f32)
-                                })
-                                .text_color(tokens::foreground)
-                                .source(move || SharedString::from(line.clone())),
+                                }),
                         );
                     }
                     revealed.into_element()
