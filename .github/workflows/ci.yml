@@ -131,11 +131,46 @@ jobs:
       - name: Test the app through the CLI
         run: nsh test tests/desktop.test.tsx --junit test-results.xml
 
+      # These two write, so each gets a library of its own under the runner's temp folder. The one
+      # test about a library that cannot open runs without it, which is why the file runs in two
+      # parts, picked by test name. Headless has no keyboard focus for the palette's search field, so
+      # `command.test.tsx` returns early here: it only proves the file still loads.
+      - name: Test the library and the command palette through the CLI
+        run: |
+          set -euo pipefail
+          library=$(mktemp -d "$RUNNER_TEMP/typr.XXXXXX")
+          TYPR_DATA_DIR="$library" nsh test tests/library.test.tsx --filter "an empty deck" --junit test-results-library.xml
+          nsh test tests/library.test.tsx --filter "a library that cannot open" --junit test-results-closed.xml
+          palette=$(mktemp -d "$RUNNER_TEMP/typr.XXXXXX")
+          TYPR_DATA_DIR="$palette" nsh test tests/command.test.tsx --junit test-results-command.xml
+
       # The one artifact the workflow uploads, whatever the tests said, so a red run can be read.
       - name: Upload the test results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-results
-          path: test-results.xml
+          path: test-results*.xml
           if-no-files-found: warn
+
+  # The desktop the app ships for first. AppKit comes with the system, so there is no GTK step, and
+  # the suite includes what only builds here.
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the tools
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+
+      - name: Cache the build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: macos-test
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Test
+        run: cargo test --workspace --locked
