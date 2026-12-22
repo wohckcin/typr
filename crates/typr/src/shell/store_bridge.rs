@@ -253,6 +253,11 @@ impl StoreBridge {
         tell(self.results, what, error);
     }
 
+    /// Toasts a refusal the store was never asked about.
+    pub(super) fn say(&self, what: &'static str) {
+        self.results.push(what.into());
+    }
+
     /// Submits a command and refreshes `snapshot_signal` when it finishes writing.
     pub(super) fn apply(&self, command: Command) {
         self.submit(command, true, None);

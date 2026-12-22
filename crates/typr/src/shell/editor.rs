@@ -50,6 +50,13 @@ fn unsaved(
     text.is_some_and(|(_, text)| *text != card.markdown)
 }
 
+/// Whether `deck` or a deck above it has a template, which a card moved there comes under.
+fn deck_templated(snapshot: &Snapshot, deck: Id) -> bool {
+    let find = |id| snapshot.decks.iter().find(|deck| deck.id == id);
+    std::iter::successors(find(deck), |deck| deck.parent.and_then(find))
+        .any(|deck| deck.template.is_some())
+}
+
 /// What an editor shows of the library: its card, the decks the card can move to, whether the card
 /// is asked both ways, and the preview's text size.
 type Shown = (CardSummary, Vec<DeckChoice>, bool, u32);
@@ -715,7 +722,20 @@ impl EditorController {
             })
             .on_move({
                 let bridge = self.bridge.clone();
+                let (draft, fields) = (Rc::clone(&self.draft), Rc::clone(&self.fields));
                 move |deck: &Id| {
+                    // Under a template the source is read-only: what was typed would be out of reach.
+                    let hides_text = snapshot_signal.with_untracked(|snapshot| {
+                        let card = snapshot.cards.iter().find(|card| card.id == id);
+                        card.is_some_and(|card| {
+                            card.template.is_none()
+                                && unsaved(card, &draft.borrow(), &fields.borrow())
+                        }) && deck_templated(snapshot, *deck)
+                    });
+                    if hides_text {
+                        bridge.say("Not moved: save or discard your changes first.");
+                        return;
+                    }
                     let teller = bridge.clone();
                     bridge.submit(
                         Command::MoveCard { id, deck: *deck },

@@ -7201,6 +7201,61 @@ fn expanding_a_notebook_card_keeps_its_unsaved_fields() -> Result<(), String> {
     Ok(())
 }
 
+/// The deck select of an open "gato" picks `deck`.
+fn move_to(app: &mut Headless, deck: &str) -> Result<(), String> {
+    app.press("role:combobox[Deck]")?;
+    app.press(&format!("role:option[{deck}]"))
+}
+
+#[test]
+fn unsaved_text_is_not_moved_under_a_template() -> Result<(), String> {
+    use typr_core::store::{Command, Db, Outcome};
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = two_decks_on_disk("move-unsaved");
+    let db = Db::open(&root.join("typr.sqlite3")).unwrap();
+    let deck = db.snapshot().unwrap().cards[1].deck;
+    let template = Some("<<Word>>".to_owned());
+    db.apply(&Command::SetDeckTemplate { deck, template }, 0)
+        .unwrap();
+    for (parent, name) in [(Some(deck), "Cells"), (None, "Plain")] {
+        let name = name.to_owned();
+        let made = db.apply(&Command::CreateDeck { parent, name }, 0).unwrap();
+        assert!(matches!(made, Outcome::Deck(_)));
+    }
+    drop(db);
+    let mut app = open_gato(&root)?;
+    app.type_text("label:Card source", "TYPED")?;
+    app.wait_for("Unsaved")?;
+    let refusal = "text:/^Not moved: save or discard your changes first\\.$/";
+    // Its own template, and the one a deck gets from its parent.
+    for (told, deck) in [(1, "Biology"), (2, "Cells")] {
+        move_to(&mut app, deck)?;
+        app.wait_for(&format!("{refusal} >> nth={}", told - 1))?;
+        app.wait_for("role:combobox[Deck] >> text:Spanish")?;
+        app.wait_for("Unsaved")?;
+    }
+    let (saved, draft) = text_on_disk(&root);
+    assert_eq!(saved, "gato\n---\ncat");
+    assert!(draft.is_some_and(|text| text.contains("TYPED")));
+
+    // A deck with no template takes the card and what is typed.
+    move_to(&mut app, "Plain")?;
+    app.wait_for("role:combobox[Deck] >> text:Plain")?;
+    app.wait_for("Unsaved")?;
+    app.press("role:button[Save]")?;
+    app.wait_for("text:/^Saved$/")?;
+    // Saved, it can go under the template and keeps its text.
+    move_to(&mut app, "Biology")?;
+    app.wait_for("role:combobox[Deck] >> text:Biology")?;
+    app.wait_for("label:Word")?;
+    assert_eq!(app.screen().count(refusal)?, 2);
+    drop(app);
+    let (saved, draft) = text_on_disk(&root);
+    assert!(saved.contains("TYPED"), "{saved}");
+    assert_eq!(draft, None);
+    Ok(())
+}
+
 #[test]
 fn a_refused_move_does_not_trap_the_editor() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());

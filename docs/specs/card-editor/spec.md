@@ -220,6 +220,12 @@ value as empty text, and SHALL leave a card without a template exactly as its ow
 - **THEN** the preview shows that text, and saving a changed field replaces it with the rendered
   template
 
+#### Scenario: Unsaved text is not moved under a template
+
+- **WHEN** a card with no template holds unsaved text and the user picks a deck with a template for it
+- **THEN** the card stays in its deck with the text still unsaved, and a toast says "Not moved: save or
+  discard your changes first."
+
 #### Scenario: Text typed before the template is not unsaved work
 
 - **WHEN** a card has a stored text draft and gains a template
