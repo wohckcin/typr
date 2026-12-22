@@ -546,7 +546,7 @@ fn a_templated_card_shows_its_field_table_in_edit_mode_without_the_preview() -> 
     let mut app = Headless::start(EngineConfig::new(Root::of::<TemplatedEdit>())).unwrap();
     app.wait_for("Fields")?;
     app.wait_for("label:Card source")?;
-    assert!(!app.screen().shows("text:Preview"));
+    assert_eq!(app.screen().count("id:preview-pane")?, 0);
     Ok(())
 }
 
@@ -1064,7 +1064,7 @@ fn EmptySaves() -> impl IntoElement {
 fn edit_mode_shows_only_the_source() -> Result<(), String> {
     let mut app = Headless::start(EngineConfig::new(Root::of::<EditMode>())).unwrap();
     app.wait_for("label:Card source")?;
-    assert!(!app.screen().shows("text:Preview"));
+    assert_eq!(app.screen().count("id:preview-pane")?, 0);
     Ok(())
 }
 
@@ -1329,7 +1329,11 @@ fn reset_history_asks_then_reports_each_key() -> Result<(), String> {
         "Reset this card's history?",
         std::time::Duration::from_secs(5),
     )?;
-    assert!(!app.screen().shows("reset="), "Cancel reported a reset");
+    assert_eq!(
+        app.screen().count("text:/reset=/")?,
+        0,
+        "Cancel reported a reset"
+    );
     app.press("role:button[Reset history…]")?;
     app.wait_for("Reset this card's history?")?;
     app.press("role:button[Reset]")?;

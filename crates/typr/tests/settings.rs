@@ -892,6 +892,6 @@ fn the_screen_has_no_breadcrumb_or_setting_search() -> Result<(), String> {
     let mut app = start_probe::<DefaultProbe>()?;
     app.wait_for("Theme")?;
     assert!(!app.screen().shows("Settings / General"));
-    assert!(!app.screen().shows("Find a setting"));
+    assert_eq!(app.screen().count("text:Find a setting")?, 0);
     Ok(())
 }

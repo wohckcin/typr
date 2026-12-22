@@ -47,6 +47,30 @@ fn planted_renderer(source: &str) -> (tempfile::TempDir, PathBuf) {
     (dir, file)
 }
 
+/// `Screen::shows` compares whole texts, so a selector handed to it is never found and an absence
+/// check written that way cannot fail. `count` is the query that reads selectors.
+#[test]
+fn no_test_hands_shows_a_selector() {
+    let tests = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+    for entry in std::fs::read_dir(tests).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_none_or(|extension| extension != "rs") {
+            continue;
+        }
+        let source: String = std::fs::read_to_string(&path)
+            .unwrap()
+            .split_whitespace()
+            .collect();
+        for prefix in ["id", "label", "role", "text", "view"] {
+            assert!(
+                !source.contains(&format!("shows(\"{prefix}:")),
+                "{} hands `shows` a {prefix}: selector",
+                path.display()
+            );
+        }
+    }
+}
+
 #[test]
 fn every_screen_draws_with_the_tokens() {
     let result = check(&[]);

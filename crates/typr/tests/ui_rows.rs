@@ -177,8 +177,9 @@ fn a_focused_rows_glyph_and_tick_follow_its_fill() -> Result<(), String> {
     );
     // The ticked box inverts too: the row and its box would otherwise be one colour.
     let fills = fills.lock().unwrap();
+    // One is the reference view below the row.
     assert!(
-        fills.values().any(|c| c.0 == on_fill),
+        fills.values().filter(|c| c.0 == on_fill).count() >= 2,
         "the ticked box kept its resting fill: {fills:?}"
     );
     Ok(())

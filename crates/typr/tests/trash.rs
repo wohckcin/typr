@@ -81,8 +81,8 @@ fn emptying_asks_first_and_cancel_keeps_the_cards() -> Result<(), String> {
     app.wait_for("text:/Destroy 2 cards\\?/")?;
     app.press("Cancel")?;
     app.wait_for("Empty trash")?;
+    assert_eq!(app.screen().count("text:/emptied;/")?, 0);
     assert!(app.screen().shows("A") && app.screen().shows("B"));
-    assert!(!app.screen().shows("emptied;"));
     Ok(())
 }
 
@@ -148,8 +148,8 @@ fn empty_trash_opens_modal_dialog_and_escape_cancels_without_emptying() -> Resul
         "text:/Destroy 2 cards\\?/",
         std::time::Duration::from_secs(2),
     )?;
+    assert_eq!(app.screen().count("text:/emptied;/")?, 0);
     assert!(app.screen().shows("A") && app.screen().shows("B"));
-    assert!(!app.screen().shows("emptied;"));
     Ok(())
 }
 

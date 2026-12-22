@@ -1449,7 +1449,11 @@ fn escape_cancels_naming_a_deck() -> Result<(), String> {
     app.type_text("text:Deck name", "Spa")?;
     app.press_key("escape")?;
     app.wait_for_gone("text:Deck name", FIVE)?;
-    assert!(!app.screen().shows("Spa"));
+    assert_eq!(
+        app.screen().count("text:Spa")?,
+        0,
+        "the name field is still up"
+    );
     Ok(())
 }
 
@@ -3139,6 +3143,7 @@ fn a_modal_over_the_notebook_closes_on_escape_and_takes_no_draft() -> Result<(),
     app.press("role:button[Expand] >> nth=0")?;
     app.wait_for("role:button[Shrink]")?;
     std::thread::sleep(std::time::Duration::from_millis(400));
+    app.settle();
     let texts = app.screen().texts();
     assert!(
         !texts.iter().any(|t| t.contains("LEAKED")),
@@ -3743,6 +3748,7 @@ fn a_shift_press_on_a_table_row_picks_it() -> Result<(), String> {
     // A plain press picks nothing more.
     app.press("text:beta")?;
     std::thread::sleep(std::time::Duration::from_millis(200));
+    app.settle();
     assert!(app.screen().shows("1 selected"));
     Ok(())
 }
@@ -4000,6 +4006,7 @@ fn escape_off_the_source_asks_once_and_a_second_escape_stays_closed() -> Result<
     app.press_key("escape")?;
     app.wait_for("role:button[Stay]")?;
     std::thread::sleep(std::time::Duration::from_millis(300));
+    app.settle();
     assert_eq!(
         app.screen().count("role:button[Stay]")?,
         1,
@@ -4009,8 +4016,10 @@ fn escape_off_the_source_asks_once_and_a_second_escape_stays_closed() -> Result<
     app.press_key("escape")?;
     app.wait_for_gone("role:button[Stay]", FIVE)?;
     std::thread::sleep(std::time::Duration::from_millis(300));
-    assert!(
-        !app.screen().shows("role:button[Stay]"),
+    app.settle();
+    assert_eq!(
+        app.screen().count("role:button[Stay]")?,
+        0,
         "the ask came back"
     );
     assert!(app.screen().shows("Unsaved"), "the editor is still open");
@@ -4160,8 +4169,10 @@ fn escape_with_focus_inside_the_ask_closes_it_once() -> Result<(), String> {
     app.press_key("escape")?;
     app.wait_for_gone("role:button[Stay]", FIVE)?;
     std::thread::sleep(std::time::Duration::from_millis(300));
-    assert!(
-        !app.screen().shows("role:button[Stay]"),
+    app.settle();
+    assert_eq!(
+        app.screen().count("role:button[Stay]")?,
+        0,
         "the ask came back"
     );
     assert!(app.screen().shows("Unsaved"), "the editor is still open");
@@ -4210,6 +4221,7 @@ fn moving_the_card_to_another_deck_keeps_the_editor_open() -> Result<(), String>
         "the card is in Biology on disk"
     );
     std::thread::sleep(std::time::Duration::from_millis(300));
+    app.settle();
     assert!(
         app.screen().shows("Attach image…"),
         "the editor stayed open: {:?}",
@@ -6423,7 +6435,7 @@ fn editor_menu_save_requires_non_empty_content() -> Result<(), String> {
         EventPayload::Map(vec![("id", PayloadValue::Number(f64::from(save_id)))]),
     );
     app.wait_for("Unsaved")?;
-    assert!(!app.screen().shows("Not saved"));
+    assert_eq!(app.screen().count("text:/^Not saved/")?, 0);
     let reader = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();
     assert_eq!(
         reader.snapshot().unwrap().cards[0].markdown,
@@ -7944,24 +7956,49 @@ where
     config
 }
 
+/// Starts an app on a card due shortly and returns it while the card is still not due. A start that
+/// overran the margin is thrown away and tried again with a longer one, so no machine is too slow.
+fn before_due(
+    mut start: impl FnMut(i64) -> Result<Headless, String>,
+) -> Result<(Headless, i64), String> {
+    for margin in [3_000, 15_000, 60_000] {
+        let due = now() + margin;
+        let app = start(due)?;
+        let counted = app.screen().count("text:/^1$/")?;
+        if now() < due {
+            assert_eq!(counted, 0, "not due yet");
+            return Ok((app, due));
+        }
+    }
+    Err("the app took over a minute to start".to_owned())
+}
+
+fn sleep_past(due: i64) {
+    let left = u64::try_from(due - now()).unwrap_or(0);
+    std::thread::sleep(std::time::Duration::from_millis(left + 100));
+}
+
 #[test]
 fn a_card_coming_due_updates_the_count() -> Result<(), String> {
+    static DUE: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
     #[component]
     fn Soon() -> impl IntoElement {
-        use typr_core::time::{Clock, SystemClock};
         typr::ui::tokens::install();
         let mut snapshot = fixture();
-        snapshot.cards[0].due_at = Some(SystemClock.now_ms() + 3_000);
+        snapshot.cards[0].due_at = Some(DUE.load(std::sync::atomic::Ordering::Relaxed));
         typr::shell::shell(snapshot, true)
     }
-    let mut app = Headless::start(manual_clock::<Soon>()).unwrap();
-    in_the_real_window(&mut app)?;
-    open_all_cards(&mut app)?;
-    app.wait_for("role:treeitem[Verbs]")?;
-    assert_eq!(app.screen().count("text:/^1$/")?, 0, "not due yet");
+    let (mut app, due) = before_due(|due| {
+        DUE.store(due, std::sync::atomic::Ordering::Relaxed);
+        let mut app = Headless::start(manual_clock::<Soon>()).unwrap();
+        in_the_real_window(&mut app)?;
+        open_all_cards(&mut app)?;
+        app.wait_for("role:treeitem[Verbs]")?;
+        Ok(app)
+    })?;
     app.type_text("text:/^Search cards/", "ab")?;
     // The card's due time is the wall clock's; the minute tick is the app clock's.
-    std::thread::sleep(std::time::Duration::from_millis(3_100));
+    sleep_past(due);
     app.fast_forward(std::time::Duration::from_secs(61))?;
     assert_eq!(
         app.screen().count("text:/^1$/")?,
@@ -8001,24 +8038,25 @@ fn typing_in_the_editor_across_a_tick_keeps_the_focus() -> Result<(), String> {
 
 #[test]
 fn a_write_counts_the_cards_that_came_due_before_it() -> Result<(), String> {
-    use typr_core::time::{Clock, SystemClock};
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
-    let root = learned_one_today("due-at-write", 0);
-    rusqlite::Connection::open(root.join("typr.sqlite3"))
-        .unwrap()
-        .execute(
-            "UPDATE prompt SET due_at = ?1 WHERE due_at IS NOT NULL",
-            [SystemClock.now_ms() + 3_000],
-        )
-        .unwrap();
-    unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
-    // The app clock never moves, so no tick can do the counting.
-    let mut app = Headless::start(manual_clock::<typr::shell::App>()).unwrap();
-    in_the_real_window(&mut app)?;
-    open_all_cards(&mut app)?;
-    app.wait_for("role:button[New deck]")?;
-    assert_eq!(app.screen().count("text:/^1$/")?, 0, "not due yet");
-    std::thread::sleep(std::time::Duration::from_millis(3_100));
+    let (mut app, due) = before_due(|due| {
+        let root = learned_one_today("due-at-write", 0);
+        rusqlite::Connection::open(root.join("typr.sqlite3"))
+            .unwrap()
+            .execute(
+                "UPDATE prompt SET due_at = ?1 WHERE due_at IS NOT NULL",
+                [due],
+            )
+            .unwrap();
+        unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
+        // The app clock never moves, so no tick can do the counting.
+        let mut app = Headless::start(manual_clock::<typr::shell::App>()).unwrap();
+        in_the_real_window(&mut app)?;
+        open_all_cards(&mut app)?;
+        app.wait_for("role:button[New deck]")?;
+        Ok(app)
+    })?;
+    sleep_past(due);
     app.press("role:button[New deck]")?;
     app.type_text("text:Deck name", "Maths")?;
     app.press_key("enter")?;

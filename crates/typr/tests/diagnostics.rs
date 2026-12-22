@@ -47,7 +47,7 @@ fn slow_commands_are_listed_and_a_stoppage_shows() -> Result<(), String> {
 fn a_quiet_library_states_there_are_no_slow_commands() -> Result<(), String> {
     let mut app = Headless::start(EngineConfig::new(Root::of::<Quiet>())).unwrap();
     app.wait_for("No slow commands recorded")?;
-    assert!(!app.screen().shows("library work stopped"));
+    assert_eq!(app.screen().count("text:/library work stopped/")?, 0);
     Ok(())
 }
 

@@ -371,8 +371,8 @@ fn keyboard_order_is_drawn_order() -> Result<(), String> {
     app.press_key("down")?;
     app.press_key("enter")?;
     app.wait_for("Attach image…")?;
-    app.wait_for("text:three")?;
-    assert!(!app.screen().shows("text:one"));
+    app.wait_for("label:Card source")?;
+    assert_eq!(app.screen().input_text("label:Card source")?, Some("three"));
     Ok(())
 }
 
