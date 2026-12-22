@@ -721,6 +721,27 @@ fn escape_leaves_the_expanded_diagram_editor_once_nothing_else_is_open() -> Resu
     Ok(())
 }
 
+/// The headless app reports keys as its Linux backend does here: the question closes on the key
+/// before the editor hears it.
+#[test]
+fn escape_on_the_clear_question_keeps_the_diagram_editor_open_on_linux() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = diagram_on_disk("diagram-linux-escape");
+    unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
+    let mut config = EngineConfig::new(nsh_testing::windowed_root::<typr::shell::App>());
+    config.environment.os = nsh_core::platform::Os::Linux;
+    config.environment.idiom = nsh_core::platform::Idiom::Desktop;
+    let mut app = Headless::start(config).unwrap();
+    open_diagram(&mut app)?;
+    app.press("role:button[Clear the diagram…]")?;
+    app.wait_for("Clear this diagram?")?;
+    app.press_key("escape")?;
+    app.wait_for_gone("Clear this diagram?", FIVE)?;
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    app.settle();
+    app.wait_for("role:button[Add mask]")
+}
+
 /// The group of each rectangle of the library's one card, once they are `want`.
 fn wait_for_groups(root: &std::path::Path, want: &[u32]) -> Result<(), String> {
     let reader = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();

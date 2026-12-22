@@ -201,9 +201,15 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
         let live = props.diagram;
         let answers = props.mask_answers;
         let rows = computed(move || live.get().map(|diagram| diagram.rows).unwrap_or_default());
+        // On Linux the key closes the clear question here first, and the same press then reaches
+        // the modal around it, which asks to leave.
+        let answered_at = cancelled_at.clone();
         effect(move || {
             let asked = leave_request.get();
-            if asked != seen_request.replace(asked) {
+            let same_press = answered_at
+                .get()
+                .is_some_and(|at| at.elapsed() < ESCAPE_ONCE);
+            if asked != seen_request.replace(asked) && !same_press {
                 cx.emit(EditorEvent::Leave);
             }
         });
