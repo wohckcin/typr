@@ -10,6 +10,24 @@ use crate::library;
 use crate::model::{Id, MaskRect, folded};
 use crate::store::command::Outcome;
 
+/// The oldest card in one deck answering to a folded name.
+pub(crate) const NAMED_IN_DECK: &str = "SELECT id FROM card
+     WHERE deck_id = ?1 AND folded_name = ?2 AND trashed_at IS NULL AND name <> ''
+     ORDER BY id LIMIT 1";
+
+/// The oldest card anywhere answering to a folded name.
+pub(crate) const NAMED_ANYWHERE: &str = "SELECT id FROM card
+     WHERE folded_name = ?1 AND trashed_at IS NULL AND name <> ''
+     ORDER BY id LIMIT 1";
+
+/// The names in a deck that a name or its " (n)" forms can collide with: `)` sorts right after
+/// `(`, so the range ends where the suffixed names do.
+pub(crate) const COLLIDING_NAMES: &str = "SELECT name FROM card
+     WHERE deck_id = ?1 AND folded_name >= ?2 AND folded_name < ?2 || ' )' AND id <> ?3";
+
+/// The cards whose text links to a folded name, whether or not a card answers to it.
+pub(crate) const CARDS_NAMING: &str = "SELECT from_card FROM reference_name WHERE folded_name = ?1";
+
 impl Db {
     pub(super) fn add_mask(
         &self,
@@ -382,7 +400,7 @@ impl Db {
     /// Inheritance walks up the deck tree the way reverse does, so the nearest deck that sets a
     /// template wins. A card with no template anywhere answers `None`, which is what makes a
     /// library without templates behave exactly as it did before them.
-    fn template_of(&self, card: Id) -> Result<Option<(String, Option<Id>)>, StoreError> {
+    pub(super) fn template_of(&self, card: Id) -> Result<Option<(String, Option<Id>)>, StoreError> {
         let row: Option<(Option<String>, Id)> = self
             .conn
             .query_row(
@@ -483,13 +501,11 @@ impl Db {
         let name = self.unique_name(card, &wanted)?;
         if name != current {
             self.conn.execute(
-                "UPDATE card SET name = ?2 WHERE id = ?1",
-                params![card, name],
+                "UPDATE card SET name = ?2, folded_name = ?3 WHERE id = ?1",
+                params![card, name, folded(&name)],
             )?;
             // A card that gains or loses a name changes what `[[that name]]` means everywhere it is
             // written, so the rows that pointed at it — and the ones that could not — are rebuilt.
-            // Skipping this when the name is unchanged keeps a deck-wide re-render from scanning
-            // the library once per card.
             self.rebuild_named(&current)?;
             self.rebuild_named(&name)?;
         }
@@ -504,13 +520,23 @@ impl Db {
     pub(super) fn rebuild_references(&self, card: Id) -> Result<(), StoreError> {
         self.conn
             .execute("DELETE FROM reference WHERE from_card = ?1", params![card])?;
+        self.conn.execute(
+            "DELETE FROM reference_name WHERE from_card = ?1",
+            params![card],
+        )?;
         let markdown: String = self.conn.query_row(
             "SELECT markdown FROM card WHERE id = ?1",
             params![card],
             |row| row.get(0),
         )?;
         for name in reference::links(&markdown) {
-            let Some(target) = self.resolve(card, name)? else {
+            let wanted = folded(name);
+            // Kept even when nothing answers, so the card that arrives later finds who named it.
+            self.conn.execute(
+                "INSERT OR IGNORE INTO reference_name (from_card, folded_name) VALUES (?1, ?2)",
+                params![card, wanted],
+            )?;
+            let Some(target) = self.resolve(card, &wanted)? else {
                 continue;
             };
             self.conn.execute(
@@ -521,14 +547,13 @@ impl Db {
         Ok(())
     }
 
-    /// The card `name` refers to from `from`, if any.
+    /// The card the folded name `wanted` refers to from `from`, if any.
     ///
     /// The referring card's own deck comes first, then its ancestors, then the whole library: a
     /// deck of notes refers to its own "Introduction" rather than a distant one. Folding is the
     /// rule names are made unique with, so the two cannot disagree about whether two names are the
     /// same, and ties go to the oldest card, so one text always opens one card.
-    fn resolve(&self, from: Id, name: &str) -> Result<Option<Id>, StoreError> {
-        let wanted = folded(name);
+    fn resolve(&self, from: Id, wanted: &str) -> Result<Option<Id>, StoreError> {
         let mut deck = self
             .conn
             .query_row(
@@ -538,7 +563,7 @@ impl Db {
             )
             .optional()?;
         while let Some(id) = deck {
-            if let Some(found) = self.oldest_named(Some(id), &wanted)? {
+            if let Some(found) = self.oldest_named(Some(id), wanted)? {
                 return Ok(Some(found));
             }
             deck = self
@@ -551,27 +576,21 @@ impl Db {
                 .optional()?
                 .flatten();
         }
-        self.oldest_named(None, &wanted)
+        self.oldest_named(None, wanted)
     }
 
     /// The oldest card answering to `wanted`, in one deck or anywhere; a trashed card does not
     /// answer to its name, so a reference never points into the trash.
     fn oldest_named(&self, deck: Option<Id>, wanted: &str) -> Result<Option<Id>, StoreError> {
-        let mut stmt = self.conn.prepare(
-            "SELECT id, name FROM card
-             WHERE (?1 IS NULL OR deck_id = ?1) AND trashed_at IS NULL AND name <> ''
-             ORDER BY id",
-        )?;
-        let rows = stmt.query_map(params![deck], |row| {
-            Ok((row.get::<_, Id>(0)?, row.get::<_, String>(1)?))
-        })?;
-        for row in rows {
-            let (id, name) = row?;
-            if folded(&name) == wanted {
-                return Ok(Some(id));
-            }
-        }
-        Ok(None)
+        let found = match deck {
+            Some(deck) => self
+                .conn
+                .query_row(NAMED_IN_DECK, params![deck, wanted], |row| row.get(0)),
+            None => self
+                .conn
+                .query_row(NAMED_ANYWHERE, params![wanted], |row| row.get(0)),
+        };
+        Ok(found.optional()?)
     }
 
     /// Re-resolve the cards that name `card`, after it enters or leaves the trash.
@@ -592,27 +611,10 @@ impl Db {
         if name.is_empty() {
             return Ok(());
         }
-        let wanted = folded(name);
-        // Only a card that could hold a reference is worth reading: the same cheap prefilter the
-        // index cannot help with, because a reference is inside the text rather than a column.
         let named = {
-            let mut stmt = self.conn.prepare(
-                "SELECT id, markdown FROM card WHERE instr(markdown, '[') > 0 ORDER BY id",
-            )?;
-            let rows = stmt.query_map([], |row| {
-                Ok((row.get::<_, Id>(0)?, row.get::<_, String>(1)?))
-            })?;
-            let mut found = Vec::new();
-            for row in rows {
-                let (id, markdown) = row?;
-                if reference::links(&markdown)
-                    .iter()
-                    .any(|link| folded(link) == wanted)
-                {
-                    found.push(id);
-                }
-            }
-            found
+            let mut stmt = self.conn.prepare(CARDS_NAMING)?;
+            let rows = stmt.query_map(params![folded(name)], |row| row.get::<_, Id>(0))?;
+            rows.collect::<Result<Vec<_>, _>>()?
         };
         for id in named {
             self.rebuild_references(id)?;
@@ -625,6 +627,8 @@ impl Db {
     ///
     /// The card being named is left out of the comparison, so a suffixed name survives its own
     /// saves instead of gaining a second suffix each time.
+    // shortcut: cards sharing one first line are all read again for each one added (1,000 in one
+    // deck import in 0.4 s, 10,000 in 35 s), keep the taken suffixes for an import when that hurts.
     fn unique_name(&self, card: Id, name: &str) -> Result<String, StoreError> {
         if name.is_empty() {
             return Ok(String::new());
@@ -634,10 +638,10 @@ impl Db {
             params![card],
             |row| row.get(0),
         )?;
-        let mut stmt = self
-            .conn
-            .prepare("SELECT name FROM card WHERE deck_id = ?1 AND id <> ?2 ORDER BY id")?;
-        let rows = stmt.query_map(params![deck, card], |row| row.get::<_, String>(0))?;
+        let mut stmt = self.conn.prepare(COLLIDING_NAMES)?;
+        let rows = stmt.query_map(params![deck, folded(name), card], |row| {
+            row.get::<_, String>(0)
+        })?;
         let taken = rows.collect::<Result<Vec<_>, _>>()?;
         let taken = taken.iter().map(String::as_str).collect::<Vec<_>>();
         Ok(name::unique(name, &taken))

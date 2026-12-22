@@ -37,10 +37,11 @@ impl Db {
             "deck under that parent",
             name,
         )?;
-        // `<<Deck>>` is the card's own deck name, so every card under this one says
-        // something different now.
+        // `<<Deck>>` is the card's own deck name, and only a template can say it.
         for card in self.subtree_cards(id)? {
-            self.rerender(card, now_ms)?;
+            if self.template_of(card)?.is_some() {
+                self.rerender(card, now_ms)?;
+            }
         }
         Ok(Outcome::Changed(changed))
     }

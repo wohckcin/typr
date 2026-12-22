@@ -10,6 +10,8 @@ mod review;
 mod snapshot;
 mod views;
 
+#[cfg(test)]
+pub(crate) use self::cards::{CARDS_NAMING, COLLIDING_NAMES, NAMED_ANYWHERE, NAMED_IN_DECK};
 pub use self::core::Db;
 #[cfg(test)]
 pub(crate) use self::core::Record;

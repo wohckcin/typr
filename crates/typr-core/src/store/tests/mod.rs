@@ -13,6 +13,7 @@ use super::db::Record;
 use super::*;
 
 mod cards;
+mod names;
 mod protocol;
 mod review;
 mod schema;
@@ -130,6 +131,16 @@ fn schedule(db: &mut Db, card: Id, due_at: i64) {
 /// Put a file back to an older schema: the version number alone is not a simulation, because a build
 /// of that age had none of the objects later migrations added.
 pub(crate) fn rewind_for_test(conn: &Connection, version: i64) {
+    if version < 14 {
+        // A version-13 file folded no names and kept no link that nothing answered.
+        conn.execute_batch(
+            "DROP TABLE IF EXISTS reference_name;
+             DROP INDEX IF EXISTS card_deck_folded_name;
+             DROP INDEX IF EXISTS card_folded_name;
+             ALTER TABLE card DROP COLUMN folded_name;",
+        )
+        .expect("drop the folded names");
+    }
     if version < 13 {
         // A version-12 file kept no unsaved template fields.
         conn.execute_batch("DROP TABLE IF EXISTS field_draft")

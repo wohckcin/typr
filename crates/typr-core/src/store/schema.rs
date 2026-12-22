@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use rusqlite::{Connection, params};
 
 use crate::error::StoreError;
+use crate::model::folded;
 
 /// What a library recorded about its schema before it was opened, and what it records now.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -19,10 +20,30 @@ pub struct SchemaFacts {
 }
 
 /// One SQL script per version, applied in order. `PRAGMA user_version` records how many ran.
-pub const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13];
+pub const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14];
 
 /// The step that adds the name column, whose backfill needs more than SQL.
 const NAMES: usize = 9;
+
+/// The step that adds the folded names, which only Rust can fold.
+const FOLDED_NAMES: usize = 14;
+
+/// Names by index: the folded form names are compared in, and every name a card's text links to.
+///
+/// Folding is `crate::model::folded`, which no SQLite collation repeats, so both are written from
+/// Rust and backfilled in `backfill_folded_names`. A row in `reference_name` stands whether or not
+/// a card answers to the name, which is how a card that arrives later finds the links to it.
+const V14: &str = r#"
+ALTER TABLE card ADD COLUMN folded_name TEXT NOT NULL DEFAULT '';
+CREATE INDEX card_deck_folded_name ON card (deck_id, folded_name);
+CREATE INDEX card_folded_name ON card (folded_name);
+CREATE TABLE reference_name (
+    from_card   INTEGER NOT NULL REFERENCES card (id) ON DELETE CASCADE,
+    folded_name TEXT NOT NULL,
+    PRIMARY KEY (from_card, folded_name)
+);
+CREATE INDEX reference_name_folded ON reference_name (folded_name);
+"#;
 
 /// Template field values typed and not saved, one row per field in the order the editor held them.
 /// A row belongs to a card that exists, so deleting the card for good takes it along.
@@ -432,6 +453,9 @@ pub fn migrate(conn: &mut Connection) -> Result<SchemaFacts, StoreError> {
         if index + 1 == NAMES {
             backfill_names(&tx)?;
         }
+        if index + 1 == FOLDED_NAMES {
+            backfill_folded_names(&tx)?;
+        }
         tx.pragma_update(None, "user_version", (index + 1) as i64)?;
         tx.commit()?;
         applied += 1;
@@ -478,6 +502,29 @@ fn backfill_names(conn: &Connection) -> Result<(), StoreError> {
         if !name.is_empty() {
             conn.execute("UPDATE card SET name = ?2 WHERE id = ?1", params![id, name])?;
             names.push(name);
+        }
+    }
+    Ok(())
+}
+
+/// Fold the name every card already has, and record the names its text links to.
+fn backfill_folded_names(conn: &Connection) -> Result<(), StoreError> {
+    let mut stmt = conn.prepare("SELECT id, name, markdown FROM card ORDER BY id")?;
+    let rows = stmt.query_map([], |row| {
+        Ok((
+            row.get::<_, i64>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+        ))
+    })?;
+    let cards = rows.collect::<Result<Vec<_>, _>>()?;
+    let mut fold_name = conn.prepare("UPDATE card SET folded_name = ?2 WHERE id = ?1")?;
+    let mut add_link = conn
+        .prepare("INSERT OR IGNORE INTO reference_name (from_card, folded_name) VALUES (?1, ?2)")?;
+    for (id, name, markdown) in cards {
+        fold_name.execute(params![id, folded(&name)])?;
+        for link in crate::content::reference::links(&markdown) {
+            add_link.execute(params![id, folded(link)])?;
         }
     }
     Ok(())

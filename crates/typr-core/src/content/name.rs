@@ -4,6 +4,8 @@
 //! card has one. It is stored rather than derived on read so `[[name]]` resolves with one index
 //! lookup and so the name a reference points at does not move when the card's fields change.
 
+use std::collections::HashSet;
+
 use super::template::{self, Context, Fields};
 use crate::model::folded;
 
@@ -42,17 +44,17 @@ pub fn unique(name: &str, taken: &[&str]) -> String {
     if name.is_empty() {
         return String::new();
     }
-    let wanted = folded(name);
-    if !taken.iter().any(|other| folded(other) == wanted) {
+    let taken = taken
+        .iter()
+        .map(|other| folded(other))
+        .collect::<HashSet<_>>();
+    if !taken.contains(&folded(name)) {
         return name.to_string();
     }
     let mut suffix = 2;
     loop {
         let candidate = format!("{name} ({suffix})");
-        if !taken
-            .iter()
-            .any(|other| folded(other) == folded(&candidate))
-        {
+        if !taken.contains(&folded(&candidate)) {
             return candidate;
         }
         suffix += 1;
