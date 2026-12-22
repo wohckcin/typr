@@ -551,6 +551,111 @@ fn open_diagram(app: &mut Headless) -> Result<(), String> {
     Ok(())
 }
 
+#[test]
+fn a_short_windows_diagram_modal_stacks_its_controls_and_scrolls_to_clear() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    for (width, height) in [(720.0, 520.0), (1200.0, 620.0)] {
+        let root = diagram_on_disk(&format!("diagram-short-{width}"));
+        unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
+        let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+        app.set_viewport(Size {
+            width: px(width),
+            height: px(height),
+        })?;
+        open_diagram(&mut app)?;
+        app.settle();
+        let names = [
+            "label:the picture",
+            "text:the cell >> nth=0",
+            "role:button[Add mask]",
+            "role:button[Merge group]",
+            "role:button[Remove group]",
+            "role:button[Clear the diagram…]",
+        ];
+        let mut boxes = Vec::new();
+        for name in names {
+            let at = app.screen().layout(name)?.ok_or(name)?.bounds;
+            let (x, y) = (at.origin.x.0, at.origin.y.0);
+            boxes.push((name, x, y, x + at.size.width.0, y + at.size.height.0));
+        }
+        for (i, a) in boxes.iter().enumerate() {
+            for b in &boxes[i + 1..] {
+                assert!(
+                    a.3 <= b.1 || b.3 <= a.1 || a.4 <= b.2 || b.4 <= a.2,
+                    "{} covers {} at {width}x{height}: {a:?} {b:?}",
+                    b.0,
+                    a.0
+                );
+            }
+        }
+        // A body that fits has nowhere to go and refuses; where Clear ends up is checked below.
+        let _ = app.scroll("role:button[Add mask]", px(2000.0));
+        app.settle();
+        let card = bounds_of(&app, "dialog-card")?;
+        let clear = app
+            .screen()
+            .layout("role:button[Clear the diagram…]")?
+            .ok_or("no Clear")?
+            .bounds;
+        assert!(
+            clear.origin.y.0 + clear.size.height.0 <= card.origin.y.0 + card.size.height.0,
+            "Clear is out of reach at {width}x{height}: {clear:?} in {card:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn card_info_opens_in_sight_of_a_scrolled_long_card() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = library_on_disk("info-scrolled");
+    let db = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();
+    let id = db.snapshot().unwrap().cards[0].id;
+    let side = "The zebra crosses the plain at dawn. ".repeat(12);
+    db.apply(
+        &typr_core::store::Command::SaveCard {
+            id,
+            markdown: format!("# Zebra\n\n{side}\n---\n{side}"),
+        },
+        1,
+    )
+    .unwrap();
+    drop(db);
+    unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
+    let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    app.set_viewport(Size {
+        width: px(720.0),
+        height: px(520.0),
+    })?;
+    open_all_cards(&mut app)?;
+    app.wait_for("role:button[New card]")?;
+    app.press_key("down")?;
+    app.press_key("enter")?;
+    app.wait_for("label:Card source")?;
+    app.settle();
+    app.scroll("role:button[+ Add side]", px(2000.0))?;
+    app.press("role:button[Card info]")?;
+    app.wait_for("id:inspector")?;
+    app.settle();
+    let card = bounds_of(&app, "dialog-card")?;
+    let header = app
+        .screen()
+        .layout("role:combobox[Deck]")?
+        .ok_or("no header")?
+        .bounds;
+    let tags = app
+        .screen()
+        .layout("id:inspector")?
+        .ok_or("no drawer")?
+        .bounds;
+    assert!(
+        tags.origin.y.0 >= header.origin.y.0 + header.size.height.0
+            && tags.origin.y.0 < card.origin.y.0 + card.size.height.0,
+        "the drawer opened out of sight: {tags:?} in {card:?}"
+    );
+    Ok(())
+}
+
 /// The group of each rectangle of the library's one card, once they are `want`.
 fn wait_for_groups(root: &std::path::Path, want: &[u32]) -> Result<(), String> {
     let reader = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();

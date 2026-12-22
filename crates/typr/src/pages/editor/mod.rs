@@ -254,27 +254,21 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
                 modal,
                 view()
                     .flex_1()
-                    .flex_row()
-                    .gap_3()
-                    .child(
-                        view()
-                            .flex_1()
-                            .gap_2()
-                            .child(diagram_pane(diagram, move || rows.get(), answers, cx))
-                            .child(action(
-                                Variant::Default,
-                                "Clear the diagram…",
-                                move || asking_clear.set(true),
-                            )),
-                    )
-                    .child(drawer(
-                        props.info_open,
-                        props.inspector,
-                        resetting,
-                        move || resetting.set(false),
-                        move |id| cx.emit(EditorEvent::OpenCard(id)),
-                        cx,
+                    .gap_2()
+                    .child(diagram_pane(diagram, move || rows.get(), answers, cx))
+                    .child(action(
+                        Variant::Default,
+                        "Clear the diagram…",
+                        move || asking_clear.set(true),
                     )),
+                drawer(
+                    props.info_open,
+                    props.inspector,
+                    resetting,
+                    move || resetting.set(false),
+                    move |id| cx.emit(EditorEvent::OpenCard(id)),
+                    cx,
+                ),
             ))
             .child(clear_question(asking_clear, move || {
                 cx.emit(EditorEvent::ClearDiagram);
@@ -722,72 +716,65 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
         ))
         .child(below_header(
             modal,
+            // min_w_0: the panes may shrink, so the drawer keeps its width in the 780pt modal.
             view()
                 .flex_1()
                 .flex_row()
-                .gap_3()
-                // min_w_0: the panes may shrink, so the drawer keeps its width in the 780pt modal.
-                .child(
-                    view()
-                        .flex_1()
-                        .flex_row()
+                .min_w_0()
+                .min_h_0()
+                .on_layout(move |bounds: &Bounds<Points>| {
+                    let is_narrow = bounds.size.width.0 < tokens::editor_split_min_width().0 * 2.0;
+                    if narrow.get_untracked() != is_narrow {
+                        narrow.set(is_narrow);
+                    }
+                    if split_width.get_untracked() != placed.get_untracked() {
+                        dragged.set(true);
+                    }
+                    if !dragged.get_untracked() {
+                        let half = tokens::points(bounds.size.width.0 / 2.0);
+                        placed.set(half);
+                        split_width.set(half);
+                    }
+                })
+                .child(dynamic(move || match mode.get() {
+                    EditorMode::Edit => source_pane(true, false).into_element(),
+                    EditorMode::Split if narrow.get() => view()
+                        .w_full()
                         .min_w_0()
-                        .min_h_0()
-                        .on_layout(move |bounds: &Bounds<Points>| {
-                            let is_narrow =
-                                bounds.size.width.0 < tokens::editor_split_min_width().0 * 2.0;
-                            if narrow.get_untracked() != is_narrow {
-                                narrow.set(is_narrow);
-                            }
-                            if split_width.get_untracked() != placed.get_untracked() {
-                                dragged.set(true);
-                            }
-                            if !dragged.get_untracked() {
-                                let half = tokens::points(bounds.size.width.0 / 2.0);
-                                placed.set(half);
-                                split_width.set(half);
-                            }
-                        })
-                        .child(dynamic(move || match mode.get() {
-                            EditorMode::Edit => source_pane(true, false).into_element(),
-                            EditorMode::Split if narrow.get() => view()
-                                .w_full()
-                                .min_w_0()
-                                .gap_3()
-                                .child(source_pane(false, true))
-                                .child(preview_pane(true, false))
-                                .into_element(),
-                            EditorMode::Split => editor_split(
-                                split_width,
-                                source_pane(false, false),
-                                preview_pane(false, true),
-                            )
-                            .into_element(),
-                            EditorMode::Preview => view()
-                                .flex_1()
-                                .min_w_0()
-                                .gap_3()
-                                .child(refused())
-                                .child(preview_pane(false, false))
-                                .into_element(),
-                        })),
-                )
-                .child(drawer(
-                    props.info_open,
-                    props.inspector,
-                    resetting,
-                    {
-                        let cancelled_at = cancelled_at.clone();
-                        move || {
-                            cancelled_at.set(Some(std::time::Instant::now()));
-                            resetting.set(false);
-                        }
-                    },
-                    // The caller opens the card. It asks about unsaved text through `leave_request`
-                    // first, but not for an inline editor, which has no leave guard.
-                    move |id| cx.emit(EditorEvent::OpenCard(id)),
-                    cx,
-                )),
+                        .gap_3()
+                        .child(source_pane(false, true))
+                        .child(preview_pane(true, false))
+                        .into_element(),
+                    EditorMode::Split => editor_split(
+                        split_width,
+                        source_pane(false, false),
+                        preview_pane(false, true),
+                    )
+                    .into_element(),
+                    EditorMode::Preview => view()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_3()
+                        .child(refused())
+                        .child(preview_pane(false, false))
+                        .into_element(),
+                })),
+            drawer(
+                props.info_open,
+                props.inspector,
+                resetting,
+                {
+                    let cancelled_at = cancelled_at.clone();
+                    move || {
+                        cancelled_at.set(Some(std::time::Instant::now()));
+                        resetting.set(false);
+                    }
+                },
+                // The caller opens the card. It asks about unsaved text through `leave_request`
+                // first, but not for an inline editor, which has no leave guard.
+                move |id| cx.emit(EditorEvent::OpenCard(id)),
+                cx,
+            ),
         ))
         .child(leave_decision_with_cancel(
             asking,
@@ -818,17 +805,23 @@ fn framed(modal: bool) -> View {
     }
 }
 
-/// What sits under the header. Under the modal only this scrolls, so no scroll offset can hide the
-/// header.
-fn below_header(modal: bool, body: impl IntoElement) -> AnyElement {
+/// What sits under the header: the card's columns, then the info drawer. Under the modal only the
+/// columns scroll, so no scroll offset can put the header or the drawer out of sight.
+fn below_header(modal: bool, columns: impl IntoElement, drawer: impl IntoElement) -> View {
+    let row = view().flex_row().gap_3();
     if modal {
-        scroll()
-            .min_h_0()
+        // The wrapper keeps the columns' own height: squeezed to the visible one, they overlap.
+        row.min_h_0()
             .flex_shrink(1.0)
-            .child(body)
-            .into_element()
+            .child(
+                scroll()
+                    .flex_1()
+                    .min_w_0()
+                    .child(view().flex_row().flex_shrink_0().child(columns)),
+            )
+            .child(drawer)
     } else {
-        body.into_element()
+        row.flex_1().child(columns).child(drawer)
     }
 }
 
