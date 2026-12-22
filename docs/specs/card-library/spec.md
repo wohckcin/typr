@@ -224,7 +224,8 @@ views beside the decks, and SHALL apply every part of a view at once when it is 
 #### Scenario: A view outlives its deck
 
 - **WHEN** the deck a view was saved on is deleted and another deck is created
-- **THEN** the view lists the whole library and never the new deck's cards alone
+- **THEN** the view lists the whole library and never the new deck's cards alone, and its header says
+  its deck was deleted
 
 ### Requirement: A card can be pinned
 

@@ -6387,6 +6387,37 @@ fn reading_a_card_with_kept_text_changes_nothing() -> Result<(), String> {
     Ok(())
 }
 
+#[test]
+fn a_view_whose_deck_was_deleted_says_so() -> Result<(), String> {
+    use typr_core::model::ViewSpec;
+    use typr_core::store::{Command, Db};
+    const GONE: &str = "This view's deck was deleted, so it shows every card.";
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = nested_on_disk("view-deck-gone");
+    let db = Db::open(&root.join("typr.sqlite3")).unwrap();
+    let decks = db.snapshot().unwrap().decks;
+    let mut spec = ViewSpec::default();
+    spec.deck = decks.iter().find(|d| d.name == "Verbs").map(|d| d.id);
+    let name = "Irregular".to_owned();
+    db.apply(&Command::CreateView { spec, name }, 0).unwrap();
+    drop(db);
+
+    let mut app = open_library(&root);
+    app.wait_for("role:treeitem[Irregular]")?;
+    app.press("role:treeitem[Irregular]")?;
+    wait_selected(&mut app, "role:treeitem[Irregular]")?;
+    assert_eq!(app.screen().count(GONE)?, 0, "its deck is there");
+
+    app.press("role:treeitem[Verbs]")?;
+    app.press("role:button[Deck menu]")?;
+    app.wait_for("role:menuitem[Delete deck]")?;
+    app.press("role:menuitem[Delete deck]")?;
+    app.wait_for_gone("role:treeitem[Verbs]", FIVE)?;
+    assert_eq!(app.screen().count(GONE)?, 0, "only the view says it");
+    app.press("role:treeitem[Irregular]")?;
+    app.wait_for(GONE)
+}
+
 /// Opens "gato" and changes its Meaning to "feline" without saving.
 fn edit_a_field(root: &std::path::Path) -> Result<Headless, String> {
     let mut app = open_gato(root)?;

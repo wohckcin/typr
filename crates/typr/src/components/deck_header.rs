@@ -13,7 +13,7 @@ use typr_core::session::Queue;
 use typr_core::time::{Clock, SystemClock};
 
 use crate::components::filter_popover::filter_popover;
-use crate::components::sidebar::{deck_of_key, search_chord};
+use crate::components::sidebar::{deck_of_key, search_chord, view_of_key};
 use crate::pages::library::{Crumb, Filter, crumbs, offers_new_card, review_counts, title_of};
 use crate::ui::{
     button::{Variant, button, crumb_button, icon_button},
@@ -77,6 +77,13 @@ pub fn deck_header(
     let deck = computed(move || {
         let id = key.with(|k| k.as_deref().and_then(deck_of_key))?;
         snapshot.with(|s| s.decks.iter().any(|d| d.id == id).then_some(id))
+    });
+    let deck_gone = computed(move || {
+        let id = key.with(|k| k.as_deref().and_then(view_of_key));
+        snapshot.with(|s| {
+            let view = s.views.iter().find(|v| Some(v.id) == id);
+            view.is_some_and(|v| v.scope_missing(s))
+        })
     });
     let facts = computed(move || -> DeckFacts {
         let id = deck.get()?;
@@ -337,7 +344,19 @@ pub fn deck_header(
 
     view()
         .gap_3()
-        .child(view().gap_1().child(breadcrumbs).child(heading))
+        .child(
+            view()
+                .gap_1()
+                .child(breadcrumbs)
+                .child(heading)
+                .child(dynamic(move || {
+                    deck_gone.get().then(|| {
+                        text("This view's deck was deleted, so it shows every card.")
+                            .text_sm()
+                            .text_color(tokens::muted_foreground)
+                    })
+                })),
+        )
         .child(
             view()
                 .flex_row()
