@@ -9,7 +9,7 @@ use std::path::Path;
 use nsh_core::prelude::*;
 use typr_core::content::embed::{INFO, MISSING, embeds, expand};
 
-use crate::components::card_text::{card_text, resolve_images};
+use crate::components::card_text::card_text;
 use crate::ui::text_view::{CodeBlock, text_view_with_blocks};
 use crate::ui::{surface, tokens};
 
@@ -35,45 +35,42 @@ pub fn embedded(
     let render_cards = cards.clone();
     let render_this = this.clone();
     let render_root = root.to_owned();
-    text_view_with_blocks(
-        resolve_images(&source, root).into(),
-        move |block: &CodeBlock| {
-            let name = block.code.trim().to_owned();
-            match block.language.as_deref() {
-                Some(INFO) if name == render_this => surface::surface()
-                    .child(
-                        text(format!("“{name}” embeds itself"))
-                            .text_sm()
-                            .text_color(tokens::muted_foreground),
-                    )
-                    .into_element(),
-                Some(INFO) => {
-                    let body = body_of(&render_cards, &name).unwrap_or("").to_owned();
-                    // One level only: a body that embeds another card is named, not drawn.
-                    if !embeds(&body).is_empty() {
-                        return surface::surface()
-                            .child(
-                                text(format!("“{name}” embeds another card"))
-                                    .text_sm()
-                                    .text_color(tokens::muted_foreground),
-                            )
-                            .into_element();
-                    }
-                    surface::surface()
-                        .child(card_text(&render_root, move || {
-                            SharedString::from(body.clone())
-                        }))
-                        .into_element()
+    text_view_with_blocks(&source, root, move |block: &CodeBlock| {
+        let name = block.code.trim().to_owned();
+        match block.language.as_deref() {
+            Some(INFO) if name == render_this => surface::surface()
+                .child(
+                    text(format!("“{name}” embeds itself"))
+                        .text_sm()
+                        .text_color(tokens::muted_foreground),
+                )
+                .into_element(),
+            Some(INFO) => {
+                let body = body_of(&render_cards, &name).unwrap_or("").to_owned();
+                // One level only: a body that embeds another card is named, not drawn.
+                if !embeds(&body).is_empty() {
+                    return surface::surface()
+                        .child(
+                            text(format!("“{name}” embeds another card"))
+                                .text_sm()
+                                .text_color(tokens::muted_foreground),
+                        )
+                        .into_element();
                 }
-                Some(MISSING) => surface::surface()
-                    .child(
-                        text(format!("No card named {name}"))
-                            .text_sm()
-                            .text_color(tokens::destructive),
-                    )
-                    .into_element(),
-                _ => view().child(text(block.code.clone())).into_element(),
+                surface::surface()
+                    .child(card_text(&render_root, move || {
+                        SharedString::from(body.clone())
+                    }))
+                    .into_element()
             }
-        },
-    )
+            Some(MISSING) => surface::surface()
+                .child(
+                    text(format!("No card named {name}"))
+                        .text_sm()
+                        .text_color(tokens::destructive),
+                )
+                .into_element(),
+            _ => view().child(text(block.code.clone())).into_element(),
+        }
+    })
 }

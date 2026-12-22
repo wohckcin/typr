@@ -1,0 +1,120 @@
+//! Where a card's pictures load from, decided on the parsed document so that no text is rewritten:
+//! whatever the parser reads as a picture passes through here, however it was written.
+
+use std::path::{Component, Path, PathBuf};
+
+use nsh_base::text_view::{Block, Document, Image, Inline, TextView};
+
+use super::extensions;
+
+/// A source nsh's text view never loads: it draws the alt text instead (`text_view/view.rs`,
+/// `loadable`).
+const REFUSED: &str = "cid:refused";
+
+/// `markdown` as the text view would read it, each picture's source pointing where it may load from:
+/// a web address as written, a file under `root`, or nowhere.
+pub fn document(markdown: &str, root: &Path) -> Document {
+    let mut document = TextView::parse(markdown.to_owned(), None, Some(extensions::extensions()));
+    blocks(&mut document.blocks, root);
+    for footnote in &mut document.footnotes {
+        blocks(&mut footnote.children, root);
+    }
+    document
+}
+
+/// Where `src` is under `root`; `None` for no root, no name, an absolute path or a `..` segment.
+pub fn local(root: &Path, src: &str) -> Option<PathBuf> {
+    let src = src.trim();
+    let inside = !root.as_os_str().is_empty()
+        && !src.is_empty()
+        && !Path::new(src).is_absolute()
+        && !Path::new(src)
+            .components()
+            .any(|c| c == Component::ParentDir);
+    inside.then(|| root.join(src))
+}
+
+fn picture(image: &mut Image, root: &Path) {
+    let src = image.src.trim();
+    let scheme = src.split_once(':').map(|(s, _)| s).filter(|s| {
+        s.starts_with(|c: char| c.is_ascii_alphabetic())
+            && s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))
+    });
+    image.src = match scheme {
+        Some(s) if s.eq_ignore_ascii_case("http") || s.eq_ignore_ascii_case("https") => {
+            Some(src.to_owned())
+        }
+        Some(_) => None,
+        None => local(root, src).map(|path| path.display().to_string()),
+    }
+    .unwrap_or_else(|| REFUSED.to_owned());
+}
+
+fn blocks(list: &mut [Block], root: &Path) {
+    for block in list {
+        match block {
+            Block::Paragraph { content, .. } | Block::Heading { content, .. } => {
+                inlines(content, root)
+            }
+            Block::Blockquote { children, .. } => blocks(children, root),
+            Block::List { items, .. } => {
+                for item in items {
+                    blocks(&mut item.children, root);
+                }
+            }
+            Block::CodeBlock(code) => inlines(&mut code.content, root),
+            Block::Table(table) => {
+                for cell in table.head.iter_mut().chain(table.rows.iter_mut().flatten()) {
+                    inlines(&mut cell.content, root);
+                }
+            }
+            Block::Details {
+                summary, children, ..
+            } => {
+                inlines(summary, root);
+                blocks(children, root);
+            }
+            Block::Custom(node) => {
+                inlines(&mut node.content, root);
+                blocks(&mut node.children, root);
+            }
+            Block::Math { .. } | Block::Rule => {}
+            // An nsh upgrade: a new Block lands here and draws as plain text; give it an arm that
+            // walks whatever can hold a picture in it.
+            other => *other = Block::paragraph(vec![Inline::text(other.plain_text())]),
+        }
+    }
+}
+
+fn inlines(list: &mut [Inline], root: &Path) {
+    for inline in list {
+        match inline {
+            Inline::Image(image) => picture(image, root),
+            Inline::Strong { content }
+            | Inline::Emphasis { content }
+            | Inline::Strikethrough { content }
+            | Inline::Underline { content }
+            | Inline::Highlight { content, .. }
+            | Inline::SearchMatch { content, .. }
+            | Inline::TextStyle { content, .. }
+            | Inline::Superscript { content }
+            | Inline::Small { content }
+            | Inline::Subscript { content }
+            | Inline::Link { content, .. } => inlines(content, root),
+            Inline::Custom(node) => {
+                inlines(&mut node.content, root);
+                blocks(&mut node.children, root);
+            }
+            Inline::Text { .. }
+            | Inline::Code { .. }
+            | Inline::Keyboard { .. }
+            | Inline::Math { .. }
+            | Inline::Break
+            | Inline::FootnoteReference { .. } => {}
+            // An nsh upgrade: a new Inline lands here and draws as plain text; give it an arm that
+            // walks whatever can hold a picture in it.
+            other => *other = Inline::text(other.plain_text()),
+        }
+    }
+}
