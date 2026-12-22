@@ -5,7 +5,7 @@
 //! - `<<Field>>` is replaced by that field's value, or by nothing when it has none.
 //! - `{{#Field}}…{{/Field}}` is kept only when that field has a non-empty value.
 //! - everything else, including `{{1::hidden}}` and any other `{{…}}` the app does not own, is
-//!   copied through untouched, so a template can carry hidden text.
+//!   copied through with the placeholders in it filled, so a template can hide a field.
 //!
 //! Rendering is pure: no I/O, no clock, no knowledge of the store. The store, the editor's preview
 //! and its tests all call this one function, which is what keeps a card's stored text, its preview
@@ -192,7 +192,7 @@ fn write_range(text: &str, fields: &Fields<'_>, context: &Context<'_>, out: &mut
                 out.push_str("{{/");
                 at + 3
             }
-            Token::Other => write_other(text, at, out),
+            Token::Other => write_hidden(text, at, fields, context, out),
         };
     }
 }
@@ -246,14 +246,36 @@ fn write_section(
     close_end
 }
 
-fn write_other(text: &str, at: usize, out: &mut String) -> usize {
-    let Some(end) = text[at + 2..].find("}}") else {
-        out.push_str("{{");
-        return at + 2;
+/// Hidden text, or any other `{{…}}`: copied with its placeholders filled.
+fn write_hidden(
+    text: &str,
+    at: usize,
+    fields: &Fields<'_>,
+    context: &Context<'_>,
+    out: &mut String,
+) -> usize {
+    out.push_str("{{");
+    let start = at + 2;
+    let Some(len) = text[start..].find("}}") else {
+        return start;
     };
-    let end = at + 2 + end + 2;
-    out.push_str(&text[at..end]);
-    end
+    let inner = &text[start..start + len];
+    let mut filled = String::with_capacity(inner.len());
+    write_range(inner, fields, context, &mut filled);
+    // Hidden text ends at the first `}}` and stays on one line, so a value may hold neither. A
+    // space parts the braces because it changes nothing in a formula, where they mostly come from.
+    if !inner.contains('\n') {
+        filled = filled.replace('\n', " ");
+    }
+    while filled.contains("}}") {
+        filled = filled.replace("}}", "} }");
+    }
+    if filled.ends_with('}') {
+        filled.push(' ');
+    }
+    out.push_str(&filled);
+    out.push_str("}}");
+    start + len + 2
 }
 
 /// The next marker at or after `from`, and what it is.
@@ -436,6 +458,37 @@ mod tests {
     fn hidden_text_survives_a_template() {
         let template = "<<Word>> {{1::hidden}} {{2::also}}";
         assert_eq!(plain(template, &pairs(&[])), " {{1::hidden}} {{2::also}}");
+    }
+
+    #[test]
+    fn a_field_inside_hidden_text_is_filled() {
+        let fields = pairs(&[("Word", "gato"), ("Meaning", "cat")]);
+        assert_eq!(
+            plain("{{<<Word>>}} is {{2::a <<Meaning>>}}", &fields),
+            "{{gato}} is {{2::a cat}}"
+        );
+        assert_eq!(plain("{{1::<<Word>>}}", &pairs(&[])), "{{1::}}");
+    }
+
+    #[test]
+    fn a_value_cannot_end_the_hidden_text_it_is_in() {
+        for (value, hidden) in [
+            ("a}} b", "a} } b"),
+            ("a}}} b", "a} } } b"),
+            ("x^{2}", "x^{2} "),
+            ("one\ntwo", "one two"),
+        ] {
+            let text = plain("{{1::<<Word>>}}, end", &pairs(&[("Word", value)]));
+            assert_eq!(text, format!("{{{{1::{hidden}}}}}, end"));
+            let shape = crate::content::hidden::shape(&text);
+            assert_eq!(
+                crate::content::hidden::masked(&text, &shape, "cloze:1"),
+                "[ … ], end",
+                "nothing of {value:?} shows"
+            );
+        }
+        let fields = pairs(&[("Word", "a}"), ("Meaning", "}b")]);
+        assert_eq!(plain("{{<<Word>><<Meaning>>}}", &fields), "{{a} }b}}");
     }
 
     #[test]

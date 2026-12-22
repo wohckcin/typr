@@ -202,6 +202,12 @@ value as empty text, and SHALL leave a card without a template exactly as its ow
 - **WHEN** a template names `<<Example>>` and the card has no value for it
 - **THEN** the placeholder renders as nothing and the card still saves
 
+#### Scenario: A field is filled inside hidden text
+
+- **WHEN** a template holds `{{1::<<Meaning>>}}` and the field `Meaning` is `x^{2}} or` and a second
+  line
+- **THEN** the whole value is hidden as group 1: a space parts its `}}` and replaces its line break
+
 #### Scenario: A card without a template keeps its markdown
 
 - **WHEN** a card in a deck with no template is edited
