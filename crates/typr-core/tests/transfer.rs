@@ -566,3 +566,11 @@ fn a_file_without_separators_splits_on_blank_lines() {
     });
     assert_eq!(imported, ["first\nstill first", "second"]);
 }
+
+#[test]
+fn a_card_typed_above_the_first_separator_is_kept() {
+    let imported = through_markdown("Notes", &["exported"], |text| {
+        text.replacen("# Notes\n\n", "# Notes\n\ntyped\n\nby hand\n\n", 1)
+    });
+    assert_eq!(imported, ["typed\n\nby hand", "exported"]);
+}

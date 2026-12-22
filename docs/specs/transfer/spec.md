@@ -148,6 +148,12 @@ chosen deck, mapping sides, tags and fields.
 - **THEN** each block between blank lines becomes a card, and a first `# ` line followed by a blank line is
   not one
 
+#### Scenario: Text above the first card line
+
+- **WHEN** a Markdown file holding `<!-- typr:card -->` lines has text above the first of them besides the
+  deck heading
+- **THEN** that text is imported as one card, without the blank lines around it
+
 #### Scenario: A CSV without a header is refused
 
 - **WHEN** the chosen file's first line is not the expected header

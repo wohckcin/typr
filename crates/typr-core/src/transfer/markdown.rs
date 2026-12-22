@@ -129,8 +129,10 @@ fn escape(markdown: &str) -> String {
     lines.join("\n")
 }
 
-/// The cards of a file that marks them. What precedes the first mark is the heading.
+/// The cards of a file that marks them. Text above the first mark, past the deck heading, was typed
+/// by hand and is one card more.
 fn separated(text: &str) -> Vec<String> {
+    let mut above: Vec<&str> = Vec::new();
     let mut cards: Vec<Vec<&str>> = Vec::new();
     for line in text.strip_suffix('\n').unwrap_or(text).split('\n') {
         if line == SEPARATOR {
@@ -141,14 +143,19 @@ fn separated(text: &str) -> Vec<String> {
             } else {
                 line
             });
+        } else {
+            above.push(line);
         }
     }
-    cards.into_iter().map(|lines| lines.join("\n")).collect()
+    let above = above.join("\n");
+    std::iter::once(after_heading(&above).trim_matches('\n').to_string())
+        .chain(cards.into_iter().map(|lines| lines.join("\n")))
+        .collect()
 }
 
-/// The cards of a file without marks: the blocks between blank lines, after a deck heading.
-fn blocks(text: &str) -> Vec<String> {
-    let body = match text.find('\n') {
+/// `text` without the deck heading: a first `# ` line that ends it or has a blank line after it.
+fn after_heading(text: &str) -> &str {
+    match text.find('\n') {
         Some(end)
             if text[..end].trim_start().starts_with("# ")
                 && (text[end + 1..].is_empty() || text[end + 1..].starts_with('\n')) =>
@@ -157,8 +164,13 @@ fn blocks(text: &str) -> Vec<String> {
         }
         None if text.trim_start().starts_with("# ") => "",
         _ => text,
-    };
-    body.split("\n\n")
+    }
+}
+
+/// The cards of a file without marks: the blocks between blank lines, after a deck heading.
+fn blocks(text: &str) -> Vec<String> {
+    after_heading(text)
+        .split("\n\n")
         .map(|block| block.trim_matches(['\n', '\r']).to_string())
         .collect()
 }
