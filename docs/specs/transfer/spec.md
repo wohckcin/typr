@@ -160,6 +160,12 @@ chosen deck, mapping sides, tags and fields.
 - **THEN** each card keeps its text, and only a CSV row with a field value of its own is rendered by the
   template
 
+#### Scenario: Imported text is kept when its deck gains a template
+
+- **WHEN** a card is imported with text and field values into a deck with no template, and the deck gains
+  one later
+- **THEN** the card keeps its text and its values until a field is saved
+
 #### Scenario: A CSV without a header is refused
 
 - **WHEN** the chosen file's first line is not the expected header

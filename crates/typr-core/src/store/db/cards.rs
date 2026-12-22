@@ -693,8 +693,11 @@ impl Db {
             )?;
         }
         self.drop_drafts(card)?;
-        self.conn
-            .execute("UPDATE card SET typed = 0 WHERE id = ?1", params![card])?;
+        // Without a template the values write nothing into the text, which stays the user's.
+        if self.template_of(card)?.is_some() {
+            self.conn
+                .execute("UPDATE card SET typed = 0 WHERE id = ?1", params![card])?;
+        }
         self.rerender(card, now_ms)?;
         Ok(Outcome::Changed(changed))
     }

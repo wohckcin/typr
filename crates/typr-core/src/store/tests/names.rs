@@ -60,14 +60,9 @@ fn a_deck_name_reaches_templated_cards() {
     let dir = TempDir::new().expect("temp dir");
     let mut db = open_temp(&dir);
     let deck = deck(&mut db, "Spanish");
-    let inherits = card(&mut db, deck, "gato");
-    let own = card(&mut db, deck, "perro");
-    for card in [inherits, own] {
-        // Text typed by hand is kept, and saving a field hands it to the template.
-        let fields = vec![("Word".to_string(), String::new())];
-        db.apply(&Command::SetFields { card, fields }, 0)
-            .expect("fields");
-    }
+    // Blank, since a template leaves text typed by hand alone.
+    let inherits = card(&mut db, deck, "");
+    let own = card(&mut db, deck, "");
     for (command, what) in [
         (
             Command::SetCardTemplate {

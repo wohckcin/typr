@@ -730,8 +730,17 @@ fn a_templated_picture_whose_copy_was_renamed_still_shows() {
     let path = archive(dir.path(), Transit, &data, &[("cat.png", PICTURE)]);
     let (db, outcome) = import(dir.path(), path);
     outcome.expect("the import");
-    let library = db.snapshot().expect("the library");
-    assert_eq!(library.cards[0].markdown, "![](cat-2.png)");
+    let card = db.snapshot().expect("the library").cards.remove(0);
+    assert_eq!(card.markdown, "![](cat-2.png)");
+    let fields = [("Meaning".to_string(), "cat".to_string())];
+    assert_eq!((card.template, &card.fields[..]), (None, &fields[..]));
+
+    let template = Some("<<Meaning>>".to_string());
+    let deck = card.deck;
+    db.apply(&Command::SetDeckTemplate { deck, template }, NOW)
+        .expect("a deck template");
+    let card = db.snapshot().expect("the library").cards.remove(0);
+    assert_eq!(card.markdown, "![](cat-2.png)");
 }
 
 #[test]

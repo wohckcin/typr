@@ -1394,9 +1394,9 @@ fn a_deck_template_change_rewrites_its_cards() {
     let dir = TempDir::new().expect("temp dir");
     let mut db = open_temp(&dir);
     let deck = deck(&mut db, "Spanish");
-    let first = card(&mut db, deck, "written by hand");
-    let second = card(&mut db, deck, "also by hand");
-    let own = card(&mut db, deck, "keeps its own");
+    let first = card(&mut db, deck, "");
+    let second = card(&mut db, deck, "");
+    let own = card(&mut db, deck, "");
     card_template(&mut db, own, Some("<<Word>>"));
     for id in [first, second, own] {
         fields(&mut db, id, &[("Word", "gato"), ("Meaning", "cat")]);
@@ -1434,12 +1434,12 @@ fn a_deck_move_rerenders_against_the_new_template() {
     let spanish = deck(&mut db, "Spanish");
     deck_template(&mut db, spanish, Some("<<Word>>\n---\n<<Meaning>>"));
 
-    let id = card(&mut db, plain, "typed by hand");
+    let id = card(&mut db, plain, "");
     fields(&mut db, id, &[("Word", "gato"), ("Meaning", "cat")]);
     assert_eq!(
         summary(&db, id).markdown,
-        "typed by hand",
-        "no template above it, so its text is its own"
+        "",
+        "no template above it, so its fields write nothing"
     );
 
     db.apply(&Command::MoveCard { id, deck: spanish }, 0)

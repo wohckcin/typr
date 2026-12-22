@@ -576,6 +576,26 @@ fn a_card_typed_above_the_first_separator_is_kept() {
 }
 
 #[test]
+fn an_imported_card_keeps_its_text_when_its_deck_gains_a_template() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let mut db = open(&dir.path().join("typr.sqlite3"));
+    let deck = deck(&mut db, None, "Spanish");
+    let source = dir.path().join("cards.csv");
+    let rows = r#"deck,sides,tags,fields,markdown
+Notes,1,[],"{""Word"":""gato""}",by hand
+"#;
+    std::fs::write(&source, rows).expect("write");
+    db.apply(&Command::ImportCsv { deck, source }, NOW)
+        .expect("csv");
+    let template = Some("Word: <<Word>>".to_string());
+    db.apply(&Command::SetDeckTemplate { deck, template }, NOW)
+        .expect("template");
+    let card = db.snapshot().expect("snapshot").cards.remove(0);
+    assert_eq!(card.markdown, "by hand");
+    assert_eq!(card.fields, [("Word".to_string(), "gato".to_string())]);
+}
+
+#[test]
 fn an_import_into_a_templated_deck_keeps_its_text() {
     let dir = tempfile::tempdir().expect("temp dir");
     let mut db = open(&dir.path().join("typr.sqlite3"));
