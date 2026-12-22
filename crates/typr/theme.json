@@ -116,11 +116,13 @@
 
       "sidebar-hover": "#eeeff1",
       "sidebar-selected": "#ffffff",
+      "sidebar-pressed": "#e5e6e9",
 
       "glass-hover": "rgba(31, 35, 40, 0.05)",
       "glass-pressed": "rgba(31, 35, 40, 0.10)",
       "glass-rim": "rgba(0, 0, 0, 0.10)",
 
+      "control-border": "#8a8d91",
       "input-border-active": "#0969da",
       "input-placeholder": "#596068",
 
@@ -243,16 +245,18 @@
       "progress-fill-strong": "#2f81f7",
       "progress-fill-red": "#ff7b72",
 
-      "switch-off": "#63686e",
+      "switch-off": "#666b71",
       "switch-on": "#1c6be0",
 
       "sidebar-hover": "#1c1f25",
       "sidebar-selected": "#252930",
+      "sidebar-pressed": "#252930",
 
       "glass-hover": "rgba(230, 237, 243, 0.06)",
       "glass-pressed": "rgba(230, 237, 243, 0.12)",
       "glass-rim": "rgba(255, 255, 255, 0.14)",
 
+      "control-border": "#676a6e",
       "input-border-active": "#2f81f7",
       "input-placeholder": "#8b9198",
 

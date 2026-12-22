@@ -50,7 +50,7 @@ pub fn Checkbox(props: CheckProps, cx: Scope<CheckEvent>) -> impl IntoElement {
                 .rounded(tokens::radius_kbd)
                 .border_1()
                 .bg(tokens::button_surface)
-                .border_color(tokens::button_border)
+                .border_color(tokens::control_border)
                 .checked(|s| s.bg(tokens::selection).border_color(tokens::primary_border))
         })
         .indicator(when(checked, || {

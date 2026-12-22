@@ -146,7 +146,7 @@ pub fn ListRow(props: ListRowProps, cx: Scope<ListRowEvent>) -> impl IntoElement
                 } else if glass::is_glass() {
                     tokens::glass_pressed()
                 } else {
-                    tokens::sidebar_selected()
+                    tokens::sidebar_pressed()
                 }
             })
         })
@@ -253,7 +253,7 @@ pub fn sidebar_trigger(
                 if glass::is_glass() {
                     tokens::glass_pressed()
                 } else {
-                    tokens::sidebar_selected()
+                    tokens::sidebar_pressed()
                 }
             })
         })
@@ -402,7 +402,7 @@ pub fn sidebar_utility_button(
             } else if glass::is_glass() {
                 tokens::glass_pressed()
             } else {
-                tokens::sidebar_selected()
+                tokens::sidebar_pressed()
             }
         })
     })
@@ -438,7 +438,7 @@ pub fn inline_heading_button(
         .px_0()
         .py_0()
         .hover(|s| s.bg(tokens::sidebar_hover))
-        .active(|s| s.bg(tokens::sidebar_selected))
+        .active(|s| s.bg(tokens::sidebar_pressed))
         .focus_visible(tokens::focus_ring)
         .child(
             text(title.into())

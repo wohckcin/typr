@@ -51,6 +51,12 @@ pub fn border() -> AdaptiveColor {
     theme().border
 }
 
+/// The edge of a control that only its border shows (an input, an unticked box): 3:1 on every
+/// surface it sits on. [`border`] is for separating areas.
+pub fn control_border() -> AdaptiveColor {
+    custom_color("control-border", |t| t.muted_foreground)
+}
+
 /// The wash a hovered or a highlighted row takes.
 pub fn hover() -> AdaptiveColor {
     theme().accent
@@ -453,6 +459,11 @@ pub fn sidebar_hover() -> AdaptiveColor {
 /// Sidebar selected row wash.
 pub fn sidebar_selected() -> AdaptiveColor {
     custom_color("sidebar-selected", |t| t.sidebar_accent)
+}
+
+/// The fill of a pressed quiet control: a step past [`sidebar_hover`] in both appearances.
+pub fn sidebar_pressed() -> AdaptiveColor {
+    custom_color("sidebar-pressed", |t| t.sidebar_accent)
 }
 
 /// Sidebar divider border color.

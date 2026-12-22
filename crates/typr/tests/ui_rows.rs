@@ -1,9 +1,15 @@
 //! Settings rows: the label comes first and the control sits at the card's trailing edge.
 
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+use nsh_core::MountItem;
+use nsh_core::platform::{Idiom, Os};
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_icon_lucide::Lucide;
 use nsh_testing::Headless;
+use typr::ui::menu::{Mark, menu_row};
 use typr::ui::rows::{list_row, rows, setting_row};
 
 #[component]
@@ -41,6 +47,62 @@ fn a_row_has_its_label_before_its_control() -> Result<(), String> {
         card_right - control_right < 32.0,
         "the control does not reach the trailing edge: {card_right} vs {control_right}"
     );
+    Ok(())
+}
+
+#[component]
+fn FilterRowProbe() -> impl IntoElement {
+    typr::ui::tokens::install();
+    view()
+        .w(px(220.0))
+        .child(menu_row(Lucide::Pin, "Pinned only", Mark::Box))
+        .child(
+            view()
+                .test_id("ref-selection-row")
+                .size(px(8.0))
+                .bg(typr::ui::tokens::selection_row),
+        )
+}
+
+#[test]
+fn a_focused_filter_row_is_marked() -> Result<(), String> {
+    let mut config = EngineConfig::new(Root::of::<FilterRowProbe>());
+    config.environment.os = Os::Web;
+    config.environment.idiom = Idiom::Desktop;
+    let mut app = Headless::start(config).unwrap();
+    app.wait_for("Pinned only")?;
+    let fill = |app: &Headless, selector: &str| -> Result<_, String> {
+        Ok(app
+            .screen()
+            .view_style(selector)?
+            .and_then(|s| s.background_color))
+    };
+    let borders = Arc::new(Mutex::new(HashMap::new()));
+    let recorded = borders.clone();
+    app.observe(move |_, batch| {
+        for item in &batch.items {
+            if let MountItem::ViewStyle { id, style } = item {
+                recorded.lock().unwrap().insert(*id, style.borders);
+            }
+        }
+    });
+    let box_edge = move || {
+        borders
+            .lock()
+            .unwrap()
+            .values()
+            .find(|b| b.is_visible())
+            .map(|b| b.colors[0])
+    };
+    let marked = fill(&app, "id:ref-selection-row")?;
+    assert_ne!(fill(&app, "role:button[Pinned only]")?, marked);
+    app.first_render()?;
+    let resting = box_edge();
+    app.press_key("tab")?;
+    app.first_render()?;
+    assert_eq!(fill(&app, "role:button[Pinned only]")?, marked);
+    // The unticked box would vanish into the fill if it kept its resting edge.
+    assert_ne!(box_edge(), resting);
     Ok(())
 }
 

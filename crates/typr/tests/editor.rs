@@ -433,6 +433,15 @@ fn Fields() -> impl IntoElement {
 }
 
 #[test]
+fn a_template_input_is_named_by_its_field() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<Fields>())).unwrap();
+    app.wait_for("Fields")?;
+    app.type_text("label:Word", "s")?;
+    app.wait_for("text:/edited=Word=gatos/")?;
+    Ok(())
+}
+
+#[test]
 fn the_field_table_types_a_value_and_shows_computed_rows_read_only() -> Result<(), String> {
     let mut app = Headless::start(EngineConfig::new(Root::of::<Fields>())).unwrap();
     app.wait_for("Fields")?;

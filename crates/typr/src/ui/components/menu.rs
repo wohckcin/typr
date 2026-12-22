@@ -212,6 +212,7 @@ impl IntoElement for MenuRow {
         let mark = self.mark;
         let label = self.label.clone();
         base_button()
+            .group()
             .on_press(move || {
                 if let Some(press) = &press {
                     press()
@@ -243,34 +244,52 @@ impl IntoElement for MenuRow {
                     }
                 })
             })
-            .child(icons::icon(self.glyph, IconSize::Sm).text_color(tokens::muted_foreground))
+            .focus(|s| {
+                s.bg(tokens::selection_row)
+                    .text_color(tokens::selection_row_foreground)
+            })
+            // The glyph and the mark set their own colours, so they follow the focus fill themselves.
+            .child(
+                icons::icon(self.glyph, IconSize::Sm)
+                    .text_color(tokens::muted_foreground)
+                    .group_focus_within(on_focus_fill),
+            )
             .child(text(self.label).text_sm().flex_1())
             .child(dynamic(move || match (mark, on.get()) {
                 (Mark::Check, true) => icons::icon(Lucide::Check, IconSize::Sm)
                     .text_color(tokens::muted_foreground)
+                    .group_focus_within(on_focus_fill)
                     .into_element(),
                 (Mark::Box, true) => view()
                     .size(px(14.0))
                     .rounded(px(3.0))
                     .bg(tokens::selection)
+                    .group_focus_within(|s| s.bg(tokens::selection_row_foreground))
                     .items_center()
                     .justify_center()
                     .child(
                         icons::icon(Lucide::Check, IconSize::Sm)
                             .size(px(11.0))
-                            .text_color(tokens::selection_foreground),
+                            .text_color(tokens::selection_foreground)
+                            .group_focus_within(|s| s.text_color(tokens::selection_row)),
                     )
                     .into_element(),
                 (Mark::Box, false) => view()
                     .size(px(14.0))
                     .rounded(px(3.0))
                     .border_1()
-                    .border_color(tokens::button_border)
+                    .border_color(tokens::control_border)
+                    .group_focus_within(|s| s.border_color(tokens::selection_row_foreground))
                     .into_element(),
                 _ => view().into_element(),
             }))
             .into_element()
     }
+}
+
+/// What a row's own marks turn to on the focus fill.
+fn on_focus_fill(style: StyleRefinement) -> StyleRefinement {
+    style.text_color(tokens::selection_row_foreground)
 }
 
 /// The hairline between a menu's groups, inset as Rex's.

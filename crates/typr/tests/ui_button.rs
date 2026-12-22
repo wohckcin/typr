@@ -1034,6 +1034,55 @@ fn on_inverted_variant_has_distinct_rest_hover_press_states() -> Result<(), Stri
 }
 
 #[component]
+fn GhostProbe() -> impl IntoElement {
+    tokens::install();
+    view()
+        .p_4()
+        .bg(tokens::background)
+        .child(button().variant(Variant::Ghost).label("Quiet"))
+        .child(text("ref-surface").text_color(tokens::background))
+        .child(text(move || {
+            if nsh_base::theme().color("sidebar-hover").is_none() {
+                return "tokens-waiting".to_owned();
+            }
+            "drawn".to_owned()
+        }))
+}
+
+#[test]
+fn a_pressed_ghost_button_differs_from_rest() -> Result<(), String> {
+    for scheme in [ColorScheme::Light, ColorScheme::Dark] {
+        let mut app = desktop_scheme_app::<GhostProbe>(scheme);
+        app.wait_for("drawn")?;
+        let surface = Hsla::from(app.screen().span_style("text:ref-surface")?.color);
+        let id = app
+            .screen()
+            .press_target("role:button[Quiet]")?
+            .ok_or("Quiet missing press target")?;
+        let mut ratios = Vec::new();
+        for states in [state::HOVERED, state::HOVERED | state::PRESSED] {
+            app.engine().control().set_states(id, states);
+            app.first_render()?;
+            let fill = app
+                .screen()
+                .view_style("role:button[Quiet]")?
+                .and_then(|s| s.background_color)
+                .ok_or("Quiet has no fill")?;
+            ratios.push(Hsla::from(nsh_core::Color(fill)).contrast_ratio(surface));
+        }
+        assert!(
+            ratios[1] > 1.0,
+            "press is invisible in {scheme:?}: {ratios:?}"
+        );
+        assert!(
+            ratios[1] >= ratios[0],
+            "press is weaker than hover in {scheme:?}: {ratios:?}"
+        );
+    }
+    Ok(())
+}
+
+#[component]
 fn QuietDestructiveProbe() -> impl IntoElement {
     tokens::install();
     let clicks = signal(0_u32);

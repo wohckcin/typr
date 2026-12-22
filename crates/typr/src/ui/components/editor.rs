@@ -63,7 +63,7 @@ pub fn editor_with_min_height(
         .flex_1()
         .min_h(min_height)
         .border_1()
-        .border_color(tokens::border);
+        .border_color(tokens::control_border);
     match handle {
         Some(handle) => source.component_ref(handle).into_element(),
         None => source.into_element(),

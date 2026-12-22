@@ -103,7 +103,7 @@ fn resolve(fill: Fill) -> AdaptiveColor {
             if crate::ui::glass::is_glass() {
                 tokens::glass_pressed()
             } else {
-                tokens::sidebar_selected()
+                tokens::sidebar_pressed()
             }
         }
         Fill::QuietDestructive(State::Rest) => tokens::button_surface(),

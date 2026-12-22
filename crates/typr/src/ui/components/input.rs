@@ -167,7 +167,7 @@ pub fn Input(props: InputProps, cx: Scope<InputEvent>) -> impl IntoElement {
             } else if focused.get() {
                 tokens::input_border_active()
             } else {
-                tokens::border()
+                tokens::control_border()
             }
         })
         .transition_colors()

@@ -1,6 +1,11 @@
 //! The theme reaches a running engine: every role a screen names resolves, and the app's own
 //! tokens are the ones from `theme.json`, not a fallback.
 
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+use nsh_core::MountItem;
+use nsh_core::platform::ColorScheme;
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
@@ -157,6 +162,8 @@ fn MochiAccessorsProbe() -> impl IntoElement {
             ("switch-on", tokens::switch_on()),
             ("sidebar-hover", tokens::sidebar_hover()),
             ("sidebar-selected", tokens::sidebar_selected()),
+            ("sidebar-pressed", tokens::sidebar_pressed()),
+            ("control-border", tokens::control_border()),
             ("input-border-active", tokens::input_border_active()),
             ("input-placeholder", tokens::input_placeholder()),
             ("disabled-surface", tokens::disabled_surface()),
@@ -291,6 +298,69 @@ fn heatmap_levels_resolve_from_theme_and_differ_across_levels_and_appearances() 
     Ok(())
 }
 
+/// The controls whose edge is a border, as the screens draw them.
+#[component]
+fn BorderedControlsProbe() -> impl IntoElement {
+    typr::ui::tokens::install();
+    view()
+        .p_4()
+        .gap_2()
+        .child(typr::ui::input::input().accessibility_label("Name"))
+        .child(typr::ui::checkbox::checkbox().label("Pick"))
+        .child(typr::ui::menu::menu_row(
+            nsh_icon_lucide::Lucide::Pin,
+            "Pinned only",
+            typr::ui::menu::Mark::Box,
+        ))
+        .child(text("drawn"))
+}
+
+#[test]
+fn input_and_checkbox_borders_are_seen_on_every_surface() -> Result<(), String> {
+    let theme = nsh_base::Theme::from_json_lenient(typr::ui::tokens::THEME)
+        .map_err(|err| err.to_string())?
+        .0;
+    for scheme in [ColorScheme::Light, ColorScheme::Dark] {
+        let mut config = EngineConfig::new(Root::of::<BorderedControlsProbe>());
+        config.environment.color_scheme = scheme;
+        let mut app = Headless::start(config).unwrap();
+        let styles = Arc::new(Mutex::new(HashMap::new()));
+        let recorded = styles.clone();
+        app.observe(move |_, batch| {
+            for item in &batch.items {
+                if let MountItem::ViewStyle { id, style } = item {
+                    recorded.lock().unwrap().insert(*id, style.borders);
+                }
+            }
+        });
+        app.wait_for("drawn")?;
+
+        let pick = |c: AdaptiveColor| match scheme {
+            ColorScheme::Dark => c.dark,
+            _ => c.light,
+        };
+        let borders: Vec<Hsla> = styles
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|borders| borders.is_visible())
+            .map(|borders| Hsla::from(borders.colors[0]))
+            .collect();
+        assert_eq!(
+            borders.len(),
+            3,
+            "input, checkbox and menu box in {scheme:?}"
+        );
+        for border in borders {
+            for surface in [theme.background, theme.card, theme.popover] {
+                let ratio = border.contrast_ratio(pick(surface));
+                assert!(ratio >= 3.0, "{scheme:?} control border is {ratio:.2}:1");
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Checks that every drawn text role and control track/indicator in `json` meets WCAG 2.1 contrast
 /// floors in both Light and Dark appearances.
 fn check_theme_contrast(json: &str) -> Result<(), String> {
@@ -332,6 +402,9 @@ fn check_theme_contrast(json: &str) -> Result<(), String> {
     let switch_on = get_token("switch-on")?;
     let selection_row = get_token("selection-row")?;
     let selection_row_foreground = get_token("selection-row-foreground")?;
+    let control_border = get_token("control-border")?;
+    let sidebar_pressed = get_token("sidebar-pressed")?;
+    let settings_detail = get_token("settings-detail")?;
     let danger = get_token("danger")?;
     let danger_foreground = get_token("danger-foreground")?;
 
@@ -510,6 +583,78 @@ fn check_theme_contrast(json: &str) -> Result<(), String> {
             overlay: None,
             fg: switch_off,
             floor: 3.0,
+        },
+        ContrastCheck {
+            role: "control-border",
+            surface_name: "background",
+            base: Base::Background,
+            overlay: None,
+            fg: control_border,
+            floor: 3.0,
+        },
+        ContrastCheck {
+            role: "control-border",
+            surface_name: "card",
+            base: Base::Background,
+            overlay: Some(theme.card),
+            fg: control_border,
+            floor: 3.0,
+        },
+        ContrastCheck {
+            role: "control-border",
+            surface_name: "popover",
+            base: Base::Background,
+            overlay: Some(theme.popover),
+            fg: control_border,
+            floor: 3.0,
+        },
+        ContrastCheck {
+            role: "switch-off",
+            surface_name: "card",
+            base: Base::Background,
+            overlay: Some(theme.card),
+            fg: switch_off,
+            floor: 3.0,
+        },
+        ContrastCheck {
+            role: "switch-off",
+            surface_name: "popover",
+            base: Base::Background,
+            overlay: Some(theme.popover),
+            fg: switch_off,
+            floor: 3.0,
+        },
+        ContrastCheck {
+            role: "control-border",
+            surface_name: "sidebar",
+            base: Base::Sidebar,
+            overlay: None,
+            fg: control_border,
+            floor: 3.0,
+        },
+        ContrastCheck {
+            role: "control-border",
+            surface_name: "input",
+            base: Base::Background,
+            overlay: Some(input),
+            fg: control_border,
+            floor: 3.0,
+        },
+        ContrastCheck {
+            role: "control-border",
+            surface_name: "settings-detail",
+            base: Base::Background,
+            overlay: Some(settings_detail),
+            fg: control_border,
+            floor: 3.0,
+        },
+        ContrastCheck {
+            role: "muted-foreground",
+            surface_name: "sidebar-pressed",
+            base: Base::Sidebar,
+            overlay: Some(sidebar_pressed),
+            fg: muted_foreground,
+            floor: 4.5,
         },
         ContrastCheck {
             role: "switch-on",
