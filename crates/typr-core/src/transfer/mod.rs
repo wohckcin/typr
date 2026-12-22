@@ -22,7 +22,7 @@ static NEXT_TEMP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::n
 
 mod csv;
 mod markdown;
-pub mod mochi;
+pub(crate) mod mochi;
 mod target;
 
 pub(crate) use csv::{export as export_csv, import as import_csv};

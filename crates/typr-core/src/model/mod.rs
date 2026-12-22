@@ -159,7 +159,6 @@ pub struct ImportReport {
     pub cards: usize,
     pub reviews: usize,
     pub images: usize,
-    pub masks: usize,
 }
 
 /// A deck in the tree.

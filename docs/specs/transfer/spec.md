@@ -31,10 +31,12 @@ use without carrying their bytes, and SHALL NOT alter the exporting library.
 
 ### Requirement: A Mochi export can be imported
 
-The system SHALL import a Mochi export into the current library, SHALL create its decks with their
-nesting and names, SHALL create its cards with their text, templates, fields and tags, SHALL copy its
-images into the attachments folder, and SHALL import each card's review history as records of the
-prompts the card's variants map to.
+The system SHALL import a Mochi export (a zip of `data.json` in Transit or `data.edn`, format version 2,
+and its media) into the current library, SHALL create its decks with their nesting and names, SHALL
+create its cards with their text, templates and fields in the order of their positions, SHALL copy each
+file its cards name into the attachments folder once and point every reference at the copy, and SHALL
+import each card's review history as records of its `fwd` prompt or, for a card that hides text, of every
+group. It SHALL read `data.json` when both files are present, and SHALL ignore keys it does not know.
 
 #### Scenario: Decks and cards arrive whole
 
@@ -48,10 +50,20 @@ prompts the card's variants map to.
 - **THEN** the card holds ten records with the matching grades and times, and its due date follows from
   its most recent record
 
-#### Scenario: A variant becomes a prompt
+#### Scenario: A review of hidden text grades every group
 
-- **WHEN** an imported card was reviewed in both directions in Mochi
-- **THEN** it holds both `fwd` and `rev` prompts, each with its own imported records
+- **WHEN** an imported card with two hidden-text groups was reviewed once in Mochi
+- **THEN** each group's prompt holds one record with that grade and time
+
+#### Scenario: A review from the future does not freeze its card
+
+- **WHEN** an imported review is dated after the import
+- **THEN** it is recorded at the time of the import, and a review dated before 1970 refuses the archive
+
+#### Scenario: A shared picture is copied once
+
+- **WHEN** a hundred cards of an export name one picture
+- **THEN** the attachments folder gains one file and every card names it
 
 ### Requirement: An unrecognised archive is refused whole
 
@@ -67,6 +79,22 @@ recognise with a message naming what it found, and SHALL leave the library uncha
 
 - **WHEN** the archive declares a format version this build does not know
 - **THEN** the import is refused with that version in the message
+
+#### Scenario: A missing picture is refused
+
+- **WHEN** a card names a file the archive does not hold
+- **THEN** the import is refused with that file in the message, and no deck, card or picture is left behind
+
+#### Scenario: An archive Mochi did not write is refused
+
+- **WHEN** the file holds neither `data.json` nor `data.edn`
+- **THEN** the refusal says to export the deck from Mochi
+
+#### Scenario: A hostile archive is bounded
+
+- **WHEN** an archive entry inflates past 64 MiB, its pictures pass 2 GiB together, or its data nests past
+  128 levels
+- **THEN** the import is refused and leaves no picture behind
 
 ### Requirement: Text formats import and export
 

@@ -1,5 +1,6 @@
 //! Card content syntax: sides, hidden text (cloze), templates, references, and embeds.
 
+pub mod destination;
 pub mod embed;
 pub mod hidden;
 pub mod reference;

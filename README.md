@@ -166,6 +166,25 @@ with any of its children.
 `[[Name]]` refers to another card; the store resolves it when the card is saved, preferring the card's
 own deck, then the decks above it, then the whole library.
 
+## Importing from Mochi
+
+Settings → Import & Export → Import archive reads a `.mochi` file that Mochi exported: a zip holding
+`data.json` (Transit) or `data.edn`, [format version 2](https://mochi.cards/docs/import-and-export/mochi-format-reference/),
+and the media its cards name. `data.json` is read when both are there. An import lands whole or writes
+nothing, and a refusal names the record or file that caused it.
+
+| In the archive | In typr |
+|---|---|
+| decks | decks with their nesting; two decks of one name under one parent are refused |
+| cards | cards in the order of their `:pos`, then of the archive |
+| a template and its fields | the card's own template and fields; a field called `Name` or `Deck` becomes `Name field` or `Deck field`, because typr computes those two |
+| `<<#Field>>…<</Field>>` | `{{#Field}}…{{/Field}}`; `<<^Field>>` has no counterpart and stays as text |
+| reviews | records of the card's `fwd` prompt, or of every hidden-text group; a date after now is recorded as now, one before 1970 is refused, and typr computes the due date |
+| `@media/file`, `![](file)` | one copy in `attachments/` for each file, however many cards use it |
+
+A file inside the archive may be 64 MiB, and the pictures 2 GiB together. Mochi's tags, card names and
+links by card id are not imported.
+
 ## Where the app keeps its data
 
 The app's data folder comes from Native Shell; `TYPR_DATA_DIR` overrides it. Inside it:

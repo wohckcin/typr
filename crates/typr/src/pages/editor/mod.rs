@@ -10,7 +10,7 @@ use nsh_core::prelude::*;
 
 use crate::keymap::{Command, Surface, bindings_of};
 use nsh_core::element::Prop;
-use typr_core::content::{hidden, sides};
+use typr_core::content::{destination, hidden, sides};
 use typr_core::error::StoreError;
 use typr_core::library::has_content;
 use typr_core::model::{Id, Settings};
@@ -60,41 +60,10 @@ pub fn attach_image(source: &Path, root: &Path) -> Result<String, StoreError> {
     typr_core::transfer::attach(root, source)
 }
 
-/// An image destination as markdown reads it: a name with spaces or parentheses goes in `<...>`.
-// shortcut: a name holding `<` or `>` is not escaped, when such names turn up.
-fn destination_text(path: &str) -> String {
-    if path.contains(|c: char| c.is_whitespace() || "()<>".contains(c)) {
-        format!("<{path}>")
-    } else {
-        path.to_owned()
-    }
-}
-
-/// The destination that opens `text` (what follows `](`) and how many bytes it takes through its
-/// closing `)`: `<...>` as written, or bare with balanced parentheses, as CommonMark reads it.
-fn destination(text: &str) -> Option<(&str, usize)> {
-    if let Some(inner) = text.strip_prefix('<') {
-        let end = inner.find('>')?;
-        return inner[end + 1..]
-            .starts_with(')')
-            .then(|| (&inner[..end], end + 3));
-    }
-    let mut depth = 0;
-    for (at, c) in text.char_indices() {
-        match c {
-            '(' => depth += 1,
-            ')' if depth == 0 => return Some((&text[..at], at + 1)),
-            ')' => depth -= 1,
-            _ => {}
-        }
-    }
-    None
-}
-
 /// The image reference written into the card: `![alt](name)`, so a card's text stays a markdown
 /// image and the store copies the picture beside the library.
 pub fn image_reference(alt: &str, name: &str) -> String {
-    format!("![{alt}]({})", destination_text(name))
+    format!("![{alt}]({})", destination::write(name))
 }
 
 /// The card's text with `![alt](name)` rewritten to the absolute path under `root`, so the renderer
@@ -114,7 +83,7 @@ pub fn resolve_images(markdown: &str, root: &Path) -> String {
             return out;
         };
         let tail = &after[close + 2..];
-        let Some((src, used)) = destination(tail) else {
+        let Some((src, used)) = destination::read(tail) else {
             out.push_str(after);
             return out;
         };
@@ -125,7 +94,7 @@ pub fn resolve_images(markdown: &str, root: &Path) -> String {
                 .any(|c| matches!(c, std::path::Component::ParentDir));
         out.push_str(&after[..close + 2]);
         if inside {
-            out.push_str(&destination_text(
+            out.push_str(&destination::write(
                 &root.join(src.trim()).display().to_string(),
             ));
         } else {
@@ -156,7 +125,7 @@ pub fn image_references(markdown: &str) -> Vec<String> {
         let after = &rest[at + 2..];
         let Some(close) = after.find("](") else { break };
         let tail = &after[close + 2..];
-        let Some((src, used)) = destination(tail) else {
+        let Some((src, used)) = destination::read(tail) else {
             break;
         };
         found.push(src.to_owned());
