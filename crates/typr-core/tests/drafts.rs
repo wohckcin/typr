@@ -2,9 +2,12 @@
 //! is dropped, or the card is deleted for good.
 
 use std::path::Path;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use typr_core::model::Id;
-use typr_core::store::{Command, Db, Outcome};
+use typr_core::store::{Command, Db, Handle, Outcome, Store};
+use typr_core::time::TestClock;
 
 fn open(dir: &Path) -> Db {
     Db::open(&dir.join("typr.sqlite3")).expect("open")
@@ -110,4 +113,45 @@ fn deleting_a_card_for_good_drops_its_field_draft() {
     assert_eq!(field_draft(&db, card), typed(), "Trash keeps it");
     db.apply(&Command::EmptyTrash, 2).expect("empty");
     assert_eq!(field_draft(&db, card), []);
+}
+
+#[test]
+fn a_draft_write_publishes_no_snapshot() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let db = open(dir.path());
+    let card = card(&db);
+    let store =
+        Handle::spawn(db, Box::new(TestClock::new(0)), Arc::new(|| {})).expect("spawn the worker");
+    let answer = |command: Command| {
+        store.submit(command).expect("sent");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            if let Some(event) = store.poll().pop() {
+                return event.result.expect("applied");
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        panic!("no answer");
+    };
+    let before = store.snapshot().revision;
+    for command in [
+        Command::SetDraft {
+            card,
+            text: Some("typing".into()),
+        },
+        Command::SetFieldDraft {
+            card,
+            fields: Some(typed()),
+        },
+        Command::SetFieldDraft { card, fields: None },
+        Command::SetDraft { card, text: None },
+    ] {
+        let name = command.name();
+        answer(command);
+        assert_eq!(store.snapshot().revision, before, "{name} read the library");
+    }
+
+    // The worker still publishes what the library shows.
+    answer(Command::SetPinned { card, pinned: true });
+    assert!(store.snapshot().revision > before);
 }

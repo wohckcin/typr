@@ -335,6 +335,8 @@ pub enum Outcome {
     Draft(Option<String>),
     /// The field values as they were left, in order; empty when none were left unsaved.
     FieldDraft(Vec<(String, String)>),
+    /// A draft was kept or dropped, which no snapshot shows.
+    Drafted,
     Stats(Stats),
     DailyActivity(Vec<DayActivity>),
     Cards(Vec<CardSummary>),
@@ -344,7 +346,7 @@ pub enum Outcome {
 }
 
 impl Outcome {
-    /// Whether this answer came from a command that wrote to the library.
+    /// Whether this answer came from a command that wrote something a snapshot shows.
     pub fn writes(&self) -> bool {
         match self {
             Outcome::Deck(_)
@@ -360,6 +362,7 @@ impl Outcome {
             | Outcome::New(_)
             | Outcome::Draft(_)
             | Outcome::FieldDraft(_)
+            | Outcome::Drafted
             | Outcome::Stats(_)
             | Outcome::DailyActivity(_)
             | Outcome::Cards(_) => false,

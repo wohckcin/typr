@@ -357,7 +357,7 @@ impl Db {
                     .execute("DELETE FROM editor_draft WHERE card_id = ?1", params![card])?;
             }
         }
-        Ok(Outcome::Ok)
+        Ok(Outcome::Drafted)
     }
 
     pub(super) fn set_field_draft(
@@ -374,7 +374,7 @@ impl Db {
                 params![card, name, value, position],
             )?;
         }
-        Ok(Outcome::Ok)
+        Ok(Outcome::Drafted)
     }
 
     /// A saved card has nothing unsaved: its text draft and its field draft go in the save's write.
