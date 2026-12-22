@@ -229,7 +229,7 @@ fn diagram_face(
     name: &str,
     caption: Option<String>,
     masks: Vec<typr_core::model::MaskRect>,
-    shown: bool,
+    shown: impl Fn() -> bool + 'static,
 ) -> impl IntoElement {
     let size = signal((0.0_f32, 0.0_f32));
     let frame = card_picture(root, name)
@@ -239,6 +239,7 @@ fn diagram_face(
         });
     let covers = dynamic(move || {
         let dims = size.get();
+        let shown = shown();
         let mut layer = view().absolute().inset(tokens::flush());
         for rect in masks.iter().copied() {
             let (left, top, width, height) = cover_box(dims, rect);
@@ -673,11 +674,14 @@ fn study_view(
                 .gap_4();
             if let Some((image, caption, masks)) = picture {
                 let attachments = attachments.clone();
-                prompt_band = prompt_band.child(dynamic(move || {
-                    let shown = diagram_shown.get();
-                    diagram_face(&attachments, &image, caption.clone(), masks.clone(), shown)
-                        .into_element()
-                }));
+                // The frame is built once: a second one would measure its picture again.
+                prompt_band = prompt_band.child(diagram_face(
+                    &attachments,
+                    &image,
+                    caption,
+                    masks,
+                    move || diagram_shown.get(),
+                ));
             }
             if has_prompt_line {
                 let preview_font_size = preview_font_size.clone();

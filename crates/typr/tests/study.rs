@@ -1416,3 +1416,23 @@ fn review_header_back_button_aligns_with_reading_column_and_leaves() -> Result<(
     app.wait_for("text:left=true")?;
     Ok(())
 }
+
+/// A second frame would take the picture's shape again from 4:3 and the masks would jump. Headless
+/// measures nothing, so the file is taken away: a frame built again would find none and name it.
+#[test]
+fn revealing_a_diagram_keeps_its_frame() -> Result<(), String> {
+    let attachments = std::env::temp_dir().join(format!("typr-study-frame-{}", std::process::id()));
+    std::fs::create_dir_all(&attachments).unwrap();
+    std::fs::write(attachments.join("plate.png"), b"png").unwrap();
+    let (mut app, _one) = start_diagram(attachments.clone(), "mask:1");
+    app.wait_for("id:review-diagram")?;
+    assert!(!app.screen().shows("plate.png"));
+    std::fs::remove_file(attachments.join("plate.png")).unwrap();
+    app.press("role:button[Show answer]")?;
+    app.wait_for("role:button[Remembered]")?;
+    assert!(
+        !app.screen().shows("plate.png"),
+        "the frame was built again"
+    );
+    Ok(())
+}
