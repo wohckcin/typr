@@ -19,10 +19,22 @@ pub struct SchemaFacts {
 }
 
 /// One SQL script per version, applied in order. `PRAGMA user_version` records how many ran.
-pub const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12];
+pub const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13];
 
 /// The step that adds the name column, whose backfill needs more than SQL.
 const NAMES: usize = 9;
+
+/// Template field values typed and not saved, one row per field in the order the editor held them.
+/// A row belongs to a card that exists, so deleting the card for good takes it along.
+const V13: &str = r#"
+CREATE TABLE field_draft (
+    card_id  INTEGER NOT NULL REFERENCES card (id) ON DELETE CASCADE,
+    name     TEXT NOT NULL,
+    value    TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    PRIMARY KEY (card_id, name)
+);
+"#;
 
 /// Deck views: how a deck is read, and the order its cards are read in.
 ///

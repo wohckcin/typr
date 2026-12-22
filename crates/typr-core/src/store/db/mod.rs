@@ -108,6 +108,10 @@ impl Db {
             Command::SetPinned { card, pinned } => self.set_pinned(*card, *pinned),
             Command::SetDraft { card, text } => self.set_draft(*card, text.as_deref(), now_ms),
             Command::Draft { card } => Ok(Outcome::Draft(self.draft(*card)?)),
+            Command::SetFieldDraft { card, fields } => {
+                self.set_field_draft(*card, fields.as_deref())
+            }
+            Command::FieldDraft { card } => Ok(Outcome::FieldDraft(self.field_draft(*card)?)),
 
             Command::SetSetting { key, value } => self.write_setting(*key, value),
             Command::Grade {

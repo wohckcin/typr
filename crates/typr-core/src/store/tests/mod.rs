@@ -130,6 +130,11 @@ fn schedule(db: &mut Db, card: Id, due_at: i64) {
 /// Put a file back to an older schema: the version number alone is not a simulation, because a build
 /// of that age had none of the objects later migrations added.
 pub(crate) fn rewind_for_test(conn: &Connection, version: i64) {
+    if version < 13 {
+        // A version-12 file kept no unsaved template fields.
+        conn.execute_batch("DROP TABLE IF EXISTS field_draft")
+            .expect("drop the field draft table");
+    }
     if version < 12 {
         // A version-11 file knew no deck views and no card order.
         conn.execute_batch("DROP INDEX IF EXISTS card_position")

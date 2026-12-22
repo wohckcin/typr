@@ -136,6 +136,14 @@ pub enum Command {
     Draft {
         card: Id,
     },
+    /// Keep a templated card's field values as typed; `None` drops them.
+    SetFieldDraft {
+        card: Id,
+        fields: Option<Vec<(String, String)>>,
+    },
+    FieldDraft {
+        card: Id,
+    },
     Grade {
         card: Id,
         key: String,
@@ -276,6 +284,8 @@ impl Command {
             Command::RestoreCard { .. } => "RestoreCard",
             Command::SetDraft { .. } => "SetDraft",
             Command::Draft { .. } => "Draft",
+            Command::SetFieldDraft { .. } => "SetFieldDraft",
+            Command::FieldDraft { .. } => "FieldDraft",
             Command::SetPinned { .. } => "SetPinned",
             Command::Grade { .. } => "Grade",
             Command::ResetHistory { .. } => "ResetHistory",
@@ -323,6 +333,8 @@ pub enum Outcome {
     MaskGroups(Vec<u32>),
     Masks(Vec<MaskRow>),
     Draft(Option<String>),
+    /// The field values as they were left, in order; empty when none were left unsaved.
+    FieldDraft(Vec<(String, String)>),
     Stats(Stats),
     DailyActivity(Vec<DayActivity>),
     Cards(Vec<CardSummary>),
@@ -347,6 +359,7 @@ impl Outcome {
             | Outcome::Due(_)
             | Outcome::New(_)
             | Outcome::Draft(_)
+            | Outcome::FieldDraft(_)
             | Outcome::Stats(_)
             | Outcome::DailyActivity(_)
             | Outcome::Cards(_) => false,

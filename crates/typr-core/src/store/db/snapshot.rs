@@ -272,6 +272,15 @@ impl Db {
         }
     }
 
+    /// The template field values as they were left, if they were left unsaved.
+    pub fn field_draft(&self, card: Id) -> Result<Vec<(String, String)>, StoreError> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT name, value FROM field_draft WHERE card_id = ?1 ORDER BY position")?;
+        let rows = stmt.query_map(params![card], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
     /// The groups a diagram card asks about, in ascending order. A group exists when a rectangle
     /// names it, so removing the last rectangle of a group takes the group away with it.
     pub fn mask_groups(&self, card: Id) -> Result<Vec<u32>, StoreError> {

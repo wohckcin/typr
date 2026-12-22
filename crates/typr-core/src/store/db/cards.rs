@@ -163,8 +163,7 @@ impl Db {
             params![id, markdown, hidden::faces(markdown), folded(markdown), now_ms],
         )?;
         self.sync_prompts(id, &shape)?;
-        self.conn
-            .execute("DELETE FROM editor_draft WHERE card_id = ?1", params![id])?;
+        self.drop_drafts(id)?;
         self.rename(id)?;
         Ok(Outcome::Changed(changed))
     }
@@ -341,6 +340,31 @@ impl Db {
             }
         }
         Ok(Outcome::Ok)
+    }
+
+    pub(super) fn set_field_draft(
+        &self,
+        card: Id,
+        fields: Option<&[(String, String)]>,
+    ) -> Result<Outcome, StoreError> {
+        self.conn
+            .execute("DELETE FROM field_draft WHERE card_id = ?1", params![card])?;
+        for (position, (name, value)) in (0_i64..).zip(fields.unwrap_or_default()) {
+            self.conn.execute(
+                "INSERT OR REPLACE INTO field_draft (card_id, name, value, position)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![card, name, value, position],
+            )?;
+        }
+        Ok(Outcome::Ok)
+    }
+
+    /// A saved card has nothing unsaved: its text draft and its field draft go in the save's write.
+    fn drop_drafts(&self, card: Id) -> Result<(), StoreError> {
+        self.set_field_draft(card, None)?;
+        self.conn
+            .execute("DELETE FROM editor_draft WHERE card_id = ?1", params![card])?;
+        Ok(())
     }
 
     /// The fields a card fills its template from, ordered by name.
@@ -641,6 +665,7 @@ impl Db {
                 params![card, name, value],
             )?;
         }
+        self.drop_drafts(card)?;
         self.rerender(card, now_ms)?;
         Ok(Outcome::Changed(changed))
     }
