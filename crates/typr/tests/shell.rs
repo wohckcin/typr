@@ -6667,6 +6667,44 @@ fn a_late_session_does_not_replace_the_screen() -> Result<(), String> {
     Ok(())
 }
 
+#[test]
+fn a_late_deck_or_view_stays_in_the_sidebar() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    for (button, field) in [("New deck", "Deck name"), ("New view", "View name")] {
+        // The key moves the selection, which asks for nothing.
+        let (mut app, held) = asked_too_late(&two_cards_on_disk("late-row"), "down")?;
+        app.press(&format!("role:button[{button}] >> nth=0"))?;
+        app.type_text(&format!("text:{field}"), "Nuevo")?;
+        app.press_key("enter")?;
+        trash_stays(&mut app, held)?;
+        app.wait_for("role:treeitem[Nuevo]")?;
+        assert!(!app.screen().selected("role:treeitem[Nuevo]")?);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_late_deck_delete_does_not_replace_the_screen() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = two_cards_on_disk("late-deck-delete");
+    let db = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();
+    let empty = typr_core::store::Command::CreateDeck {
+        parent: None,
+        name: "Biology".to_owned(),
+    };
+    db.apply(&empty, 0).unwrap();
+    drop(db);
+    let (mut app, held) = asked_too_late(&root, "down")?;
+    app.press("role:treeitem[Biology]")?;
+    app.press("role:button[Deck menu]")?;
+    app.wait_for("role:menuitem[Delete deck]")?;
+    app.press("role:menuitem[Delete deck]")?;
+    app.wait_for_gone("role:menuitem[Delete deck]", FIVE)?;
+    trash_stays(&mut app, held)?;
+    assert_eq!(app.screen().count("role:treeitem[Biology]")?, 0);
+    Ok(())
+}
+
 /// The saved text of "gato" and the draft kept beside it.
 fn text_on_disk(root: &std::path::Path) -> (String, Option<String>) {
     let db = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();

@@ -1278,12 +1278,16 @@ fn delete_deck(
         return;
     }
     let next = key_of_selection(selection_after_deck_delete(snapshot, id));
+    let ticket = navigator.ticket();
     submit_then(bridge, state, Command::DeleteDeck { id }, move |_| {
         tracing::info!(deck = id, "deck deleted");
         let next = SharedString::from(next);
         // The deleted deck cannot stay the row in force, whatever the answer to the question.
         if deck_on_screen(state) == Some(id) {
             state.select(&next);
+        }
+        if !navigator.is_current(&ticket) {
+            return;
         }
         let screen = navigator.screen();
         navigator.leave_then(move || {
@@ -1528,6 +1532,7 @@ fn sidebar_actions(
                     parent,
                     name: name.to_owned(),
                 };
+                let ticket = navigator.ticket();
                 submit_then(&bridge, state, command, move |outcome| {
                     let Outcome::Deck(id) = outcome else { return };
                     // The new row sits under an open parent, not a folded one.
@@ -1535,6 +1540,9 @@ fn sidebar_actions(
                         let mut open = state.expanded(Group::Decks);
                         open.push(format!("deck:{parent}").into());
                         state.set_expanded(Group::Decks, &open);
+                    }
+                    if !navigator.is_current(&ticket) {
+                        return;
                     }
                     navigator.leave_then(move || {
                         state.select(&format!("deck:{id}").into());
@@ -1570,8 +1578,11 @@ fn sidebar_actions(
                     spec,
                     name: name.to_owned(),
                 };
+                let ticket = navigator.ticket();
                 submit_then(&bridge, state, command, move |outcome| {
-                    if let Outcome::View(id) = outcome {
+                    if let Outcome::View(id) = outcome
+                        && navigator.is_current(&ticket)
+                    {
                         navigator.leave_then(move || {
                             state.select(&format!("view:{id}").into());
                             screen.set(Screen::Library);
