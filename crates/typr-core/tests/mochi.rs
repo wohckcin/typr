@@ -258,6 +258,23 @@ fn nested_decks_in_any_order_and_their_cards_import_whole() {
 }
 
 #[test]
+fn a_sub_deck_exported_alone_imports_at_the_top_level() {
+    for encoding in BOTH {
+        let data = json!({"version": 2, "decks": [{
+            "id": ":verbs001",
+            "name": "Verbs",
+            "parent-id": ":spanish1",
+            "cards": [{"content": "hablar"}, {"content": "comer"}],
+        }]});
+        let got = imported(encoding, &data, &[]);
+        assert_eq!(got.library.decks.len(), 1);
+        assert_eq!(got.library.decks[0].name, "Verbs");
+        assert_eq!(got.library.decks[0].parent, None);
+        assert_eq!(got.texts(), ["hablar", "comer"]);
+    }
+}
+
+#[test]
 fn cards_follow_their_position_and_then_the_archive() {
     for encoding in BOTH {
         let got = imported(
@@ -725,10 +742,6 @@ fn a_record_that_does_not_fit_the_others_refuses_the_import() {
             (
                 json!({"version": 2, "decks": [{"id": ":a", "name": "A"}, {"id": "a", "name": "B"}]}),
                 "deck a appears more than once",
-            ),
-            (
-                json!({"version": 2, "decks": [{"id": ":a", "name": "A", "parent-id": ":gone"}]}),
-                "gone",
             ),
             (
                 json!({"version": 2, "decks": [

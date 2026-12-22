@@ -44,6 +44,11 @@ group. It SHALL read `data.json` when both files are present, and SHALL ignore k
 - **THEN** the three decks exist with their nesting, each card sits in its deck, and the library holds
   forty more cards
 
+#### Scenario: A sub-deck exported alone
+
+- **WHEN** a deck names a parent the archive does not hold
+- **THEN** it is imported at the top level with its cards, while decks that nest in a loop refuse the archive
+
 #### Scenario: History arrives with its grades
 
 - **WHEN** an imported card has ten Mochi reviews, mixed remembered and forgot

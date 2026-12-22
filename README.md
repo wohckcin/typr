@@ -175,7 +175,7 @@ nothing, and a refusal names the record or file that caused it.
 
 | In the archive | In typr |
 |---|---|
-| decks | decks with their nesting; two decks of one name under one parent are refused |
+| decks | decks with their nesting; a sub-deck exported without its parent lands at the top level; two decks of one name under one parent are refused |
 | cards | cards in the order of their `:pos`, then of the archive |
 | a template and its fields | the card's own template and fields; a field called `Name` or `Deck` becomes `Name field` or `Deck field`, because typr computes those two |
 | `<<#Field>>…<</Field>>` | `{{#Field}}…{{/Field}}`; `<<^Field>>` has no counterpart and stays as text |

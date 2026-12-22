@@ -46,9 +46,9 @@ const PICTURES_LIMIT: u64 = 2 * 1024 * 1024 * 1024;
 /// Write every deck and card in `archive` through `db`'s command bodies, inside the transaction
 /// `Db::apply` already holds, and report how many of each were written.
 ///
-/// A record that names something the archive does not hold fails the whole import: the transaction
-/// rolls back and no deck, card or picture is left behind. `commit` runs last, so a refused commit
-/// removes the pictures too.
+/// A card that names a deck, template or picture the archive does not hold fails the whole import:
+/// the transaction rolls back and no deck, card or picture is left behind. `commit` runs last, so a
+/// refused commit removes the pictures too.
 pub(crate) fn import(
     db: &impl TransferTarget,
     archive: &Path,
@@ -278,13 +278,8 @@ impl<'v> Library<'v> {
             }
         }
         for (deck, parent) in decks.iter_mut().zip(parents) {
-            if let Some(parent) = parent {
-                let index = by_id.get(parent).ok_or_else(|| {
-                    let name = deck.name;
-                    format!("deck {name:?} sits in deck {parent}, which the archive does not hold")
-                })?;
-                deck.parent = Some(*index);
-            }
+            // A sub-deck exported alone still names its parent, and lands at the top level.
+            deck.parent = parent.and_then(|parent| by_id.get(parent).copied());
         }
         for record in records(data, "cards", "the data")? {
             let what = card_name(record);
