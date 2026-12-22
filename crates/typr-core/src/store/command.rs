@@ -64,6 +64,14 @@ pub enum Command {
         card: Id,
         rect: MaskRect,
     },
+    /// Move or resize one rectangle of a group. The group is untouched, so its review history
+    /// stays. Refused when `to` is where another rectangle already is.
+    ReplaceMask {
+        card: Id,
+        group: u32,
+        from: MaskRect,
+        to: MaskRect,
+    },
     /// Remove every rectangle of one group. Its prompt is retired and its review history stays
     /// readable, the way editing a card's sides never resets its schedule.
     RemoveMaskGroup {
@@ -265,6 +273,7 @@ impl Command {
             Command::AddMask { .. } => "AddMask",
             Command::SetMaskGroup { .. } => "SetMaskGroup",
             Command::RemoveMask { .. } => "RemoveMask",
+            Command::ReplaceMask { .. } => "ReplaceMask",
             Command::RemoveMaskGroup { .. } => "RemoveMaskGroup",
             Command::ClearDiagram { .. } => "ClearDiagram",
             Command::MergeMasks { .. } => "MergeMasks",

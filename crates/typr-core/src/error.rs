@@ -66,6 +66,9 @@ pub enum StoreError {
     /// A mask rectangle that lies outside the normalized image bounds.
     #[error("a mask on card {card} does not sit inside its image")]
     MaskOutsideImage { card: Id },
+    /// A mask moved onto exactly where another of the card's masks is.
+    #[error("card {card} already has a mask there")]
+    MaskTaken { card: Id },
     /// An export target that is already a file.
     #[error("the file {path} already exists, so it was not overwritten")]
     Exists { path: std::path::PathBuf },

@@ -488,6 +488,59 @@ fn a_drag_on_a_diagram_card_writes_its_rectangle_to_the_library() -> Result<(), 
     Ok(())
 }
 
+/// The rectangles of the library's one card, in hundredths of the picture, once they are `want`.
+fn wait_for_masks(root: &std::path::Path, want: &[[f32; 4]]) -> Result<(), String> {
+    let reader = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();
+    let mut got = Vec::new();
+    for _ in 0..40 {
+        got = reader.snapshot().unwrap().cards[0]
+            .masks
+            .iter()
+            .map(|mask| {
+                let r = mask.rect;
+                [r.x, r.y, r.w, r.h].map(|v| (v * 100.0).round())
+            })
+            .collect();
+        if got == want {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    Err(format!("the library holds {got:?}, not {want:?}"))
+}
+
+#[test]
+fn a_mask_keeps_the_keyboard_while_its_steps_are_written_to_the_library() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = diagram_on_disk("mask-keys");
+    unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
+    // The headless app reports keys to a focused view only as its Linux backend does.
+    let mut config = EngineConfig::new(nsh_testing::windowed_root::<typr::shell::App>());
+    config.environment.os = nsh_core::platform::Os::Linux;
+    config.environment.idiom = nsh_core::platform::Idiom::Desktop;
+    let mut app = Headless::start(config).unwrap();
+    app.wait_for("role:treeitem[Biology]")?;
+    app.press("role:treeitem[Biology]")?;
+    app.wait_for("the cell")?;
+    app.press("role:button[the cell]")?;
+    app.wait_for("role:button[Add mask]")?;
+    app.press("role:button[Add mask]")?;
+    wait_for_masks(&root, &[[40.0, 40.0, 20.0, 20.0]])?;
+    app.wait_for("role:button[Group 1, mask 1 of 1]")?;
+    app.press_key("right")?;
+    wait_for_masks(&root, &[[41.0, 40.0, 20.0, 20.0]])?;
+    app.press_key("shift+down")?;
+    wait_for_masks(&root, &[[41.0, 40.0, 20.0, 21.0]])?;
+    app.press_key("delete")?;
+    wait_for_masks(&root, &[])?;
+    // Escape still leaves while a mask has the keyboard.
+    app.press("role:button[Add mask]")?;
+    wait_for_masks(&root, &[[40.0, 40.0, 20.0, 20.0]])?;
+    app.press_key("escape")?;
+    app.wait_for_gone("role:button[Add mask]", std::time::Duration::from_secs(5))?;
+    Ok(())
+}
+
 #[test]
 fn clearing_a_diagram_turns_the_card_into_text_in_the_library() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());

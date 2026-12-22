@@ -110,6 +110,24 @@ pub struct MaskAdded {
     pub mask: Cover,
 }
 
+/// One rectangle moved or resized; its group does not change.
+#[derive(Clone, Copy, Debug, Default, PartialEq, JsObject)]
+#[non_exhaustive]
+pub struct MaskMoved {
+    /// The cover as it was stored.
+    pub from: Cover,
+    /// Where it is now.
+    pub to: Cover,
+}
+
+/// One rectangle to be let go.
+#[derive(Clone, Copy, Debug, Default, PartialEq, JsObject)]
+#[non_exhaustive]
+pub struct MaskRemoved {
+    /// The cover to remove.
+    pub mask: Cover,
+}
+
 /// One group's rectangles, to be replaced by the one that holds them all.
 #[derive(Clone, Debug, Default, PartialEq, JsObject)]
 #[non_exhaustive]
@@ -179,8 +197,12 @@ pub enum EditorEvent {
     Stay,
     /// Move this card to Trash.
     Delete,
-    /// A rectangle dragged on the picture.
+    /// A rectangle dragged on the picture, or added by its button.
     AddMask(MaskAdded),
+    /// A rectangle moved or resized with the arrow keys.
+    MoveMask(MaskMoved),
+    /// One rectangle let go.
+    RemoveMask(MaskRemoved),
     /// One group's rectangles to replace with the one that holds them all.
     MergeMasks(GroupMerge),
     /// Every rectangle of a group let go.

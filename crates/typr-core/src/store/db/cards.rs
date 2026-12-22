@@ -287,6 +287,40 @@ impl Db {
         Ok(Outcome::Changed(changed))
     }
 
+    pub(super) fn replace_mask(
+        &self,
+        card: Id,
+        group: u32,
+        from: MaskRect,
+        to: MaskRect,
+    ) -> Result<Outcome, StoreError> {
+        check_mask(card, to)?;
+        let taken = from != to
+            && self.conn.query_row(
+                "SELECT count(*) > 0 FROM mask
+                 WHERE card_id = ?1 AND x = ?2 AND y = ?3 AND w = ?4 AND h = ?5",
+                params![card, to.x, to.y, to.w, to.h],
+                |row| row.get::<_, bool>(0),
+            )?;
+        if taken {
+            return Err(StoreError::MaskTaken { card });
+        }
+        let changed = self.conn.execute(
+            "UPDATE mask SET x = ?7, y = ?8, w = ?9, h = ?10
+             WHERE card_id = ?1 AND group_no = ?2 AND x = ?3 AND y = ?4 AND w = ?5 AND h = ?6",
+            params![
+                card, group, from.x, from.y, from.w, from.h, to.x, to.y, to.w, to.h
+            ],
+        )?;
+        if changed == 0 {
+            return Err(StoreError::Missing {
+                what: "mask",
+                id: card,
+            });
+        }
+        Ok(Outcome::Changed(changed))
+    }
+
     pub(super) fn remove_mask_group(&self, card: Id, group: u32) -> Result<Outcome, StoreError> {
         let changed = self.conn.execute(
             "DELETE FROM mask WHERE card_id = ?1 AND group_no = ?2",

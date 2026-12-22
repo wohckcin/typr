@@ -61,20 +61,25 @@ fn deck_templated(snapshot: &Snapshot, deck: Id) -> bool {
 /// is asked both ways, and the preview's text size.
 type Shown = (CardSummary, Vec<DeckChoice>, bool, u32);
 
-/// What an editor reads once: the template's text with its field names, and the diagram.
-type Frame = (Option<(String, Vec<String>)>, Option<Diagram>);
+/// What an editor reads once: the template's text with its field names, and a diagram's picture
+/// and caption. Its masks are followed in place.
+type Frame = (Option<(String, Vec<String>)>, Option<(String, String)>);
 
 fn frame_of(card: &CardSummary) -> Frame {
     let template = card.template.as_ref().map(|text| {
         let fields = asked_fields(text, &card.fields);
         (text.clone(), fields.into_iter().map(|f| f.name).collect())
     });
-    let diagram = (card.kind == CardKind::Diagram).then(|| Diagram {
+    let diagram = diagram_of(card).map(|diagram| (diagram.image, diagram.caption));
+    (template, diagram)
+}
+
+fn diagram_of(card: &CardSummary) -> Option<Diagram> {
+    (card.kind == CardKind::Diagram).then(|| Diagram {
         image: card.image.clone().unwrap_or_default(),
         caption: card.caption.clone().unwrap_or_default(),
         rows: card.masks.iter().map(Cover::of).collect(),
-    });
-    (template, diagram)
+    })
 }
 
 fn template_fields(rows: &[(String, String)]) -> Vec<TemplateField> {
@@ -592,8 +597,7 @@ impl EditorController {
         let frame = computed(move || {
             snapshot_signal.with(|snapshot| find(snapshot).map(|(card, ..)| frame_of(&card)))
         });
-        let (Some((_, diagram)), Some(first)) = (frame.get(), snapshot_signal.with_untracked(find))
-        else {
+        let (Some(_), Some(first)) = (frame.get(), snapshot_signal.with_untracked(find)) else {
             // The card went away under the editor. The effect above moves the screen back; until
             // that runs, show the library rather than nothing.
             return fallback();
@@ -802,7 +806,7 @@ impl EditorController {
             .saved(move || shown.with(|(card, ..)| SharedString::from(card.markdown.clone())))
             .draft(draft)
             .template(template)
-            .diagram(diagram)
+            .diagram(move || shown.with(|(card, ..)| diagram_of(card)))
             .attachments(self.attachments.to_string_lossy().to_string())
             .save_error(move || save_error.get())
             .on_save({
@@ -892,6 +896,29 @@ impl EditorController {
                     bridge.apply(Command::AddMask {
                         card: id,
                         group: mask.group,
+                        rect: MaskRect::new(mask.x, mask.y, mask.w, mask.h),
+                    });
+                }
+            })
+            .on_move_mask({
+                let bridge = self.bridge.clone();
+                move |moved: &editor::MaskMoved| {
+                    let rect =
+                        |cover: editor::Cover| MaskRect::new(cover.x, cover.y, cover.w, cover.h);
+                    bridge.apply(Command::ReplaceMask {
+                        card: id,
+                        group: moved.from.group,
+                        from: rect(moved.from),
+                        to: rect(moved.to),
+                    });
+                }
+            })
+            .on_remove_mask({
+                let bridge = self.bridge.clone();
+                move |removed: &editor::MaskRemoved| {
+                    let mask = removed.mask;
+                    bridge.apply(Command::RemoveMask {
+                        card: id,
                         rect: MaskRect::new(mask.x, mask.y, mask.w, mask.h),
                     });
                 }

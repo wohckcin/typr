@@ -45,7 +45,8 @@ pub use dialogs::{
 };
 pub use events::{
     CardText, Cover, DeckChoice, Diagram, DiagramStart, EditorEvent, EditorMode,
-    EditorPresentation, FieldValues, GroupMerge, MaskAdded, MaskGroup, Template,
+    EditorPresentation, FieldValues, GroupMerge, MaskAdded, MaskGroup, MaskMoved, MaskRemoved,
+    Template,
 };
 pub use fields::{TemplateField, field_table, same_values, template_preview};
 use inspector::drawer;
@@ -222,6 +223,9 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
     let leave_request = props.leave_request;
     let seen_request = std::cell::Cell::new(0);
     if let Some(diagram) = diagram {
+        // The masks are followed in place, so a stored step keeps the keyboard on its mask.
+        let live = props.diagram;
+        let rows = computed(move || live.get().map(|diagram| diagram.rows).unwrap_or_default());
         effect(move || {
             let asked = leave_request.get();
             if asked != seen_request.replace(asked) {
@@ -249,7 +253,7 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
                         view()
                             .flex_1()
                             .gap_2()
-                            .child(diagram_pane(diagram, cx))
+                            .child(diagram_pane(diagram, move || rows.get(), cx))
                             .child(action(
                                 Variant::Default,
                                 "Clear the diagram…",

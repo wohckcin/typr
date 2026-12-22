@@ -137,6 +137,18 @@ clearing it first.
 - **WHEN** a card with markdown content is opened
 - **THEN** it is still edited as markdown and the diagram controls are not offered
 
+### Requirement: Masks can be drawn without a pointer
+
+The editor SHALL add, move, resize and remove a mask from the keyboard: an "Add mask" action places a
+mask of a fifth of the picture each way at its centre, in a new group, and focuses it; the arrow keys
+move the focused mask by 1% of the picture, Shift with the arrows resizes it, both kept on the
+picture, and Delete removes it. Moving or resizing SHALL keep the group's review history.
+
+#### Scenario: A mask is nudged
+
+- **WHEN** a mask has the keyboard and Right is pressed
+- **THEN** it moves 1% of the picture to the right, is stored, and keeps the keyboard
+
 ### Requirement: Rectangles are drawn on the image by dragging
 
 The system SHALL add a rectangle when the user drags across the image, SHALL store each rectangle as

@@ -2594,3 +2594,73 @@ fn deleting_a_deck_with_cards_subdecks_or_trashed_cards_is_refused() {
         .expect("now empty");
     assert!(db.snapshot().expect("snapshot").decks.is_empty());
 }
+
+#[test]
+fn replacing_a_mask_keeps_its_group_history_and_refuses_to_cover_another() {
+    let dir = TempDir::new().expect("temp dir");
+    let mut db = open_temp(&dir);
+    let deck = deck(&mut db, "Anatomy");
+    let card = match db
+        .apply(
+            &Command::CreateDiagram {
+                deck,
+                image: "plate.png".to_string(),
+                caption: String::new(),
+            },
+            0,
+        )
+        .expect("diagram")
+    {
+        Outcome::Card(id) => id,
+        other => panic!("creating a diagram: {other:?}"),
+    };
+    let left = MaskRect::new(0.1, 0.1, 0.2, 0.2);
+    let right = MaskRect::new(0.6, 0.1, 0.2, 0.2);
+    for (group, rect) in [(1, left), (2, right)] {
+        db.apply(&Command::AddMask { card, group, rect }, 0)
+            .expect("mask");
+    }
+    db.apply(
+        &Command::Grade {
+            card,
+            key: "mask:1".to_string(),
+            grade: Grade::Remembered,
+            duration_ms: Some(900),
+        },
+        0,
+    )
+    .expect("answering group one");
+
+    let moved = MaskRect::new(0.11, 0.1, 0.2, 0.3);
+    let replace = |from, to| Command::ReplaceMask {
+        card,
+        group: 1,
+        from,
+        to,
+    };
+    db.apply(&replace(left, moved), 0).expect("replace");
+    assert_eq!(db.masks(card).expect("masks")[0].rect, moved);
+    let reps: i64 = db
+        .connection_for_test()
+        .query_row(
+            "SELECT reps FROM prompt WHERE key = 'mask:1' AND retired = 0",
+            [],
+            |row| row.get(0),
+        )
+        .expect("prompt");
+    assert_eq!(reps, 1);
+
+    assert!(matches!(
+        db.apply(&replace(moved, right), 0),
+        Err(StoreError::MaskTaken { .. })
+    ));
+    assert!(matches!(
+        db.apply(&replace(moved, MaskRect::new(0.9, 0.9, 0.3, 0.3)), 0),
+        Err(StoreError::MaskOutsideImage { .. })
+    ));
+    assert!(matches!(
+        db.apply(&replace(left, MaskRect::new(0.3, 0.3, 0.2, 0.2)), 0),
+        Err(StoreError::Missing { .. })
+    ));
+    assert_eq!(db.masks(card).expect("masks").len(), 2);
+}

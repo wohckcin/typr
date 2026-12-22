@@ -10,9 +10,10 @@ use nsh_engine::{EngineConfig, Root};
 use nsh_testing::{DragOptions, Headless};
 use typr::pages::editor::{
     Answer, CardRef, CardText, Cover, DeckChoice, Diagram, EditorMode, EditorPresentation,
-    FieldValues, GroupMerge, Inspector, Leaving, MaskAdded, MaskGroup, Template, TemplateField,
-    attach_image, cover_box, editor, field_table, image_reference, leave_decision, leaving_choice,
-    prompt_count, rect_from_corners, resolve_images, template_preview,
+    FieldValues, GroupMerge, Inspector, Leaving, MaskAdded, MaskGroup, MaskMoved, MaskRemoved,
+    Template, TemplateField, attach_image, cover_box, editor, field_table, image_reference,
+    leave_decision, leaving_choice, prompt_count, rect_from_corners, resolve_images,
+    template_preview,
 };
 use typr::pages::history::Record;
 
@@ -813,10 +814,10 @@ fn merging_a_picked_group_reports_its_rectangles_and_removing_it_reports_the_gro
 -> Result<(), String> {
     let mut app = Headless::start(EngineConfig::new(Root::of::<DiagramCard>())).unwrap();
     app.wait_for("the cat")?;
-    app.press("role:button[group 1]")?;
+    app.press("role:button[Group 1, mask 1 of 1]")?;
     app.press("role:button[Merge group]")?;
     app.wait_for("text:/merged=1 n=1/")?;
-    app.press("role:button[group 2]")?;
+    app.press("role:button[Group 2, mask 1 of 1]")?;
     app.press("role:button[Remove group]")?;
     app.wait_for("text:/removed=group=2/")?;
     Ok(())
@@ -827,11 +828,16 @@ fn a_cover_says_which_group_it_belongs_to() -> Result<(), String> {
     let mut app = Headless::start(EngineConfig::new(Root::of::<DiagramCard>())).unwrap();
     app.wait_for("the cat")?;
     assert_eq!(
-        app.screen().count("label:rectangle in group 1")?,
+        app.screen()
+            .count("label:rectangle in group 1, mask 1 of 1")?,
         1,
         "the cover on group one says so"
     );
-    assert_eq!(app.screen().count("label:rectangle in group 2")?, 1);
+    assert_eq!(
+        app.screen()
+            .count("label:rectangle in group 2, mask 1 of 1")?,
+        1
+    );
     Ok(())
 }
 
@@ -1559,5 +1565,161 @@ fn editor_narrow_720x520_fits_without_clipping_or_overlap() -> Result<(), String
             node.bounds
         );
     }
+    Ok(())
+}
+
+/// A diagram whose rectangles follow what the editor reports, as they follow the store, printed in
+/// hundredths of the picture as `group:x,y,w,h`.
+#[component]
+fn KeyedDiagram() -> impl IntoElement {
+    typr::ui::tokens::install();
+    let cover = |group, x, y, w, h| Cover::new(group, typr_core::model::MaskRect::new(x, y, w, h));
+    let rows = signal(vec![
+        cover(1, 0.1, 0.1, 0.2, 0.2),
+        cover(1, 0.7, 0.1, 0.2, 0.2),
+    ]);
+    view()
+        .flex_1()
+        .child(text(move || {
+            let shown: Vec<String> = rows.with(|rows| {
+                rows.iter()
+                    .map(|c| {
+                        let at = |v: f32| (v * 100.0).round();
+                        format!(
+                            "{}:{},{},{},{}",
+                            c.group,
+                            at(c.x),
+                            at(c.y),
+                            at(c.w),
+                            at(c.h)
+                        )
+                    })
+                    .collect()
+            });
+            format!("masks={};", shown.join(";"))
+        }))
+        .child(
+            editor()
+                .saved("")
+                .diagram(move || {
+                    let mut diagram = Diagram::new("cat.png");
+                    diagram.rows = rows.get();
+                    Some(diagram)
+                })
+                .on_add_mask(move |added: &MaskAdded| rows.update(|rows| rows.push(added.mask)))
+                .on_move_mask(move |moved: &MaskMoved| {
+                    rows.update(|rows| {
+                        for row in rows.iter_mut().filter(|row| **row == moved.from) {
+                            *row = moved.to;
+                        }
+                    })
+                })
+                .on_remove_mask(move |removed: &MaskRemoved| {
+                    rows.update(|rows| rows.retain(|row| *row != removed.mask))
+                }),
+        )
+}
+
+/// The headless app reports keys to a focused view only as its Linux backend does; the macOS
+/// backend reports them the same way.
+fn start_with_view_keys(root: Root) -> Headless {
+    let mut config = EngineConfig::new(root);
+    config.environment.os = nsh_core::platform::Os::Linux;
+    config.environment.idiom = nsh_core::platform::Idiom::Desktop;
+    Headless::start(config).unwrap()
+}
+
+fn keyed_app() -> Result<Headless, String> {
+    let mut app = start_with_view_keys(nsh_testing::windowed_root::<KeyedDiagram>());
+    app.wait_for("role:button[Add mask]")?;
+    Ok(app)
+}
+
+const BEFORE: &str = "masks=1:10,10,20,20;1:70,10,20,20";
+
+fn masks_are(app: &mut Headless, added: &str) -> Result<(), String> {
+    app.wait_for(&format!("{BEFORE}{added};"))
+        .map(|_| ())
+        .map_err(|error| format!("{error}: {}", app.screen().texts().join(" ")))
+}
+
+#[test]
+fn the_keyboard_adds_moves_resizes_and_removes_a_mask() -> Result<(), String> {
+    let mut app = keyed_app()?;
+    app.press("role:button[Add mask]")?;
+    masks_are(&mut app, ";2:40,40,20,20")?;
+    // The new mask has the keyboard, and keeps it from one stored step to the next.
+    app.press_key("right")?;
+    app.press_key("right")?;
+    app.press_key("down")?;
+    masks_are(&mut app, ";2:42,41,20,20")?;
+    app.press_key("shift+right")?;
+    app.press_key("shift+up")?;
+    masks_are(&mut app, ";2:42,41,21,19")?;
+    app.press_key("delete")?;
+    masks_are(&mut app, "")?;
+    Ok(())
+}
+
+#[test]
+fn arrow_keys_stop_at_the_edge_of_the_picture() -> Result<(), String> {
+    let mut app = keyed_app()?;
+    app.press("role:button[Add mask]")?;
+    masks_are(&mut app, ";2:40,40,20,20")?;
+    for _ in 0..45 {
+        app.press_key("left")?;
+        app.press_key("down")?;
+    }
+    masks_are(&mut app, ";2:0,80,20,20")?;
+    for _ in 0..25 {
+        app.press_key("shift+left")?;
+        app.press_key("shift+down")?;
+    }
+    masks_are(&mut app, ";2:0,80,1,20")?;
+    app.press_key("backspace")?;
+    masks_are(&mut app, "")?;
+    Ok(())
+}
+
+#[test]
+fn a_second_added_mask_does_not_cover_the_first() -> Result<(), String> {
+    let mut app = keyed_app()?;
+    app.press("role:button[Add mask]")?;
+    app.press("role:button[Add mask]")?;
+    masks_are(&mut app, ";2:40,40,20,20;3:45,45,20,20")?;
+    Ok(())
+}
+
+#[test]
+fn the_keys_follow_the_keyboard_from_mask_to_mask() -> Result<(), String> {
+    let mut app = keyed_app()?;
+    app.press("role:button[Add mask]")?;
+    masks_are(&mut app, ";2:40,40,20,20")?;
+    app.press_key("shift+tab")?;
+    app.press_key("delete")?;
+    // The one before it in Tab order is the second mask of group 1, which now has the keys.
+    app.wait_for("masks=1:10,10,20,20;2:40,40,20,20;")?;
+    Ok(())
+}
+
+#[test]
+fn keys_act_on_a_mask_only_while_it_has_the_keyboard() -> Result<(), String> {
+    let mut app = keyed_app()?;
+    app.press_key("right")?;
+    app.press_key("delete")?;
+    masks_are(&mut app, "")?;
+    Ok(())
+}
+
+#[test]
+fn group_buttons_are_named_apart_and_the_group_actions_wait_for_a_pick() -> Result<(), String> {
+    let mut app = keyed_app()?;
+    app.wait_for("role:button[Group 1, mask 1 of 2]")?;
+    app.wait_for("role:button[Group 1, mask 2 of 2]")?;
+    assert!(!app.screen().enabled("role:button[Merge group]")?);
+    assert!(!app.screen().enabled("role:button[Remove group]")?);
+    app.press("role:button[Group 1, mask 2 of 2]")?;
+    assert!(app.screen().enabled("role:button[Merge group]")?);
+    assert!(app.screen().enabled("role:button[Remove group]")?);
     Ok(())
 }

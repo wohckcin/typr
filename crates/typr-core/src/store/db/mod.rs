@@ -84,6 +84,12 @@ impl Db {
                 self.set_mask_group(*card, *rect, *group)
             }
             Command::RemoveMask { card, rect } => self.remove_mask(*card, *rect),
+            Command::ReplaceMask {
+                card,
+                group,
+                from,
+                to,
+            } => self.replace_mask(*card, *group, *from, *to),
             Command::RemoveMaskGroup { card, group } => self.remove_mask_group(*card, *group),
             Command::ClearDiagram { card } => self.clear_diagram(*card, now_ms),
             Command::MergeMasks { card, rects, group } => self.merge_masks(*card, rects, *group),
