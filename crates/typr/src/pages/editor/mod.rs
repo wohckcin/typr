@@ -144,8 +144,9 @@ pub fn preview_of(side: &str) -> String {
 }
 
 /// What the editor shows: the card as the store has it, and what was typed since. The text, the
-/// fields' values and the card's details are followed; the template's text, its field names and the
-/// diagram are read once, so a caller builds the editor again when one of them changes.
+/// fields' values and the card's details are followed. The template's text, its field names, the
+/// diagram and the presentation are read once, so a caller builds the editor again when one of them
+/// changes. The mode and the attachments' directory are only what it opens with.
 #[derive(Clone, PartialEq, Props)]
 #[non_exhaustive]
 pub struct EditorProps {

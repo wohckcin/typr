@@ -362,6 +362,8 @@ impl EditorController {
             if !this.navigator.is_current(&ticket) {
                 return;
             }
+            // Again: a save of the last card sent since the open was asked for is not this card's.
+            this.reset_view();
             this.hold(id, text, rows);
             this.presentation.set(shown);
             this.screen.set(Screen::Editor(id));

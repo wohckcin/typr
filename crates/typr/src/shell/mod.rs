@@ -743,8 +743,7 @@ pub fn shell_over(
             }
             Screen::Editor(id) => match editor_ctl.presentation().get() {
                 // The dashboard or library stays drawn under the dialog. The editor inside it is
-                // its own dynamic, so a snapshot change rebuilds the editor and not the dialog's
-                // frame.
+                // its own dynamic, so what builds the editor again leaves the dialog's frame alone.
                 EditorPresentation::Modal => {
                     let editor = editor_ctl.clone();
                     let dismiss = editor_ctl.clone();

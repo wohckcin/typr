@@ -6907,6 +6907,26 @@ fn a_late_refusal_does_not_trap_another_card() -> Result<(), String> {
 }
 
 #[test]
+fn a_save_refused_after_another_card_was_asked_for_does_not_trap_it() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = library_on_disk("late-refusal-link");
+    let mut app = open_linked(&root)?;
+    refuse(&root, "UPDATE OF markdown ON card");
+    let held = hold_the_store(&root);
+    pin_the_open_card(&mut app)?;
+    app.press(LINK)?;
+    app.type_text("label:Card source", "ONE")?;
+    app.wait_for("Unsaved")?;
+    app.press("role:button[Save]")?;
+    drop(held);
+    app.wait_for("text:/^see /")?;
+    // The refusal is told once; if it were this card's own, Close would stay.
+    told_once(&mut app, "Not saved")?;
+    app.press("role:button[Close]")?;
+    editor_closes(&mut app)
+}
+
+#[test]
 fn the_last_of_two_saves_decides_about_leaving() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
     let root = fields_on_disk("two-saves");
