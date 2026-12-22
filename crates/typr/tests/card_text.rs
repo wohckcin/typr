@@ -2,11 +2,13 @@
 //! attachments folder.
 
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::OnceLock;
 
 use nsh_base::text_view::{Document, TextView, text_view};
+use nsh_core::image::loader::{Location, resolve};
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
@@ -247,22 +249,52 @@ fn Wide() -> impl IntoElement {
     ))
 }
 
-/// Every way a card can name a picture that is to be loaded: its alt and what is written.
-const LOADED: [(&str, &str); 6] = [
-    ("web", "![web](https://example.com/a.png)"),
-    ("caps", "![caps](HTTP://example.com/b.png)"),
-    ("titled", "![titled](<my cell (1).png> \"A title\")"),
-    ("byref", "![byref][r]\n\n[r]: <my cell (1).png>"),
-    ("tagged", "<img src=\"my cell (1).png\" alt=\"tagged\">"),
-    ("after", "![open](open.png and ![after](<my cell (1).png>)"),
+/// Every way a card can name a picture that is to be loaded: its alt, what is written, and the
+/// address asked for, which is under the folder unless it is a web one. Only `http://` and
+/// `https://` are: any other scheme is a file name.
+const LOADED: [(&str, &str, &str); 12] = [
+    (
+        "web",
+        "![web](https://example.com/a.png)",
+        "https://example.com/a.png",
+    ),
+    (
+        "caps",
+        "![caps](HTTP://example.com/b.png)",
+        "HTTP://example.com/b.png",
+    ),
+    ("titled", "![titled](<my cell (1).png> \"A title\")", NAME),
+    ("byref", "![byref][r]\n\n[r]: <my cell (1).png>", NAME),
+    (
+        "tagged",
+        "<img src=\"my cell (1).png\" alt=\"tagged\">",
+        NAME,
+    ),
+    (
+        "after",
+        "![open](open.png and ![after](<my cell (1).png>)",
+        NAME,
+    ),
+    ("colon", "![colon](Q1:Q2.png)", "Q1:Q2.png"),
+    ("notes", "![notes](http:notes.png)", "http:notes.png"),
+    (
+        "uri",
+        "![uri](file:///some/file.png)",
+        "file:///some/file.png",
+    ),
+    (
+        "data",
+        "![data](data:image/png;base64,AAAA)",
+        "data:image/png;base64,AAAA",
+    ),
+    ("nsh", "![nsh](nsh:some/file.png)", "nsh:some/file.png"),
+    ("cid", "![cid](cid:part.png)", "cid:part.png"),
 ];
 
 /// Every way a card can name a picture that must not be loaded.
-const REFUSED: [(&str, &str); 8] = [
+const REFUSED: [(&str, &str); 6] = [
     ("abs", "![abs](/some/file.png)"),
     ("up", "![up](../file.png)"),
-    ("uri", "![uri](file:///some/file.png)"),
-    ("data", "![data](data:image/png;base64,AAAA)"),
     ("tick", "a ` b ![tick](/some/file.png)"),
     ("esc", "\\`![esc](/some/file.png)`"),
     ("outref", "![outref][o]\n\n[o]: /some/file.png"),
@@ -272,8 +304,8 @@ const REFUSED: [(&str, &str); 8] = [
 fn every_source() -> String {
     LOADED
         .iter()
-        .chain(&REFUSED)
-        .map(|(_, written)| *written)
+        .map(|(_, written, _)| *written)
+        .chain(REFUSED.iter().map(|(_, written)| *written))
         .collect::<Vec<_>>()
         .join("\n\n")
 }
@@ -295,7 +327,7 @@ fn drawn_as_text(app: &Headless, alt: &str) -> bool {
 fn loads_each_source_from_its_place(app: &mut Headless) -> Result<(), String> {
     app.settle();
     let mut wrong = Vec::new();
-    for (alt, _) in LOADED {
+    for (alt, _, _) in LOADED {
         if drawn_as_text(app, alt) {
             wrong.push(format!("{alt} was refused"));
         }
@@ -305,14 +337,22 @@ fn loads_each_source_from_its_place(app: &mut Headless) -> Result<(), String> {
             wrong.push(format!("{alt} went to a loader"));
         }
     }
-    for url in [
-        "https://example.com/a.png".to_owned(),
-        "HTTP://example.com/b.png".to_owned(),
-        root().join(NAME).display().to_string(),
-    ] {
-        app.fail_images(&url)?;
+    let addresses: BTreeSet<String> = LOADED
+        .iter()
+        .map(|(_, _, asked)| {
+            if asked.contains("//example.com") {
+                (*asked).to_owned()
+            } else {
+                root().join(asked).display().to_string()
+            }
+        })
+        .collect();
+    for address in addresses {
+        if let Err(error) = app.fail_images(&address) {
+            wrong.push(error);
+        }
     }
-    for (alt, _) in LOADED {
+    for (alt, _, _) in LOADED {
         app.settle();
         if !drawn_as_text(app, alt) {
             wrong.push(format!("{alt} was asked for somewhere else"));
@@ -416,17 +456,17 @@ fn a_picture_is_found_in_every_place_that_can_hold_one() {
 }
 
 #[test]
-fn only_web_addresses_and_files_under_the_folder_are_sources() {
+fn only_http_and_files_under_the_folder_are_sources() {
     let root = std::path::Path::new("/tmp/typr/attachments");
     let written = "![a](<Screenshot (1).png>) ![b](//host/b.png) ![c](C:/c.png) ![d](cid:d) \
-                   ![e](a/../../e.png) ![f](ftp://host/f.png) ![g](Https://host/g.png)";
+                   ![e](a/../../e.png) ![f](file:../../f.png) ![g](Https://host/g.png)";
     assert_eq!(
         sources(written, root),
         [
             "/tmp/typr/attachments/Screenshot (1).png",
             "cid:refused",
-            "cid:refused",
-            "cid:refused",
+            "/tmp/typr/attachments/C:/c.png",
+            "/tmp/typr/attachments/cid:d",
             "cid:refused",
             "cid:refused",
             "Https://host/g.png",
@@ -436,6 +476,22 @@ fn only_web_addresses_and_files_under_the_folder_are_sources() {
         sources("![a](a.png)", std::path::Path::new("")),
         ["cid:refused"]
     );
+}
+
+/// The loader takes an absolute path as it is, so nothing in a name is decoded or cut off.
+#[test]
+fn a_stored_name_reaches_the_loader_as_a_path() {
+    let root = std::path::Path::new("/tmp/typr/attachments");
+    for name in ["Q1:Q2.png", "a%20b.png", "a#b.png", "a?b.png"] {
+        let found = sources(&image_reference("a", name), root);
+        assert!(
+            matches!(
+                found.first().and_then(|src| resolve(src, None)),
+                Some(Location::File(ref path)) if *path == root.join(name)
+            ),
+            "{name}: {found:?}"
+        );
+    }
 }
 
 /// One of every block and inline the parser makes. An nsh upgrade that adds one belongs here.

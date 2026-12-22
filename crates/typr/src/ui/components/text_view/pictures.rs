@@ -12,7 +12,7 @@ use super::extensions;
 const REFUSED: &str = "cid:refused";
 
 /// `markdown` as the text view would read it, each picture's source pointing where it may load from:
-/// a web address as written, a file under `root`, or nowhere.
+/// an http(s) address as written, a file under `root`, or nowhere.
 pub fn document(markdown: &str, root: &Path) -> Document {
     let mut document = TextView::parse(markdown.to_owned(), None, Some(extensions::extensions()));
     blocks(&mut document.blocks, root);
@@ -36,17 +36,16 @@ pub fn local(root: &Path, src: &str) -> Option<PathBuf> {
 
 fn picture(image: &mut Image, root: &Path) {
     let src = image.src.trim();
-    let scheme = src.split_once(':').map(|(s, _)| s).filter(|s| {
-        s.starts_with(|c: char| c.is_ascii_alphabetic())
-            && s.chars()
-                .all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))
+    let web = ["http://", "https://"].iter().any(|prefix| {
+        src.get(..prefix.len())
+            .is_some_and(|start| start.eq_ignore_ascii_case(prefix))
     });
-    image.src = match scheme {
-        Some(s) if s.eq_ignore_ascii_case("http") || s.eq_ignore_ascii_case("https") => {
-            Some(src.to_owned())
-        }
-        Some(_) => None,
-        None => local(root, src).map(|path| path.display().to_string()),
+    // Anything else is a file name, colons and all (`Q1:Q2.png`): joined to the folder it can only
+    // name a file inside it, and the loader takes an absolute path without reading it as a URL.
+    image.src = if web {
+        Some(src.to_owned())
+    } else {
+        local(root, src).map(|path| path.display().to_string())
     }
     .unwrap_or_else(|| REFUSED.to_owned());
 }
