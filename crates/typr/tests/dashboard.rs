@@ -875,3 +875,57 @@ fn four_deck_grid_keeps_orphan_card_same_width_as_first_row() -> Result<(), Stri
     );
     Ok(())
 }
+
+/// Left and right edges of `id`, in window points.
+fn edges(app: &Headless, id: &str) -> Result<(f32, f32), String> {
+    let bounds = app
+        .screen()
+        .layout(id)?
+        .ok_or_else(|| format!("missing {id}"))?
+        .bounds;
+    Ok((bounds.origin.x.0, bounds.origin.x.0 + bounds.size.width.0))
+}
+
+fn assert_last_column(app: &Headless, date: &str) -> Result<(), String> {
+    let (_, view_right) = edges(app, "id:heatmap-scroll")?;
+    let (_, cell_right) = edges(app, &format!("id:heatmap-{date}"))?;
+    assert!(
+        (view_right - cell_right).abs() < 0.5,
+        "{date} ends at {cell_right}, the viewport at {view_right}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_narrow_heatmap_shows_the_current_week() -> Result<(), String> {
+    let mut app = start_probe::<PopulatedProbe>(720.0, 520.0);
+    app.wait_for("id:heatmap-2026-11-12")?;
+    assert_last_column(&app, "2026-11-12")?;
+
+    // A past year opens at its end.
+    app.press("label:Activity year")?;
+    app.wait_for("role:option[2025]")?;
+    app.press("role:option[2025]")?;
+    app.wait_for("id:heatmap-2025-12-31")?;
+    assert_last_column(&app, "2025-12-31")
+}
+
+#[test]
+fn earlier_weeks_can_be_scrolled_to() -> Result<(), String> {
+    let mut app = start_probe::<PopulatedProbe>(720.0, 520.0);
+    app.wait_for("id:heatmap-2026-11-12")?;
+    app.scroll("id:heatmap-scroll", px(-1000.0))?;
+    let (view_left, _) = edges(&app, "id:heatmap-scroll")?;
+    let (cell_left, _) = edges(&app, "id:heatmap-2026-01-01")?;
+    assert!(
+        (cell_left - view_left).abs() < 0.5,
+        "January starts at {cell_left}, the viewport at {view_left}"
+    );
+
+    // Where every week fits there is nothing to scroll.
+    let mut wide = start_probe::<PopulatedProbe>(1280.0, 800.0);
+    wide.wait_for("id:heatmap-2026-11-12")?;
+    assert!(wide.scroll("id:heatmap-scroll", px(-1000.0)).is_err());
+    assert!(wide.scroll("id:heatmap-scroll", px(1000.0)).is_err());
+    Ok(())
+}

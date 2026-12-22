@@ -739,6 +739,16 @@ fn heatmap_section(
             .and_then(|width| snapped_heatmap_width(width, week_count, &months))
     });
 
+    // The column a narrow view ends on: today's, or the last of a year without it.
+    let last_column = heatmap
+        .weeks
+        .iter()
+        .position(|week| {
+            week.iter()
+                .any(|c| c.date.is_some() && c.date == today_date)
+        })
+        .unwrap_or(week_count.saturating_sub(1));
+
     let header = view()
         .flex_row()
         .flex_wrap()
@@ -877,10 +887,23 @@ fn heatmap_section(
         grid = grid.child(col);
     }
 
+    let handle = element_ref();
     let heatmap_scroll = scroll()
         .horizontal()
         .w_full()
         .test_id("heatmap-scroll")
+        .element_ref(&handle)
+        // Runs on mount and resize only, so it leaves a user's own scrolling alone.
+        .on_layout(move |bounds: &Bounds<Points>| {
+            // Negative when every week fits: nothing to scroll.
+            let past = tokens::heatmap_column_offset(last_column + 1).0
+                - tokens::heatmap_cell_gap().0
+                - bounds.size.width.0;
+            handle.scroll_to(
+                Point::new(tokens::points(past.max(0.0)), tokens::flush()),
+                false,
+            );
+        })
         .child(view().gap_1().child(month_strip).child(grid));
 
     let heatmap_row = view()
