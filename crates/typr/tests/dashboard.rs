@@ -948,3 +948,62 @@ fn a_deck_card_shows_no_more_new_than_is_left_today() -> Result<(), String> {
     assert!(!app.screen().shows("2 new"));
     Ok(())
 }
+
+/// A dashboard whose clock moves a minute with each minute of the app's, and whose one card comes
+/// due at the first.
+#[component]
+fn DueAtTheNextMinute() -> impl IntoElement {
+    let start = utc_noon_ms(2026, 11, 12);
+    let mut snapshot = Snapshot::default();
+    snapshot.decks = vec![deck(1, None, "Spanish", false)];
+    snapshot.cards = vec![card(10, 1, 1, 0, Some(start + 30_000), false, None)];
+    typr::ui::tokens::install();
+    let now = signal(start);
+    set_interval(std::time::Duration::from_secs(60), move || {
+        now.update(|ms| *ms += 60_000);
+    });
+    view().flex_1().child(dashboard(
+        signal(snapshot),
+        signal(Vec::new()),
+        signal(Some(0)),
+        signal(2026),
+        computed(|| false),
+        move || now.get(),
+        0,
+        |_| {},
+    ))
+}
+
+fn start_ticking() -> Result<Headless, String> {
+    let mut config = EngineConfig::new(Root::of::<DueAtTheNextMinute>());
+    config.viewport = Size::new(px(720.0), px(700.0));
+    config.clock = nsh_engine::Clock::manual(std::time::SystemTime::UNIX_EPOCH);
+    let mut app = Headless::start(config).map_err(|e| e.to_string())?;
+    app.wait_for("id:heatmap-2026-11-12")?;
+    Ok(app)
+}
+
+#[test]
+fn a_card_coming_due_keeps_the_heatmap_where_it_was_scrolled() -> Result<(), String> {
+    let mut app = start_ticking()?;
+    app.scroll("id:heatmap-scroll", px(-1000.0))?;
+    let gap = |app: &Headless| -> Result<f32, String> {
+        Ok(edges(app, "id:heatmap-2026-01-01")?.0 - edges(app, "id:heatmap-scroll")?.0)
+    };
+    let before = gap(&app)?;
+    app.fast_forward(std::time::Duration::from_secs(61))?;
+    app.wait_for("1 due")?;
+    assert_eq!(gap(&app)?, before);
+    Ok(())
+}
+
+#[test]
+fn a_card_coming_due_leaves_the_year_menu_open() -> Result<(), String> {
+    let mut app = start_ticking()?;
+    app.press("label:Activity year")?;
+    app.wait_for("role:option[2026]")?;
+    app.fast_forward(std::time::Duration::from_secs(61))?;
+    app.wait_for("1 due")?;
+    assert!(app.screen().matches("role:option[2026]")?);
+    Ok(())
+}

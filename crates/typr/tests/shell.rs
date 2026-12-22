@@ -7427,8 +7427,7 @@ fn learned_one_today(name: &str, cap: u32) -> std::path::PathBuf {
 #[test]
 fn the_new_count_is_what_is_left_today() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
-    // Three a day less the one learned leaves two, but only one card is still new; two a day
-    // leaves one of them.
+    // Two cards are still new, and two a day less the one learned leaves one of them.
     let root = learned_one_today("left-today", 2);
     {
         let db = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();

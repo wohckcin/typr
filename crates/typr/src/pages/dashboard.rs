@@ -474,23 +474,125 @@ pub fn dashboard(
     let heatmap_avail_width = signal(None::<f32>);
     let deck_grid_width = signal(None::<f32>);
 
-    // What the page draws from the library and the clock. A memo, so a tick that moves no number
-    // rebuilds nothing.
-    let figures = computed(move || {
-        let now = now_ms();
-        let act = activity.get();
-        snapshot.with(|snap| {
-            let avail = new_available.get().unwrap_or_else(|| {
-                inbox_cards(snap, now, Inbox::New)
-                    .len()
-                    .min(snap.settings.new_per_day as usize)
-            });
+    // What the page draws from the library and the clock, one memo per section: a number that moves
+    // rebuilds only the sections that show it, so the heatmap keeps its scroll and its year menu.
+    let today = computed({
+        let now_ms = now_ms.clone();
+        move || {
+            let now = now_ms();
             (
                 study_day(now, offset_ms),
                 current_study_year(now, offset_ms),
-                compute_stats(snap, &act, avail, now, offset_ms),
-                compute_deck_progress(snap, now),
             )
+        }
+    });
+    let stats = computed({
+        let now_ms = now_ms.clone();
+        move || {
+            let now = now_ms();
+            activity.with(|act| {
+                snapshot.with(|snap| {
+                    let avail = new_available.get().unwrap_or_else(|| {
+                        inbox_cards(snap, now, Inbox::New)
+                            .len()
+                            .min(snap.settings.new_per_day as usize)
+                    });
+                    compute_stats(snap, act, avail, now, offset_ms)
+                })
+            })
+        }
+    });
+    let decks = computed(move || {
+        let now = now_ms();
+        snapshot.with(|snap| compute_deck_progress(snap, now))
+    });
+    let new_left = computed(move || stats.with(|s| s.new_available));
+    let empty_first_run = computed(move || {
+        !closed.get()
+            && stats.with(|s| s.due_today == 0 && s.new_available == 0 && s.reviewed_today == 0)
+    });
+
+    let on_header = on_action.clone();
+    let page_header = dynamic(move || {
+        let header_date = day_to_date(today.get().0 * DAY_MS)
+            .map(format_header_date)
+            .unwrap_or_default();
+        let is_closed = closed.get();
+        let on_new_card = on_header.clone();
+        let new_card_chord = hint_label(Surface::Library, Command::NewCard).map(SharedString::from);
+        view()
+            .w_full()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(
+                text("Home")
+                    .text_size(tokens::deck_title_size())
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(tokens::foreground),
+            )
+            .child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap_3()
+                    .child(
+                        text(header_date)
+                            .text_sm()
+                            .text_color(tokens::muted_foreground),
+                    )
+                    .child(
+                        button()
+                            .variant(if empty_first_run.get() {
+                                Variant::Inverted
+                            } else {
+                                Variant::Default
+                            })
+                            .size(Size::Sm)
+                            .label("New card")
+                            .tooltip(tooltip().label("New card").chord(new_card_chord))
+                            .disabled(is_closed)
+                            .on_press(move || on_new_card(DashboardAction::NewCard)),
+                    ),
+            )
+            .into_element()
+    });
+
+    let on_stats = on_action.clone();
+    let todays_stats = dynamic(move || {
+        stats.with(|s| stats_strip(s, closed.get(), on_stats.clone()).into_element())
+    });
+
+    let on_year = on_action.clone();
+    let activity_section = dynamic(move || {
+        let (day, current_year) = today.get();
+        let act = activity.get();
+        let selected_year = year.get();
+        let years = available_years(&act, current_year);
+        let heatmap = build_year_heatmap(selected_year, &act);
+        heatmap_section(
+            &heatmap,
+            &years,
+            selected_year,
+            day_to_date(day * DAY_MS).map(format_iso_date),
+            heatmap_avail_width,
+            on_year.clone(),
+        )
+        .into_element()
+    });
+
+    let deck_section = dynamic(move || {
+        decks.with(|decks| {
+            deck_progress_section(
+                decks,
+                new_left.get(),
+                closed.get(),
+                deck_grid_width,
+                on_action.clone(),
+            )
+            .into_element()
         })
     });
 
@@ -502,86 +604,10 @@ pub fn dashboard(
                 .p_6()
                 .gap_6()
                 .test_id("dashboard-content")
-                .child(dynamic(move || {
-                    let (study_day, current_year, stats, decks) = figures.get();
-                    let act = activity.get();
-                    let selected_year = year.get();
-                    let is_closed = closed.get();
-
-                    let today = day_to_date(study_day * DAY_MS);
-                    let today_date = today.map(format_iso_date);
-                    let header_date = today.map(format_header_date).unwrap_or_default();
-
-                    let years = available_years(&act, current_year);
-                    let heatmap = build_year_heatmap(selected_year, &act);
-
-                    let on_new_card = on_action.clone();
-                    let new_card_chord =
-                        hint_label(Surface::Library, Command::NewCard).map(SharedString::from);
-                    let empty_first_run = !is_closed
-                        && stats.due_today == 0
-                        && stats.new_available == 0
-                        && stats.reviewed_today == 0;
-                    let page_header = view()
-                        .w_full()
-                        .flex_row()
-                        .flex_wrap()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .child(
-                            text("Home")
-                                .text_size(tokens::deck_title_size())
-                                .font_weight(FontWeight::BOLD)
-                                .text_color(tokens::foreground),
-                        )
-                        .child(
-                            view()
-                                .flex_row()
-                                .items_center()
-                                .gap_3()
-                                .child(
-                                    text(header_date)
-                                        .text_sm()
-                                        .text_color(tokens::muted_foreground),
-                                )
-                                .child(
-                                    button()
-                                        .variant(if empty_first_run {
-                                            Variant::Inverted
-                                        } else {
-                                            Variant::Default
-                                        })
-                                        .size(Size::Sm)
-                                        .label("New card")
-                                        .tooltip(tooltip().label("New card").chord(new_card_chord))
-                                        .disabled(is_closed)
-                                        .on_press(move || on_new_card(DashboardAction::NewCard)),
-                                ),
-                        );
-
-                    view()
-                        .w_full()
-                        .gap_6()
-                        .child(page_header)
-                        .child(stats_strip(&stats, is_closed, on_action.clone()))
-                        .child(heatmap_section(
-                            &heatmap,
-                            &years,
-                            selected_year,
-                            today_date,
-                            heatmap_avail_width,
-                            on_action.clone(),
-                        ))
-                        .child(deck_progress_section(
-                            &decks,
-                            stats.new_available,
-                            is_closed,
-                            deck_grid_width,
-                            on_action.clone(),
-                        ))
-                        .into_element()
-                })),
+                .child(page_header)
+                .child(todays_stats)
+                .child(activity_section)
+                .child(deck_section),
         ),
     )
 }
@@ -1050,8 +1076,8 @@ fn deck_card(
     let on_open = on_action.clone();
     let on_review = on_action;
     let is_studyable = deck.total_prompts > 0;
-    let review_disabled =
-        !is_studyable || closed || (deck.due == 0 && deck.new_cards.min(new_available) == 0);
+    let new_cards = deck.new_cards.min(new_available);
+    let review_disabled = !is_studyable || closed || (deck.due == 0 && new_cards == 0);
     let review_queue = if deck.due > 0 { Queue::Due } else { Queue::New };
     let mastery_complete = is_studyable && deck.learned == deck.total_prompts && deck.due == 0;
     let progress_tone = if mastery_complete {
@@ -1072,7 +1098,6 @@ fn deck_card(
     };
 
     let mut top = view().w_full().gap_2().child(title_row);
-    let new_cards = deck.new_cards.min(new_available);
     if is_studyable && (deck.due > 0 || new_cards > 0) {
         let mut badges = view().flex_row().flex_wrap().items_center().gap_2();
         if deck.due > 0 {
