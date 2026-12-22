@@ -208,6 +208,23 @@ value as empty text, and SHALL leave a card without a template exactly as its ow
   line
 - **THEN** the whole value is hidden as group 1: a space parts its `}}` and replaces its line break
 
+#### Scenario: A templated card is edited through its fields
+
+- **WHEN** a card with a template in force is opened
+- **THEN** every field the template names has an input, filled or not, and the source can be selected
+  and copied but not typed in
+
+#### Scenario: Kept text gives way to the first filled field
+
+- **WHEN** a card typed before it had a template is opened and none of its fields has a value
+- **THEN** the preview shows the text it was typed with, and saving a filled field replaces that text
+  with the rendered template
+
+#### Scenario: Text typed before the template is not unsaved work
+
+- **WHEN** a card has a stored text draft and gains a template
+- **THEN** it opens as saved, and the draft waits until the card has no template or a field is saved
+
 #### Scenario: A card without a template keeps its markdown
 
 - **WHEN** a card in a deck with no template is edited

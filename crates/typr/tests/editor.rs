@@ -525,6 +525,24 @@ fn a_templated_card_shows_its_field_table_and_previews_the_template() -> Result<
     Ok(())
 }
 
+#[test]
+fn a_missing_field_says_the_same_as_a_blank_one() {
+    use typr::pages::editor::same_values;
+    let rows = |rows: &[(&str, &str)]| -> Vec<(String, String)> {
+        let own = |(name, value): &(&str, &str)| (name.to_string(), value.to_string());
+        rows.iter().map(own).collect()
+    };
+    let cat = rows(&[("Word", "gato"), ("Meaning", "cat")]);
+    assert!(same_values(&rows(&[("Word", "")]), &[]));
+    assert!(same_values(&[], &rows(&[("Word", "")])));
+    assert!(same_values(
+        &cat,
+        &rows(&[("Meaning", "cat"), ("Word", "gato")])
+    ));
+    assert!(!same_values(&cat, &rows(&[("Word", "gato")])));
+    assert!(!same_values(&rows(&[("Word", "gato")]), &cat));
+}
+
 #[component]
 fn TemplatedEdit() -> impl IntoElement {
     typr::ui::tokens::install();

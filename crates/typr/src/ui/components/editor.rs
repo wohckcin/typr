@@ -30,22 +30,31 @@ pub fn editor(
     on_change: impl Fn(&str) + 'static,
     handle: Option<&ComponentRef<Editor>>,
 ) -> impl IntoElement {
-    editor_with_min_height(value, on_change, handle, tokens::editor_source_min_height())
+    editor_with_min_height(
+        value,
+        on_change,
+        handle,
+        tokens::editor_source_min_height(),
+        false,
+    )
 }
 
 /// [`editor`] with an explicit minimum height so callers in fixed short slots (such as the narrow
-/// stacked layout) do not overflow while unsized containers stay visible.
+/// stacked layout) do not overflow while unsized containers stay visible. A `read_only` source can be
+/// selected and copied, not changed.
 pub fn editor_with_min_height(
     value: Signal<String>,
     on_change: impl Fn(&str) + 'static,
     handle: Option<&ComponentRef<Editor>>,
     min_height: Points,
+    read_only: bool,
 ) -> impl IntoElement {
     let source = base_editor()
         .test_id("card-source-editor")
         .value(move || Some(value.get().into()))
         .language("markdown")
         .soft_wrap(true)
+        .read_only(read_only)
         .accessibility_label("Card source")
         .on_change(move |text: &SharedString| {
             value.set(text.to_string());

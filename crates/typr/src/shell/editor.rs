@@ -34,17 +34,20 @@ fn rows_of(values: &editor::FieldValues) -> FieldRows {
         .collect()
 }
 
-/// Whether the text or the field values typed into `card` differ from what is saved. A card that has
-/// lost its template keeps its typed fields for when it has one again, but shows none of them.
+/// Whether what was typed into `card` differs from what is saved: the field values of a card with a
+/// template, the text of any other. A card that gains or loses its template keeps what was typed the
+/// other way, but shows none of it.
 fn unsaved(
     card: &CardSummary,
     draft: &Option<(Id, String)>,
     fields: &Option<(Id, FieldRows)>,
 ) -> bool {
+    if card.template.is_some() {
+        let rows = fields.as_ref().filter(|(id, _)| *id == card.id);
+        return rows.is_some_and(|(_, rows)| !editor::same_values(rows, &card.fields));
+    }
     let text = draft.as_ref().filter(|(id, _)| *id == card.id);
-    let rows = fields.as_ref().filter(|(id, _)| *id == card.id);
     text.is_some_and(|(_, text)| *text != card.markdown)
-        || card.template.is_some() && rows.is_some_and(|(_, rows)| *rows != card.fields)
 }
 
 /// What an editor shows of the library: its card, the decks the card can move to, whether the card
@@ -55,8 +58,10 @@ type Shown = (CardSummary, Vec<DeckChoice>, bool, u32);
 type Frame = (Option<(String, Vec<String>)>, Option<Diagram>);
 
 fn frame_of(card: &CardSummary) -> Frame {
-    let names = || card.fields.iter().map(|(name, _)| name.clone()).collect();
-    let template = card.template.as_ref().map(|text| (text.clone(), names()));
+    let template = card.template.as_ref().map(|text| {
+        let fields = asked_fields(text, &card.fields);
+        (text.clone(), fields.into_iter().map(|f| f.name).collect())
+    });
     let diagram = (card.kind == CardKind::Diagram).then(|| Diagram {
         image: card.image.clone().unwrap_or_default(),
         caption: card.caption.clone().unwrap_or_default(),
@@ -69,6 +74,23 @@ fn template_fields(rows: &[(String, String)]) -> Vec<TemplateField> {
     rows.iter()
         .map(|(name, value)| TemplateField::new(name.clone(), value.clone()))
         .collect()
+}
+
+/// Every field `template` names, in its order and blank without a stored row, then the card's other
+/// rows. The order is the same before and after a save, which keeps the editor and the keyboard.
+fn asked_fields(template: &str, rows: &[(String, String)]) -> Vec<TemplateField> {
+    let names = typr_core::content::template::placeholders(template);
+    let (asked, other): (Vec<_>, Vec<_>) = rows
+        .iter()
+        .cloned()
+        .partition(|(name, _)| names.contains(name));
+    let value = |name: &String| asked.iter().find(|(own, _)| own == name);
+    let mut fields: Vec<TemplateField> = names
+        .iter()
+        .map(|name| TemplateField::new(name, value(name).map_or("", |(_, value)| value)))
+        .collect();
+    fields.extend(template_fields(&other));
+    fields
 }
 
 /// A history row as the drawer shows it.
@@ -186,7 +208,7 @@ impl EditorController {
                 .filter(|(card_id, _)| *card_id == id)?
                 .1
                 .clone();
-            return (rows != card.fields).then_some(Command::SetFields {
+            return (!editor::same_values(&rows, &card.fields)).then_some(Command::SetFields {
                 card: id,
                 fields: rows,
             });
@@ -581,8 +603,9 @@ impl EditorController {
             shown.with(|(card, ..)| {
                 card.template.as_ref().map(|text| Template {
                     text: text.clone(),
-                    fields: template_fields(&card.fields),
+                    fields: asked_fields(text, &card.fields),
                     deck: None,
+                    keeps_text: card.fields.is_empty(),
                 })
             })
         };
@@ -592,7 +615,9 @@ impl EditorController {
             move || {
                 draft_version.get();
                 let held = held.borrow();
-                let (_, text) = held.as_ref().filter(|(card, _)| *card == id)?;
+                let (_, text) = held
+                    .as_ref()
+                    .filter(|(card, _)| !templated && *card == id)?;
                 Some(SharedString::from(text.clone()))
             }
         };

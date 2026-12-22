@@ -73,6 +73,8 @@ pub struct Template {
     pub text: String,
     pub fields: Vec<TemplateField>,
     pub deck: Option<String>,
+    /// The card has no field values yet, so it keeps the text it was typed with until one is filled.
+    pub keeps_text: bool,
 }
 
 impl Template {

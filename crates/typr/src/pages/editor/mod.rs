@@ -47,7 +47,7 @@ pub use events::{
     CardText, Cover, DeckChoice, Diagram, DiagramStart, EditorEvent, EditorMode,
     EditorPresentation, FieldValues, GroupMerge, MaskAdded, MaskGroup, Template,
 };
-pub use fields::{TemplateField, field_table, template_preview};
+pub use fields::{TemplateField, field_table, same_values, template_preview};
 use inspector::drawer;
 pub use inspector::{CardRef, Inspector};
 
@@ -317,13 +317,18 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
             refilled.update(|count| *count += 1);
         }
     });
+    // Text typed before the card had its template shows until a field says something.
+    let keeps_text = computed(move || {
+        template_now.with(|now| now.as_ref().is_some_and(|template| template.keeps_text))
+            && fields.with(|rows| rows.iter().all(|(_, value)| value.is_empty()))
+    });
     let attach_error = signal(None::<SharedString>);
     let save_error = props.save_error;
     let templated = table_template.is_some();
     // Leaving asks first only when the draft or a field differs from what was saved.
     let dirty = move || {
         draft.with(|d| saved.with(|s| d.as_str() != s.as_str()))
-            || fields.with(|now| saved_fields.with(|saved| now != saved))
+            || fields.with(|now| saved_fields.with(|saved| !same_values(now, saved)))
     };
     // A save that ends under the open question has answered it.
     effect(move || {
@@ -440,18 +445,59 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
             None => view().into_element(),
         })
     };
+    let source_from = move || {
+        text(move || match keeps_text.get() {
+            true => "Filling a field replaces this text.",
+            false => "This text comes from the fields above.",
+        })
+        .text_xs()
+        .text_color(tokens::muted_foreground)
+    };
     let toolbar = {
         let root = root.clone();
         move || {
             let drawn_root = root.clone();
             let attach_root = root.clone();
+            let attach = || {
+                small("Attach image…", move || {
+                    let root = attach_root.clone();
+                    spawn(async move {
+                        let answer = pick_paths(OpenDialog::files().multiple(true)).await;
+                        let path = match first_picked(answer) {
+                            Ok(Some(path)) => path,
+                            Ok(None) => return,
+                            Err(why) => {
+                                attach_error.set(Some(why.into()));
+                                return;
+                            }
+                        };
+                        match attach_image(&path, root.as_path()) {
+                            Ok(name) => {
+                                let reference = image_reference(
+                                    path.file_stem()
+                                        .and_then(|stem| stem.to_str())
+                                        .unwrap_or("image"),
+                                    &name,
+                                );
+                                insert(&reference);
+                                attach_error.set(None);
+                            }
+                            Err(error) => {
+                                attach_error.set(Some(crate::logging::describe(&error).into()))
+                            }
+                        }
+                    });
+                })
+            };
             view()
                 .flex_row()
                 .flex_wrap()
                 .items_center()
                 .gap_2()
-                .child(small("+ Add side", move || insert("\n---\n")))
-                .child(small("Hide text", move || insert("{{}}")))
+                // Nothing here types into a templated card's read-only source.
+                .child(templated.then(source_from))
+                .child((!templated).then(|| small("+ Add side", move || insert("\n---\n"))))
+                .child((!templated).then(|| small("Hide text", move || insert("{{}}"))))
                 .child(dynamic(move || {
                     if has_content(&draft.get()) {
                         return view().into_element();
@@ -482,35 +528,7 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
                     })
                     .into_element()
                 }))
-                .child(small("Attach image…", move || {
-                    let root = attach_root.clone();
-                    spawn(async move {
-                        let answer = pick_paths(OpenDialog::files().multiple(true)).await;
-                        let path = match first_picked(answer) {
-                            Ok(Some(path)) => path,
-                            Ok(None) => return,
-                            Err(why) => {
-                                attach_error.set(Some(why.into()));
-                                return;
-                            }
-                        };
-                        match attach_image(&path, root.as_path()) {
-                            Ok(name) => {
-                                let reference = image_reference(
-                                    path.file_stem()
-                                        .and_then(|stem| stem.to_str())
-                                        .unwrap_or("image"),
-                                    &name,
-                                );
-                                insert(&reference);
-                                attach_error.set(None);
-                            }
-                            Err(error) => {
-                                attach_error.set(Some(crate::logging::describe(&error).into()))
-                            }
-                        }
-                    });
-                }))
+                .child((!templated).then(attach))
                 .child(dynamic(move || match attach_error.get() {
                     Some(reason) => text(reason)
                         .text_xs()
@@ -550,6 +568,7 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
             } else {
                 tokens::editor_source_min_height()
             },
+            templated,
         );
         let source_slot = if stacked {
             view()
@@ -623,7 +642,7 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
             .child(dynamic(move || {
                 let sides_of: Vec<String> = match &preview_template {
                     // A templated card's text is the template rendered from its fields.
-                    Some(template) => {
+                    Some(template) if !keeps_text.get() => {
                         let rendered = template_preview(
                             &template.text,
                             &fields.get(),
@@ -634,7 +653,7 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
                             .map(|side| side.to_string())
                             .collect()
                     }
-                    None => sides::split(&draft.get())
+                    _ => sides::split(&draft.get())
                         .iter()
                         .map(|side| side.to_string())
                         .collect(),
@@ -685,7 +704,8 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
             button()
                 .variant(Variant::Inverted)
                 .label("Save")
-                .disabled(move || !dirty() || draft.with(|d| !has_content(d)))
+                // A templated card's text is the last one rendered, blank or not.
+                .disabled(move || !dirty() || !templated && draft.with(|d| !has_content(d)))
                 .on_press(emit_save),
             // The way back, reachable without a key: it asks what the key asks.
             request_leave,

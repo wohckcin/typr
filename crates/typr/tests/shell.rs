@@ -6351,24 +6351,33 @@ fn open_gato(root: &std::path::Path) -> Result<Headless, String> {
     Ok(app)
 }
 
-/// "gato" under a template it has no fields for keeps the text it was typed with.
-#[test]
-fn reading_a_card_with_kept_text_changes_nothing() -> Result<(), String> {
-    use typr_core::store::{Command, Db, Outcome};
-    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
-    let root = two_decks_on_disk("kept-text");
-    let open = || Db::open(&root.join("typr.sqlite3")).unwrap();
-    let db = open();
+/// "gato" typed by hand, under a template it has no fields for: it keeps its text.
+fn kept_text_on_disk(name: &str) -> std::path::PathBuf {
+    use typr_core::store::{Command, Db};
+    let root = two_decks_on_disk(name);
+    let db = Db::open(&root.join("typr.sqlite3")).unwrap();
     let deck = db.snapshot().unwrap().cards[0].deck;
     let template = Some("<<Word>>\n---\n<<Meaning>>".to_owned());
     db.apply(&Command::SetDeckTemplate { deck, template }, 0)
         .unwrap();
-    let before = db.snapshot().unwrap().cards;
-    drop(db);
+    root
+}
+
+#[test]
+fn reading_a_card_with_kept_text_changes_nothing() -> Result<(), String> {
+    use typr_core::store::{Command, Db, Outcome};
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = kept_text_on_disk("kept-text");
+    let open = || Db::open(&root.join("typr.sqlite3")).unwrap();
+    let before = open().snapshot().unwrap().cards;
 
     let mut app = open_gato(&root)?;
     app.wait_for("Saved")?;
-    app.wait_for("label:Card source")?;
+    for field in ["label:Word", "label:Meaning"] {
+        assert_eq!(app.screen().input_text(field)?, Some(""), "{field}");
+    }
+    app.wait_for("id:preview-pane >> text:gato")?;
+    app.wait_for("id:preview-pane >> text:cat")?;
     assert_eq!(
         app.screen().input_text("label:Card source")?,
         Some(before[0].markdown.as_str())
@@ -6384,6 +6393,110 @@ fn reading_a_card_with_kept_text_changes_nothing() -> Result<(), String> {
     assert_eq!(draft, Outcome::Draft(None));
     let fields = db.apply(&Command::FieldDraft { card }, 0).unwrap();
     assert_eq!(fields, Outcome::FieldDraft(Vec::new()));
+    Ok(())
+}
+
+#[test]
+fn filling_a_field_replaces_kept_text() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = kept_text_on_disk("kept-filled");
+    let mut app = open_gato(&root)?;
+    app.type_text("label:Word", "x")?;
+    app.wait_for("Unsaved")?;
+    app.wait_for_gone("id:preview-pane >> text:cat", FIVE)?;
+    // Blank again, the card is what it was.
+    app.press_key("backspace")?;
+    app.wait_for("text:/^Saved$/")?;
+    app.wait_for("id:preview-pane >> text:cat")?;
+
+    app.type_text("label:Word", "perro")?;
+    app.wait_for("id:preview-pane >> text:perro")?;
+    app.press("role:button[Save]")?;
+    app.type_text("label:Meaning", "d")?;
+    app.wait_for("text:/^perro$/ >> nth=1")?;
+    // The first save gives the card its fields, and the keyboard stays where it is.
+    keep_typing(&mut app, "og")?;
+    app.wait_for("id:preview-pane >> text:dog")?;
+    app.press("role:button[Save]")?;
+    app.wait_for("text:/^Saved$/")?;
+    drop(app);
+    assert_eq!(text_on_disk(&root), ("perro\n---\ndog".to_owned(), None));
+    Ok(())
+}
+
+#[test]
+fn a_new_templated_card_saves_its_first_field() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = fields_on_disk("new-fields");
+    let db = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();
+    let deck = db.snapshot().unwrap().cards[0].deck;
+    // Blank until its one field is filled.
+    let template = Some("<<Word>>".to_owned());
+    let command = typr_core::store::Command::SetDeckTemplate { deck, template };
+    db.apply(&command, 0).unwrap();
+    drop(db);
+    let mut app = open_library(&root);
+    app.wait_for("role:treeitem[Spanish]")?;
+    app.press("role:treeitem[Spanish]")?;
+    app.wait_for("role:button[New card]")?;
+    app.press("role:button[New card] >> nth=0")?;
+    app.wait_for("label:Word")?;
+    app.type_text("label:Word", "perro")?;
+    app.wait_for("Unsaved")?;
+    app.press("role:button[Save]")?;
+    app.wait_for("text:/^Saved$/")?;
+    drop(app);
+    let db = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();
+    let cards = db.snapshot().unwrap().cards;
+    assert!(cards.iter().any(|card| card.markdown == "perro"));
+    Ok(())
+}
+
+/// A card with a template is edited through its fields: nothing typed in its source is taken, so
+/// nothing typed there is lost.
+#[test]
+fn the_source_of_a_templated_card_is_read_only() -> Result<(), String> {
+    use typr_core::store::{Command, Db};
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    for root in [
+        fields_on_disk("source-filled"),
+        kept_text_on_disk("source-kept"),
+    ] {
+        // Typed before the card had its template.
+        let db = Db::open(&root.join("typr.sqlite3")).unwrap();
+        let card = db.snapshot().unwrap().cards[0].id;
+        let text = Some("older words".to_owned());
+        db.apply(&Command::SetDraft { card, text }, 0).unwrap();
+        drop(db);
+        let before = text_on_disk(&root);
+
+        let mut app = open_desktop_library(&root);
+        open_all_cards(&mut app)?;
+        app.wait_for("role:button[gato]")?;
+        app.press("role:button[gato]")?;
+        app.wait_for("text:/^Saved$/")?;
+        let source = "label:Card source";
+        assert_eq!(app.screen().input_text(source)?, Some(before.0.as_str()));
+        assert!(!app.screen().enabled(source)?, "not an editable field");
+        // From the last field, Tab goes on to the source.
+        app.type_text("label:Meaning", "")?;
+        app.press_key("tab")?;
+        keep_typing(&mut app, "zz")?;
+        assert_eq!(app.screen().input_text(source)?, Some(before.0.as_str()));
+        for adds_text in ["+ Add side", "Hide text", "Attach image…"] {
+            assert_eq!(app.screen().count(adds_text)?, 0, "{adds_text}");
+        }
+        app.press_key("cmd+a")?;
+        app.press_key("cmd+c")?;
+        app.settle();
+        assert_eq!(app.screen().clipboard(), Some(before.0.as_str()));
+        app.wait_for("text:/^Saved$/")?;
+        // Nothing to ask about.
+        app.press("role:button[Close]")?;
+        editor_closes(&mut app)?;
+        drop(app);
+        assert_eq!(text_on_disk(&root), before);
+    }
     Ok(())
 }
 

@@ -68,9 +68,14 @@ pub fn field_table(
             column = column.child(
                 view()
                     .gap_1()
-                    .child(text(name).text_xs().text_color(tokens::muted_foreground))
+                    .child(
+                        text(name.clone())
+                            .text_xs()
+                            .text_color(tokens::muted_foreground),
+                    )
                     .child(
                         input()
+                            .accessibility_label(name.clone())
                             .placeholder("Value")
                             .value(move || Some(SharedString::from(value.get())))
                             .on_value_change(move |ev: &InputValueChange| {
@@ -82,6 +87,18 @@ pub fn field_table(
         }
     }
     column
+}
+
+/// Whether two sets of field values say the same: a field missing from one is blank there, and the
+/// order does not matter.
+pub fn same_values(a: &[(String, String)], b: &[(String, String)]) -> bool {
+    let within = |a: &[(String, String)], b: &[(String, String)]| {
+        a.iter().all(|(name, value)| {
+            let other = b.iter().find(|(own, _)| own == name);
+            other.map_or("", |(_, value)| value.as_str()) == value
+        })
+    };
+    within(a, b) && within(b, a)
 }
 
 /// A card's text as its template renders it, for the editor's preview of a templated card.
