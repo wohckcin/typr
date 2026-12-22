@@ -193,7 +193,8 @@ pub struct EditorProps {
     /// Template field values typed and not yet saved, kept by the caller across a remount.
     #[prop(default)]
     pub fields_draft: Prop<Option<Vec<TemplateField>>>,
-    /// Bumped by the caller to ask the editor to leave: it asks first when dirty, as Close does.
+    /// How often the caller has asked this editor to leave, bumped each time: it asks first when
+    /// dirty, as Close does.
     #[prop(default)]
     pub leave_request: Prop<u32>,
     /// Whether an outer overlay currently suppresses editor keybindings.
@@ -216,7 +217,7 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
         std::rc::Rc::new(PathBuf::from(props.attachments.get_untracked().to_string()));
     let mode = signal(props.mode.get_untracked());
     let leave_request = props.leave_request;
-    let seen_request = std::cell::Cell::new(leave_request.get_untracked());
+    let seen_request = std::cell::Cell::new(0);
     if let Some(diagram) = diagram {
         effect(move || {
             let asked = leave_request.get();
@@ -728,8 +729,8 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
                             resetting.set(false);
                         }
                     },
-                    // Opening another card is leaving this one: the caller asks through
-                    // `leave_request` first.
+                    // The caller opens the card. It asks about unsaved text through `leave_request`
+                    // first, but not for an inline editor, which has no leave guard.
                     move |id| cx.emit(EditorEvent::OpenCard(id)),
                     cx,
                 )),

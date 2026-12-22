@@ -14,6 +14,7 @@ use crate::components::sidebar::{Sidebar, deck_of_key};
 use crate::pages::library::title_of;
 use crate::pages::study::{Review, ReviewAction, entries_for, study_async};
 
+use super::navigator::Navigator;
 use super::screen::{Screen, screen_for_key};
 use super::store_bridge::StoreBridge;
 
@@ -29,6 +30,7 @@ pub(super) struct StudyController {
     bridge: StoreBridge,
     snapshot_signal: Signal<Snapshot>,
     screen: Signal<Screen>,
+    navigator: Navigator,
     version: Signal<u32>,
     refused: Signal<bool>,
     sidebar: Sidebar,
@@ -58,13 +60,14 @@ impl StudyController {
     pub(super) fn new(
         bridge: StoreBridge,
         snapshot_signal: Signal<Snapshot>,
-        screen: Signal<Screen>,
+        navigator: Navigator,
         sidebar: Sidebar,
         attachments: std::path::PathBuf,
         sidebar_open: Signal<bool>,
         settings_open: Signal<bool>,
         blocked: Rc<dyn Fn() -> bool>,
     ) -> Self {
+        let screen = navigator.screen();
         let version = signal(0_u32);
         let refused = signal(false);
         // A forgotten card waits out its relearning step inside the session; this tick lets it
@@ -80,6 +83,7 @@ impl StudyController {
             bridge,
             snapshot_signal,
             screen,
+            navigator,
             version,
             refused,
             sidebar,
@@ -174,6 +178,7 @@ impl StudyController {
         let this = self.clone();
         let title = Rc::clone(&self.title);
         let session_deck = Rc::clone(&self.session_deck);
+        let ticket = self.navigator.ticket();
         let scope_key = deck.map(|id| format!("deck:{id}"));
         let selected = self.sidebar.selected_key();
         let scope_title = self.title_of(
@@ -204,7 +209,7 @@ impl StudyController {
                 };
                 let snapshot = snapshot_signal.get_untracked();
                 let entries: Vec<Entry> = entries_for(&snapshot.cards, &pairs);
-                if entries.is_empty() {
+                if entries.is_empty() || !this.navigator.is_current(&ticket) {
                     return;
                 }
                 tracing::info!(?queue, cards = entries.len(), "study session started");
@@ -235,6 +240,7 @@ impl StudyController {
         let this = self.clone();
         let title = Rc::clone(&self.title);
         let session_deck = Rc::clone(&self.session_deck);
+        let ticket = self.navigator.ticket();
         self.bridge.submit(
             Command::CardsForView { spec },
             false,
@@ -250,7 +256,7 @@ impl StudyController {
                     }
                 };
                 let entries = cram_entries(&cards);
-                if entries.is_empty() {
+                if entries.is_empty() || !this.navigator.is_current(&ticket) {
                     return;
                 }
                 tracing::info!(cards = entries.len(), "cram session started");

@@ -1,6 +1,6 @@
 //! The one way to change the screen when an editor may be open: unsaved work is asked about first.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use nsh_core::prelude::*;
@@ -19,6 +19,15 @@ pub(super) struct Navigator {
     pending: Rc<RefCell<Option<Go>>>,
     /// Counts the requests to leave, which the editor answers through its leave guard.
     leave_request: Signal<u32>,
+    /// Counts the places the user has asked for, so an answer can tell that it is late.
+    asked: Rc<Cell<u64>>,
+}
+
+/// Taken when the store is asked for something to show: [`Navigator::is_current`] says whether the
+/// user still waits for it when the answer comes.
+pub(super) struct Ticket {
+    asked: u64,
+    screen: Screen,
 }
 
 impl Navigator {
@@ -28,7 +37,22 @@ impl Navigator {
             dirty: Rc::new(dirty),
             pending: Rc::new(RefCell::new(None)),
             leave_request: signal(0),
+            asked: Rc::new(Cell::new(0)),
         }
+    }
+
+    /// A ticket for the place now asked for. It makes every earlier one stale.
+    pub(super) fn ticket(&self) -> Ticket {
+        self.asked.set(self.asked.get() + 1);
+        Ticket {
+            asked: self.asked.get(),
+            screen: self.screen.get_untracked(),
+        }
+    }
+
+    /// Whether the user has asked for nothing else, and the screen is the one it was asked from.
+    pub(super) fn is_current(&self, ticket: &Ticket) -> bool {
+        self.asked.get() == ticket.asked && self.screen.get_untracked() == ticket.screen
     }
 
     pub(super) fn screen(&self) -> Signal<Screen> {
@@ -47,6 +71,7 @@ impl Navigator {
     /// Runs `go` now when nothing is unsaved. Otherwise keeps it, in place of any earlier one, until
     /// the user has answered the leave question.
     pub(super) fn leave_then(&self, go: impl FnOnce() + 'static) {
+        self.asked.set(self.asked.get() + 1);
         if (self.dirty)() {
             *self.pending.borrow_mut() = Some(Box::new(go));
             self.request_leave();
@@ -76,8 +101,6 @@ impl Navigator {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
-
     use nsh_engine::{EngineConfig, Root};
     use nsh_testing::Headless;
 
@@ -110,5 +133,28 @@ mod tests {
     fn the_last_jump_wins_and_runs_once() -> Result<(), String> {
         let mut app = Headless::start(EngineConfig::new(Root::of::<Jumps>())).unwrap();
         app.wait_for("0 (true, 2, false) (4, false)")
+    }
+
+    #[component]
+    fn Tickets() -> impl IntoElement {
+        let screen = signal(Screen::Library);
+        let navigator = Navigator::new(screen, || false);
+        let first = navigator.ticket();
+        let second = navigator.ticket();
+        let newer = (navigator.is_current(&first), navigator.is_current(&second));
+        screen.set(Screen::Trash);
+        let moved = navigator.is_current(&second);
+        let third = navigator.ticket();
+        // There and back again: the screen is the same, and the user has still moved on.
+        navigator.leave_then(move || screen.set(Screen::Library));
+        navigator.leave_then(move || screen.set(Screen::Trash));
+        let back = navigator.is_current(&third);
+        view().child(text(format!("{newer:?} {moved} {back}")))
+    }
+
+    #[test]
+    fn a_newer_request_or_another_screen_makes_a_ticket_stale() -> Result<(), String> {
+        let mut app = Headless::start(EngineConfig::new(Root::of::<Tickets>())).unwrap();
+        app.wait_for("(false, true) false false")
     }
 }

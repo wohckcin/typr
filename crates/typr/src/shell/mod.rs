@@ -197,7 +197,7 @@ pub fn shell_over(
     let study_ctl = StudyController::new(
         bridge.clone(),
         snapshot_signal,
-        screen,
+        navigator.clone(),
         state,
         library.attachments.clone(),
         sidebar_open,

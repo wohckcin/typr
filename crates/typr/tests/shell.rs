@@ -6354,11 +6354,15 @@ fn open_gato(root: &std::path::Path) -> Result<Headless, String> {
 /// Opens "gato" and changes its Meaning to "feline" without saving.
 fn edit_a_field(root: &std::path::Path) -> Result<Headless, String> {
     let mut app = open_gato(root)?;
-    app.wait_for("Fields")?;
-    app.clear("text:cat >> nth=0")?;
-    app.type_text("text:Value", "feline")?;
-    app.wait_for("Unsaved")?;
+    change_meaning(&mut app, "cat", "feline")?;
     Ok(app)
+}
+
+fn change_meaning(app: &mut Headless, from: &str, to: &str) -> Result<(), String> {
+    app.wait_for("Fields")?;
+    app.clear(&format!("text:{from} >> nth=0"))?;
+    app.type_text("text:Value", to)?;
+    app.wait_for("Unsaved")
 }
 
 fn jump(app: &mut Headless, to: &str) -> Result<(), String> {
@@ -6468,28 +6472,26 @@ fn the_sidebar_asks_before_leaving_a_dirty_editor() -> Result<(), String> {
     editor_closes(&mut app)
 }
 
-/// Makes every write matching `event` to the library at `root` take about a second.
-fn slow_down(root: &std::path::Path, event: &str) {
-    rusqlite::Connection::open(root.join("typr.sqlite3"))
-        .unwrap()
-        .execute_batch(&format!(
-            "CREATE TRIGGER slow AFTER {event} BEGIN
-                 SELECT count(*) FROM (WITH RECURSIVE c(x) AS
-                     (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 6000000) SELECT x FROM c);
-             END;"
-        ))
-        .unwrap();
+/// Keeps the store waiting until the answer is dropped, so a test says when the replies come. SQLite
+/// waits up to five seconds for the lock, and only where a command writes before it reads: a pin or
+/// a draft does, a save does not, so one of those goes first.
+fn hold_the_store(root: &std::path::Path) -> rusqlite::Connection {
+    let lock = rusqlite::Connection::open(root.join("typr.sqlite3")).unwrap();
+    lock.execute_batch("BEGIN IMMEDIATE").unwrap();
+    lock
 }
 
 #[test]
 fn a_jump_during_a_save_goes_ahead_once_it_is_stored() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
     let root = fields_on_disk("jump-in-save");
-    slow_down(&root, "UPDATE OF markdown ON card");
-    let mut app = edit_a_field(&root)?;
+    let mut app = open_gato(&root)?;
+    let held = hold_the_store(&root);
+    change_meaning(&mut app, "cat", "feline")?;
     app.press("role:button[Save]")?;
     jump(&mut app, "Biology")?;
     app.wait_for(LEAVE_ASK)?;
+    drop(held);
     app.wait_for_gone(LEAVE_ASK, FIVE * 4)?;
     wait_selected(&mut app, "role:treeitem[Biology]")?;
     editor_closes(&mut app)?;
@@ -6502,13 +6504,12 @@ fn a_jump_during_a_save_goes_ahead_once_it_is_stored() -> Result<(), String> {
 fn a_refresh_that_closes_the_question_forgets_the_jump() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
     let root = fields_on_disk("jump-refresh");
-    slow_down(&root, "UPDATE OF pinned ON card");
     let mut app = edit_a_field(&root)?;
-    app.press("role:button[More]")?;
-    app.wait_for("Pin card")?;
-    app.press("Pin card")?;
+    let held = hold_the_store(&root);
+    pin_the_open_card(&mut app)?;
     jump(&mut app, "Biology")?;
     app.wait_for(LEAVE_ASK)?;
+    drop(held);
     app.wait_for_gone(LEAVE_ASK, FIVE * 4)?;
     app.wait_for("Unsaved")?;
     app.press("role:button[Close]")?;
@@ -6517,18 +6518,11 @@ fn a_refresh_that_closes_the_question_forgets_the_jump() -> Result<(), String> {
     wait_selected(&mut app, "role:treeitem[All cards]")
 }
 
-/// Refuses the save of "gato" after about a second, so a jump can be made while it runs.
-fn refuse_the_save_slowly(root: &std::path::Path) {
-    rusqlite::Connection::open(root.join("typr.sqlite3"))
-        .unwrap()
-        .execute_batch(
-            "CREATE TRIGGER late_no AFTER UPDATE OF markdown ON card BEGIN
-                 SELECT count(*) FROM (WITH RECURSIVE c(x) AS
-                     (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 6000000) SELECT x FROM c);
-                 SELECT RAISE(ABORT, 'nope');
-             END;",
-        )
-        .unwrap();
+fn pin_the_open_card(app: &mut Headless) -> Result<(), String> {
+    app.press("role:button[More]")?;
+    app.wait_for("Pin card")?;
+    app.press("Pin card")?;
+    app.wait_for_gone("Pin card", FIVE)
 }
 
 #[test]
@@ -6536,15 +6530,18 @@ fn a_refused_save_forgets_the_jump_made_while_it_ran() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
     for (choice, meaning) in [("Discard", "cat"), ("Save and leave", "feline")] {
         let root = fields_on_disk("jump-in-refused-save");
-        refuse_the_save_slowly(&root);
-        let mut app = edit_a_field(&root)?;
+        refuse(&root, "UPDATE OF markdown ON card");
+        let mut app = open_gato(&root)?;
+        let held = hold_the_store(&root);
+        change_meaning(&mut app, "cat", "feline")?;
         app.press("role:button[Save]")?;
         jump(&mut app, "Biology")?;
         app.wait_for(LEAVE_ASK)?;
+        drop(held);
         app.wait_for("text:/^Not saved: .*nope/")?;
         rusqlite::Connection::open(root.join("typr.sqlite3"))
             .unwrap()
-            .execute_batch("DROP TRIGGER late_no")
+            .execute_batch("DROP TRIGGER no")
             .unwrap();
         // The question is still up: its answers now lead back to the grid.
         answer(&mut app, choice)?;
@@ -6560,15 +6557,14 @@ fn a_refused_save_forgets_the_jump_made_while_it_ran() -> Result<(), String> {
 fn a_refused_save_forgets_a_jump_whose_question_is_gone() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
     let root = fields_on_disk("jump-lost-refused-save");
-    slow_down(&root, "UPDATE OF pinned ON card");
-    refuse_the_save_slowly(&root);
+    refuse(&root, "UPDATE OF markdown ON card");
     let mut app = edit_a_field(&root)?;
-    app.press("role:button[More]")?;
-    app.wait_for("Pin card")?;
-    app.press("Pin card")?;
+    let held = hold_the_store(&root);
+    pin_the_open_card(&mut app)?;
     app.press("role:button[Save]")?;
     jump(&mut app, "Biology")?;
     app.wait_for(LEAVE_ASK)?;
+    drop(held);
     // The pin lands first and redraws the editor without its question; then the save is refused.
     app.wait_for_gone(LEAVE_ASK, FIVE * 4)?;
     app.wait_for("text:/^Not saved: .*nope/")?;
@@ -6576,6 +6572,211 @@ fn a_refused_save_forgets_a_jump_whose_question_is_gone() -> Result<(), String> 
     answer(&mut app, "Discard")?;
     editor_closes(&mut app)?;
     wait_selected(&mut app, "role:treeitem[All cards]")
+}
+
+/// "gato" on the grid of Spanish, with "hola" in Trash. The store is held by a pin on its way, and
+/// `ask` is pressed behind it.
+fn asked_too_late(
+    root: &std::path::Path,
+    ask: &str,
+) -> Result<(Headless, rusqlite::Connection), String> {
+    let db = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();
+    let hola = db.snapshot().unwrap().cards[1].id;
+    db.apply(&typr_core::store::Command::TrashCard { id: hola }, 1)
+        .unwrap();
+    drop(db);
+    let mut app = open_spanish(root)?;
+    app.wait_for("role:button[Pin gato]")?;
+    app.press_key("down")?;
+    let held = hold_the_store(root);
+    app.press("role:button[Pin gato]")?;
+    app.press_key(ask)?;
+    Ok((app, held))
+}
+
+/// Goes to Trash, lets the store answer, and checks that no answer moved the screen. The restore is
+/// asked last, so the empty Trash it leaves is drawn after every answer before it.
+fn trash_stays(mut app: Headless, held: rusqlite::Connection) -> Result<(), String> {
+    app.press("Trash")?;
+    app.wait_for("role:button[Restore]")?;
+    app.press("role:button[Restore]")?;
+    drop(held);
+    app.wait_for("Trash is empty")?;
+    assert_eq!(app.screen().count("role:button[Card info]")?, 0, "editor");
+    assert_eq!(app.screen().count("role:button[Show answer]")?, 0);
+    Ok(())
+}
+
+#[test]
+fn a_late_open_does_not_replace_the_screen() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let (app, held) = asked_too_late(&two_cards_on_disk("late-open"), "enter")?;
+    trash_stays(app, held)
+}
+
+#[test]
+fn a_late_new_card_stays_in_the_library() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    // New card, and a new card below the selected one.
+    for key in ["c", "o"] {
+        let root = two_cards_on_disk("late-new");
+        let (app, held) = asked_too_late(&root, key)?;
+        trash_stays(app, held)?;
+        assert_eq!(cards_on_disk(&root).len(), 3, "after {key}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_late_session_does_not_replace_the_screen() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    // A review of the new cards, and a cram.
+    for key in ["n", "x"] {
+        let (app, held) = asked_too_late(&two_cards_on_disk("late-session"), key)?;
+        trash_stays(app, held)?;
+    }
+    Ok(())
+}
+
+/// The saved text of "gato" and the draft kept beside it.
+fn text_on_disk(root: &std::path::Path) -> (String, Option<String>) {
+    let db = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();
+    let card = db.snapshot().unwrap().cards[0].clone();
+    let draft = db.draft(card.id).unwrap();
+    (card.markdown, draft)
+}
+
+#[test]
+fn text_typed_during_a_save_is_kept() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = library_on_disk("type-in-save");
+    let mut app = open_gato(&root)?;
+    let held = hold_the_store(&root);
+    app.type_text("label:Card source", "ONE")?;
+    app.wait_for("Unsaved")?;
+    app.press("role:button[Save]")?;
+    app.type_text("label:Card source", "TWO")?;
+    drop(held);
+    // The grid under the editor names the card by its saved text.
+    app.wait_for("role:button[/^Pin .*ONE/]")?;
+    // A pin draws the editor again from what the shell kept.
+    pin_the_open_card(&mut app)?;
+    app.wait_for("role:button[/^Unpin .*ONE/]")?;
+    app.wait_for("Unsaved")?;
+    let (saved, draft) = text_on_disk(&root);
+    let draft = draft.expect("the newer text is stored");
+    assert!(saved.contains("ONE") && !saved.contains("TWO"), "{saved}");
+    assert!(draft.contains("ONE") && draft.contains("TWO"), "{draft}");
+    app.press("role:button[Save]")?;
+    app.wait_for("text:/^Saved$/")?;
+    app.press("role:button[Close]")?;
+    editor_closes(&mut app)?;
+    drop(app);
+    assert_eq!(text_on_disk(&root), (draft, None));
+    Ok(())
+}
+
+#[test]
+fn fields_typed_during_a_save_are_kept() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = fields_on_disk("fields-in-save");
+    let mut app = open_gato(&root)?;
+    let held = hold_the_store(&root);
+    change_meaning(&mut app, "cat", "feline")?;
+    app.press("role:button[Save]")?;
+    change_meaning(&mut app, "feline", "tomcat")?;
+    drop(held);
+    // The source under the fields is the saved text.
+    app.wait_for("text:/^feline$/")?;
+    pin_the_open_card(&mut app)?;
+    app.wait_for("role:button[Unpin gato]")?;
+    app.wait_for("Unsaved")?;
+    app.wait_for("text:/^tomcat$/")?;
+    drop(app);
+    let kept = ("feline".to_owned(), Some("tomcat".to_owned()));
+    assert_eq!(meaning_on_disk(&root), kept);
+    Ok(())
+}
+
+#[test]
+fn typing_back_to_what_was_sent_leaves_no_draft() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = fields_on_disk("back-in-save");
+    let mut app = open_gato(&root)?;
+    let held = hold_the_store(&root);
+    change_meaning(&mut app, "cat", "feline")?;
+    app.press("role:button[Save]")?;
+    change_meaning(&mut app, "feline", "tomcat")?;
+    change_meaning(&mut app, "tomcat", "feline")?;
+    drop(held);
+    app.wait_for("text:/^Saved$/")?;
+    app.press("role:button[Close]")?;
+    editor_closes(&mut app)?;
+    drop(app);
+    assert_eq!(meaning_on_disk(&root), ("feline".to_owned(), None));
+    Ok(())
+}
+
+#[test]
+fn save_and_leave_asks_again_about_newer_text() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = fields_on_disk("leave-in-save");
+    let mut app = open_gato(&root)?;
+    let held = hold_the_store(&root);
+    change_meaning(&mut app, "cat", "feline")?;
+    jump(&mut app, "Biology")?;
+    answer(&mut app, "Save and leave")?;
+    change_meaning(&mut app, "feline", "tomcat")?;
+    drop(held);
+    app.wait_for(LEAVE_ASK)?;
+    assert!(app.screen().selected("role:treeitem[All cards]")?);
+    // The second answer still leads to the place asked for.
+    answer(&mut app, "Save and leave")?;
+    editor_closes(&mut app)?;
+    wait_selected(&mut app, "role:treeitem[Biology]")?;
+    drop(app);
+    assert_eq!(meaning_on_disk(&root), ("tomcat".to_owned(), None));
+    Ok(())
+}
+
+#[test]
+fn a_late_refusal_does_not_trap_another_card() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = two_cards_on_disk("late-refusal");
+    refuse(&root, "UPDATE OF markdown ON card");
+    let mut app = open_gato(&root)?;
+    let held = hold_the_store(&root);
+    app.type_text("label:Card source", "ONE")?;
+    app.wait_for("Unsaved")?;
+    app.press("role:button[Save]")?;
+    app.press("role:button[Close]")?;
+    answer(&mut app, "Discard")?;
+    editor_closes(&mut app)?;
+    app.press("role:button[hola]")?;
+    drop(held);
+    app.wait_for("role:button[Card info]")?;
+    told_once(&mut app, "Not saved")?;
+    app.press("role:button[Close]")?;
+    editor_closes(&mut app)
+}
+
+#[test]
+fn the_last_of_two_saves_decides_about_leaving() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = fields_on_disk("two-saves");
+    let mut app = open_gato(&root)?;
+    let held = hold_the_store(&root);
+    change_meaning(&mut app, "cat", "feline")?;
+    app.press("role:button[Save]")?;
+    change_meaning(&mut app, "feline", "tomcat")?;
+    app.press("role:button[Close]")?;
+    answer(&mut app, "Save and leave")?;
+    drop(held);
+    editor_closes(&mut app)?;
+    assert!(!app.screen().shows(LEAVE_ASK));
+    drop(app);
+    assert_eq!(meaning_on_disk(&root), ("tomcat".to_owned(), None));
+    Ok(())
 }
 
 #[test]
@@ -6662,8 +6863,8 @@ fn a_refused_delete_keeps_the_unsaved_fields() -> Result<(), String> {
     Ok(())
 }
 
-/// "gato", open with its info shown and unsaved text, beside "hola", which links to it.
-fn linked_and_dirty(root: &std::path::Path) -> Result<Headless, String> {
+/// "gato", open with its info shown, beside "hola", which links to it.
+fn open_linked(root: &std::path::Path) -> Result<Headless, String> {
     use typr_core::store::{Command, Db};
     let db = Db::open(&root.join("typr.sqlite3")).unwrap();
     let hola = Command::CreateCard {
@@ -6673,10 +6874,16 @@ fn linked_and_dirty(root: &std::path::Path) -> Result<Headless, String> {
     db.apply(&hola, 0).unwrap();
     drop(db);
     let mut app = open_gato(root)?;
-    app.type_text("label:Card source", "!")?;
-    app.wait_for("Unsaved")?;
     app.press("role:button[Card info]")?;
     app.wait_for(LINK)?;
+    Ok(app)
+}
+
+/// [`open_linked`] with unsaved text, asked to open the linked card.
+fn linked_and_dirty(root: &std::path::Path) -> Result<Headless, String> {
+    let mut app = open_linked(root)?;
+    app.type_text("label:Card source", "!")?;
+    app.wait_for("Unsaved")?;
     app.press(LINK)?;
     app.wait_for(LEAVE_ASK)?;
     Ok(app)
@@ -6714,4 +6921,39 @@ fn a_refused_save_does_not_open_the_linked_card() -> Result<(), String> {
     app.press("role:button[Close]")?;
     answer(&mut app, "Discard")?;
     editor_closes(&mut app)
+}
+
+#[test]
+fn a_late_archive_does_not_close_another_card() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = library_on_disk("late-archive");
+    let mut app = open_linked(&root)?;
+    let held = hold_the_store(&root);
+    pin_the_open_card(&mut app)?;
+    app.press(LINK)?;
+    app.press("role:button[More]")?;
+    app.press("role:menuitem[Archive card]")?;
+    drop(held);
+    // The grid under the editor loses the card once the archive is answered.
+    app.wait_for_gone("role:button[/^(Pin|Unpin) gato$/]", FIVE)?;
+    app.wait_for("text:/^see /")?;
+    app.wait_for("role:button[Card info]")
+}
+
+#[test]
+fn removing_a_note_from_its_editor_keeps_the_notebook() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    for removal in ["Archive card", "Delete card"] {
+        let mut app = open_spanish(&two_cards_on_disk("notebook-removal"))?;
+        app.press("role:button[Notebook]")?;
+        app.wait_for("role:button[Edit] >> nth=0")?;
+        app.press("role:button[Edit] >> nth=0")?;
+        app.wait_for("label:Card source")?;
+        app.press("role:button[More]")?;
+        app.press(&format!("role:menuitem[{removal}]"))?;
+        app.wait_for_gone("label:Card source", FIVE)?;
+        app.wait_for("text:hello")?;
+        assert!(app.screen().selected("role:treeitem[Spanish]")?);
+    }
+    Ok(())
 }

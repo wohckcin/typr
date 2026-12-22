@@ -18,12 +18,15 @@ use crate::pages::grid::both_ways;
 use crate::pages::history::{Record, when};
 use crate::pages::library::deck_rank;
 
-use super::navigator::Navigator;
+use super::navigator::{Navigator, Ticket};
 use super::screen::{Screen, screen_for_key};
 use super::store_bridge::StoreBridge;
 
 /// Template field values as name and value pairs.
 type FieldRows = Vec<(String, String)>;
+
+/// Text and field values typed and not saved, each with its card.
+type Typed = (Option<(Id, String)>, Option<(Id, FieldRows)>);
 
 fn rows_of(values: &editor::FieldValues) -> FieldRows {
     let rows = values.fields.iter();
@@ -71,6 +74,9 @@ pub(super) struct EditorController {
     save_error: Signal<Option<SharedString>>,
     save_in_flight: Signal<bool>,
     leave_after_save: Rc<Cell<bool>>,
+    /// Counts the saves sent and the cards opened: only the last save of the open card settles
+    /// whether to leave and what to say.
+    save_number: Rc<Cell<u64>>,
     /// How the open card is shown; resets to a modal on every open.
     presentation: Signal<EditorPresentation>,
     /// The source, the split or the preview; kept for the session.
@@ -209,6 +215,7 @@ impl EditorController {
             save_error: signal(None::<SharedString>),
             save_in_flight: signal(false),
             leave_after_save: Rc::new(Cell::new(false)),
+            save_number: Rc::new(Cell::new(0)),
             presentation: signal(EditorPresentation::Modal),
             mode: signal(EditorMode::Split),
             info_open: signal(false),
@@ -253,6 +260,10 @@ impl EditorController {
             let key = untracked(|| self.sidebar.selected_key());
             self.screen.set(screen_for_key(key.as_ref()));
         }
+    }
+
+    fn typed(&self) -> Typed {
+        (self.draft.borrow().clone(), self.fields.borrow().clone())
     }
 
     /// Lets go of what was typed into `id`. Another card's unsaved work, opened since, stays.
@@ -319,13 +330,14 @@ impl EditorController {
 
     fn open_as(&self, id: Id, shown: EditorPresentation) {
         tracing::debug!(card = id, "opening card in editor");
+        let ticket = self.navigator.ticket();
         self.reset_view();
         self.load_history(id);
-        self.save_error.set(None);
-        self.save_in_flight.set(false);
-        self.leave_after_save.set(false);
         let this = self.clone();
         self.load_drafts(id, move |text, rows| {
+            if !this.navigator.is_current(&ticket) {
+                return;
+            }
             this.hold(id, text, rows);
             this.presentation.set(shown);
             this.screen.set(Screen::Editor(id));
@@ -351,6 +363,7 @@ impl EditorController {
             return;
         };
         tracing::info!(deck, "creating new card");
+        let ticket = self.navigator.ticket();
         let this = self.clone();
         self.bridge.submit(
             Command::CreateCard {
@@ -359,7 +372,7 @@ impl EditorController {
             },
             true,
             Some(Box::new(move |result| match result {
-                Ok(Outcome::Card(id)) => this.show_new(id),
+                Ok(Outcome::Card(id)) => this.show_new(id, &ticket),
                 Ok(_) => {}
                 Err(error) => sidebar.refuse(crate::logging::describe(&error)),
             })),
@@ -378,6 +391,7 @@ impl EditorController {
         };
         let deck = card.deck;
         tracing::info!(deck, anchor, below, "creating new card beside a card");
+        let ticket = self.navigator.ticket();
         let this = self.clone();
         self.bridge.submit(
             Command::CreateCard {
@@ -392,19 +406,17 @@ impl EditorController {
                         position: rank + u32::from(below),
                     };
                     let opener = this.clone();
-                    let sent = this.bridge.submit(
+                    // A command that cannot be sent is answered with a refusal: this always runs.
+                    this.bridge.submit(
                         command,
                         true,
                         Some(Box::new(move |moved| {
                             if let Err(error) = moved {
                                 sidebar.refuse(crate::logging::describe(&error));
                             }
-                            opener.show_new(id);
+                            opener.show_new(id, &ticket);
                         })),
                     );
-                    if sent.is_none() {
-                        this.show_new(id);
-                    }
                 }
                 Ok(_) => {}
                 Err(error) => sidebar.refuse(crate::logging::describe(&error)),
@@ -412,8 +424,12 @@ impl EditorController {
         );
     }
 
-    /// A card opens as a modal with no unsaved field values carried over.
+    /// A card opens as a modal with no unsaved field values and no save carried over.
     fn reset_view(&self) {
+        self.save_error.set(None);
+        self.save_in_flight.set(false);
+        self.leave_after_save.set(false);
+        self.save_number.set(self.save_number.get() + 1);
         self.editor_modal_open.set(false);
         self.presentation.set(EditorPresentation::Modal);
         *self.fields.borrow_mut() = None;
@@ -439,15 +455,16 @@ impl EditorController {
         );
     }
 
-    /// Opens a card just created: no draft to load, nothing pending.
-    fn show_new(&self, id: Id) {
+    /// Opens a card just created: no draft to load, nothing pending. A card the user no longer waits
+    /// for stays in the library unopened.
+    fn show_new(&self, id: Id, ticket: &Ticket) {
+        if !self.navigator.is_current(ticket) {
+            return;
+        }
         self.reset_view();
         self.history.set(Vec::new());
         *self.draft.borrow_mut() = None;
         self.draft_version.update(|v| *v += 1);
-        self.save_error.set(None);
-        self.save_in_flight.set(false);
-        self.leave_after_save.set(false);
         self.screen.set(Screen::Editor(id));
     }
 
@@ -570,7 +587,9 @@ impl EditorController {
         let opener = self.clone();
         let expander = self.clone();
         let resetter = self.clone();
+        // Counted from here and not from the mount, which may come after the next request.
         let leave_request = self.navigator.leave_request();
+        let answered = leave_request.get_untracked();
         let editor_modal_open = self.editor_modal_open;
         editor::editor()
             .presentation(if inline {
@@ -597,7 +616,7 @@ impl EditorController {
             })
             .preview_font_size(preview_font_size)
             .fields_draft(fields_draft)
-            .leave_request(move || leave_request.get())
+            .leave_request(move || leave_request.get() - answered)
             .blocked(self.overlay_open)
             .overlay_dismissed_ms(self.overlay_dismissed_ms)
             .on_mode(move |chosen: &EditorMode| mode.set(*chosen))
@@ -690,7 +709,9 @@ impl EditorController {
                         Command::ArchiveCard { id, archived: true },
                         true,
                         Some(Box::new(move |result| match result {
-                            Ok(_) => done.leave(),
+                            // Another card may be open by now, or none: a page's editor.
+                            Ok(_) if done.is_open(id) => done.leave(),
+                            Ok(_) => {}
                             Err(error) => done.bridge.tell("Not archived", &error),
                         })),
                     );
@@ -772,7 +793,9 @@ impl EditorController {
                         Some(Box::new(move |result| match result {
                             Ok(_) => {
                                 done.drop_drafts(id);
-                                done.leave();
+                                if done.is_open(id) {
+                                    done.leave();
+                                }
                             }
                             // The card stays open, and so does what was typed into it.
                             Err(error) => done.bridge.tell("Not deleted", &error),
@@ -860,20 +883,38 @@ impl EditorController {
         Rc::new(move |command: Command| {
             this.save_in_flight.set(true);
             this.save_error.set(None);
+            this.save_number.set(this.save_number.get() + 1);
+            let (number, sent) = (this.save_number.get(), this.typed());
             let done = this.clone();
             this.bridge.submit(
                 command,
                 true,
                 Some(Box::new(move |result| {
+                    if done.save_number.get() != number {
+                        if let Err(error) = result {
+                            done.bridge.tell("Not saved", &error);
+                        }
+                        return;
+                    }
                     done.save_in_flight.set(false);
                     let leaving = done.leave_after_save.replace(false);
                     match result {
                         Ok(_) => {
                             tracing::info!("card saved");
-                            done.forget_typed(id);
-                            // A jump asked for while the save ran goes ahead without its question.
-                            if leaving || (done.is_open(id) && done.navigator.is_waiting()) {
-                                done.leave();
+                            // The save dropped the stored drafts. Each edit typed since was sent
+                            // after it, and the store works in order, so the newer text is stored.
+                            let newer = done.typed() != sent;
+                            if !newer {
+                                done.drop_drafts(id);
+                            }
+                            if done.is_open(id) && (leaving || done.navigator.is_waiting()) {
+                                if newer {
+                                    // The question was about the text sent: it is asked again.
+                                    done.navigator.request_leave();
+                                } else {
+                                    // A jump made while the save ran needs no question now.
+                                    done.leave();
+                                }
                             }
                         }
                         Err(error) => {
