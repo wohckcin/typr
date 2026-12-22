@@ -1,6 +1,6 @@
 //! One study session: the queue it walks, what has been shown, and what has been graded.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::content::{hidden, sides};
 use crate::model::{CardSummary, Grade, Id, MaskRect};
@@ -216,10 +216,11 @@ pub fn entry_for(card: &CardSummary, key: &str, overdue: i64) -> Option<Entry> {
 /// The entries a session walks, from the prompts the store served and the cards it holds. A prompt
 /// whose card was edited away is left out rather than asked with nothing on it.
 pub fn entries_for(cards: &[CardSummary], prompts: &[(Id, String, i64)]) -> Vec<Entry> {
+    let by_id: HashMap<Id, &CardSummary> = cards.iter().map(|card| (card.id, card)).collect();
     prompts
         .iter()
         .filter_map(|(card, key, overdue)| {
-            let card = cards.iter().find(|row| row.id == *card)?;
+            let card = by_id.get(card)?;
             entry_for(card, key, *overdue)
         })
         .collect()
@@ -360,6 +361,8 @@ impl Session {
     /// A card opens on its first side: the reader is never staring at an empty frame wondering
     /// which key shows the front.
     fn show_first_side(&mut self) {
+        // An answer can land after the user has moved on, so any step may reach an answered entry.
+        self.seek();
         // A masked face is on screen before it is unmasked, so it starts with nothing revealed; a side
         // is its own question, so it starts shown. Both are on screen either way.
         self.revealed = match self.current() {
@@ -565,7 +568,6 @@ impl Session {
         self.answered.insert(prompt);
         if on_screen {
             self.at += 1;
-            self.seek();
             self.show_first_side();
         }
     }
@@ -626,29 +628,38 @@ impl Session {
     /// Reorder the cards still to answer, keeping the more overdue ones in front.
     ///
     /// Only cards sharing the same overdue day may swap places, which is what keeps a reshuffle
-    /// from breaking the order the scheduler asked for.
+    /// from breaking the order the scheduler asked for. Once a card has shown anything past its
+    /// first side, its prompts keep their places: a sibling would ask what was just seen.
     pub fn reshuffle(&mut self, seed: u64) {
-        let before = self.current().map(|entry| entry.card);
+        let before = self.current().map(Entry::key);
+        let seen = self.current().and_then(|entry| {
+            let opening = usize::from(!entry.faces.first().is_some_and(Face::unmasks));
+            (self.revealed > opening).then_some(entry.card)
+        });
         let mut shuffle = crate::shuffle::Shuffle::new(seed);
         let mut index = self.at;
         while index < self.entries.len() {
-            if self.answered.contains(&self.entries[index].key()) {
-                index += 1;
-                continue;
-            }
             let overdue = self.entries[index].overdue;
-            let mut end = index;
-            while end < self.entries.len()
-                && !self.answered.contains(&self.entries[end].key())
-                && self.entries[end].overdue == overdue
-            {
-                end += 1;
+            let end = index
+                + self.entries[index..]
+                    .iter()
+                    .take_while(|entry| entry.overdue == overdue)
+                    .count();
+            let slots: Vec<usize> = (index..end)
+                .filter(|&slot| {
+                    let entry = &self.entries[slot];
+                    seen != Some(entry.card) && !self.answered.contains(&entry.key())
+                })
+                .collect();
+            let mut moving: Vec<Entry> = slots.iter().map(|&s| self.entries[s].clone()).collect();
+            shuffle.reorder(&mut moving);
+            for (slot, entry) in slots.into_iter().zip(moving) {
+                self.entries[slot] = entry;
             }
-            shuffle.reorder(&mut self.entries[index..end]);
             index = end;
         }
-        // A different card is on screen now, so it opens on its own first side.
-        if self.current().map(|entry| entry.card) != before {
+        // A different prompt is on screen now, so it opens on its own first side.
+        if self.current().map(Entry::key) != before {
             self.show_first_side();
         }
     }

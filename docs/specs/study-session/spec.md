@@ -99,7 +99,7 @@ The system SHALL commit each grade as it is taken, and SHALL discard only the po
 
 ### Requirement: The queue order is re-rollable
 
-The system SHALL shuffle the due queue, SHALL allow the user to shuffle it again before or during a session, and SHALL NOT change any prompt's scheduling state when doing so. A reshuffle SHALL reorder prompts within each group of equal overdue days and SHALL leave the order between groups unchanged.
+The system SHALL shuffle the due queue, SHALL allow the user to shuffle it again before or during a session, and SHALL NOT change any prompt's scheduling state when doing so. A reshuffle SHALL reorder prompts within each group of equal overdue days and SHALL leave the order between groups unchanged. While the answer of the card on screen is showing, a reshuffle SHALL leave that card's prompts where they are.
 
 #### Scenario: Reshuffling changes order but not schedules
 

@@ -111,6 +111,42 @@ fn going_back_shows_a_graded_card_read_only_and_forward_returns() {
 }
 
 #[test]
+fn back_then_forward_cannot_grade_a_prompt_twice() {
+    let mut session = Session::new(Queue::Due, (1..=3).map(|c| entry(c, &["a"])).collect());
+    answer(&mut session, Grade::Remembered, NOON);
+    session.grade(Grade::Remembered).expect("card 2 is offered");
+    session.sent(2);
+    assert!(session.backward(), "back while the answer is on its way");
+    assert!(session.acknowledge(2, NOON));
+    assert!(session.forward());
+    assert_eq!(session.current().map(|e| e.card), Some(3));
+}
+
+/// An answer that lands after the user has moved on leaves an answered entry behind the cursor's
+/// own, which neither moving forward nor lifting the current prompt out may land on.
+#[test]
+fn a_late_answer_is_never_offered_again() {
+    let late = || {
+        let mut session = Session::new(Queue::Due, (1..=2).map(|c| entry(c, &["a"])).collect());
+        session.grade(Grade::Remembered).expect("card 1 is offered");
+        session.sent(1);
+        assert!(session.forward());
+        assert!(session.acknowledge(1, NOON));
+        session
+    };
+
+    let mut session = late();
+    assert!(session.forward());
+    assert_eq!(session.current().map(|e| e.card), Some(2), "forward");
+
+    let mut session = late();
+    session.arrive(entry(3, &["a"]));
+    session.forward(); // the queue is now card 1 (answered), 3, 2 with 3 on screen
+    answer(&mut session, Grade::Forgot, NOON);
+    assert_eq!(session.current().map(|e| e.card), Some(2), "a lapse");
+}
+
+#[test]
 fn going_forward_leaves_an_ungraded_card_queued() {
     let mut session = Session::new(Queue::New, vec![entry(1, &["a"]), entry(2, &["b"])]);
     assert!(session.forward());
@@ -297,35 +333,70 @@ fn a_grade_lands_on_the_card_it_was_given_for() {
 }
 
 #[test]
-fn a_reshuffle_never_hands_over_a_revealed_card() {
-    let cards = || -> Vec<Entry> { (1..=8).map(|card| entry(card, &["a", "b"])).collect() };
-    let mut moved = 0;
-    for seed in 1..40u64 {
+fn shuffle_never_shows_a_revealed_sibling_next() {
+    let cloze = |group: &str| Entry::masked(1, group, "[ … ]", "a", 0);
+    let cards = || -> Vec<Entry> {
+        let mut cards = vec![cloze("cloze:1"), entry(2, &["a"]), entry(3, &["a"])];
+        cards.push(cloze("cloze:2"));
+        cards.extend([entry(4, &["a"]), entry(5, &["a"])]);
+        cards
+    };
+    let mut reordered = false;
+    for seed in 0..200u64 {
         let mut session = Session::new(Queue::Due, cards());
-        assert!(session.reveal(), "the second side is on screen");
-        assert!(session.gradeable());
-        let before = session.current().map(|entry| entry.card);
+        assert!(session.reveal(), "the answer is on screen");
         session.reshuffle(seed);
-        if session.current().map(|entry| entry.card) == before {
-            assert_eq!(
-                session.revealed(),
-                2,
-                "seed {seed} kept the card and its reveal"
-            );
-            continue;
-        }
-        moved += 1;
         assert_eq!(
-            session.revealed(),
-            1,
-            "seed {seed} opens the new card on its first side"
+            session.current().map(|e| e.prompt.as_str()),
+            Some("cloze:1"),
+            "seed {seed} moved the revealed prompt"
         );
-        assert!(
-            !session.gradeable(),
-            "seed {seed} offered a grade for a side never shown"
-        );
+        assert!(session.gradeable(), "seed {seed} lost the reveal");
+        assert_eq!(session.order()[3], 1, "seed {seed} moved the sibling");
+        reordered |= session.order() != [1, 2, 3, 1, 4, 5];
+        answer(&mut session, Grade::Remembered, NOON);
+        assert_ne!(session.current().map(|e| e.card), Some(1), "seed {seed}");
     }
-    assert!(moved > 0, "no seed reordered the front of the queue");
+    assert!(reordered, "the other prompts are still shuffled");
+}
+
+#[test]
+fn a_reshuffle_opens_a_sibling_on_its_own_first_side() {
+    let cards = || {
+        vec![
+            Entry::masked(1, "cloze:1", "[ … ]", "a", 0),
+            Entry::sides(1, ["front", "back"], 0),
+        ]
+    };
+    let mut moved = false;
+    for seed in 0..20u64 {
+        let mut session = Session::new(Queue::Due, cards());
+        session.reshuffle(seed);
+        if session.current().map(|e| e.prompt.as_str()) == Some("fwd") {
+            moved = true;
+            assert_eq!(session.revealed(), 1, "seed {seed}");
+        }
+    }
+    assert!(moved, "no seed swapped the siblings");
+}
+
+#[test]
+fn entries_for_keeps_prompt_order() {
+    let cards: Vec<CardSummary> = (1..=3)
+        .map(|id| CardSummary {
+            id,
+            markdown: "front\n---\nback".into(),
+            ..CardSummary::default()
+        })
+        .collect();
+    let prompts = [(3, "fwd"), (1, "rev"), (3, "rev"), (2, "fwd")]
+        .map(|(card, key)| (card, key.to_string(), 0));
+    let got: Vec<(Id, String)> = entries_for(&cards, &prompts)
+        .into_iter()
+        .map(|e| (e.card, e.prompt))
+        .collect();
+    let want: Vec<(Id, String)> = prompts.iter().map(|p| (p.0, p.1.clone())).collect();
+    assert_eq!(got, want);
 }
 
 #[test]
