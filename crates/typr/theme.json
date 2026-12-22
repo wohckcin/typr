@@ -229,9 +229,9 @@
       "success-surface": "rgba(63, 185, 80, 0.20)",
       "link": "#58a6ff",
 
-      "tag-surface": "#222427",
-      "tag-hover": "#2d3035",
-      "tag-foreground": "#9ba1a8",
+      "tag-surface": "#34363a",
+      "tag-hover": "#3d4046",
+      "tag-foreground": "#aab0b7",
 
       "kbd-surface": "#222427",
       "kbd-border": "#424549",
@@ -240,7 +240,7 @@
       "cloze-surface": "rgba(230, 237, 243, 0.10)",
       "cloze-hover": "rgba(230, 237, 243, 0.16)",
 
-      "progress-track": "#222427",
+      "progress-track": "#34363a",
       "progress-fill": "#58a6ff",
       "progress-fill-strong": "#2f81f7",
       "progress-fill-red": "#ff7b72",

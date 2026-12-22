@@ -765,3 +765,24 @@ fn bad_token_fails_contrast_check_with_role_surface_appearance_and_ratio() {
     assert!(err.contains("light"), "missing appearance in: {err}");
     assert!(err.contains(":1"), "missing formatted ratio in: {err}");
 }
+
+/// The unfilled part of a progress bar and a tag's chip are told from the card in dark, and a
+/// tag's words still read on the chip, resting or hovered.
+#[test]
+fn progress_tracks_and_tag_chips_are_seen_on_a_dark_card() {
+    let (theme, _) =
+        nsh_base::Theme::from_json_lenient(typr::ui::tokens::THEME).expect("theme.json parses");
+    let card = theme.card.dark;
+    let role = |name: &str| theme.color(name).expect(name).dark;
+    for name in ["progress-track", "tag-surface"] {
+        let ratio = card.blend(role(name)).contrast_ratio(card);
+        assert!(ratio >= 1.3, "dark `{name}` on card is {ratio:.2}:1");
+    }
+    for name in ["tag-surface", "tag-hover"] {
+        let surface = card.blend(role(name));
+        let ratio = surface
+            .blend(role("tag-foreground"))
+            .contrast_ratio(surface);
+        assert!(ratio >= 4.5, "dark tag text on `{name}` is {ratio:.2}:1");
+    }
+}

@@ -1007,3 +1007,26 @@ fn a_card_coming_due_leaves_the_year_menu_open() -> Result<(), String> {
     assert!(app.screen().matches("role:option[2026]")?);
     Ok(())
 }
+
+/// Today is in the week that starts December, so its label sits in the narrow view's last column.
+#[component]
+fn DecemberProbe() -> impl IntoElement {
+    let snapshot = Snapshot::default();
+    render_probe(snapshot, Vec::new(), None, 2026, utc_noon_ms(2026, 12, 2))
+}
+
+#[test]
+fn a_month_label_in_the_last_visible_week_is_not_cut_off() -> Result<(), String> {
+    let mut app = start_probe::<DecemberProbe>(720.0, 520.0);
+    app.wait_for("id:heatmap-2026-12-02")?;
+    app.settle();
+    let at = |selector: &str| -> Result<_, String> {
+        Ok(app.screen().layout(selector)?.ok_or("missing")?.bounds)
+    };
+    let (view, label) = (at("id:heatmap-scroll")?, at("text:Dec")?);
+    assert!(
+        label.origin.x.0 + label.size.width.0 <= view.origin.x.0 + view.size.width.0 + 0.5,
+        "Dec at {label:?} runs past the view {view:?}"
+    );
+    Ok(())
+}

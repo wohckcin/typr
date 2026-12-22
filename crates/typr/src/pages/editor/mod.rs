@@ -433,8 +433,11 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
     let preview_size = props.preview_font_size;
     // The source is half the panes' width, re-derived on every layout until the user drags the
     // edge; `placed` is the last width set here, so a different value is the user's.
-    let split_width = signal(tokens::editor_split_min_width());
-    let placed = signal(tokens::editor_split_min_width());
+    // Starts near its settled width: a narrower first layout wraps the toolbar, and the macOS dialog
+    // keeps the scroll that reveals the source in that taller frame, hiding the header's padding.
+    let first_width = tokens::points(tokens::editor_modal_width().0 / 2.0);
+    let split_width = signal(first_width);
+    let placed = signal(first_width);
     let dragged = signal(false);
     // Typed at the caret; an editor that is not mounted gets the text on a new line instead.
     let insert = move |text: &str| {

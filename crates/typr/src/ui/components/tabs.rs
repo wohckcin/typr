@@ -91,7 +91,9 @@ pub struct TabProps {
 pub fn Tab(props: TabProps, cx: Scope<TabEvent>) -> impl IntoElement {
     let (selected, disabled) = (props.selected, props.disabled);
     let tone = move || {
-        if selected.get() && !disabled.get() {
+        if disabled.get() {
+            tokens::disabled_foreground()
+        } else if selected.get() {
             tokens::foreground()
         } else {
             tokens::muted_foreground()
@@ -111,7 +113,6 @@ pub fn Tab(props: TabProps, cx: Scope<TabEvent>) -> impl IntoElement {
         .focus_visible(tokens::focus_ring)
         .transition_colors()
         .duration(motion::INSTANT)
-        .opacity(move || if disabled.get() { 0.5_f32 } else { 1.0_f32 })
         .child(dynamic(move || {
             props
                 .icon

@@ -3556,6 +3556,25 @@ fn a_shift_press_on_a_table_row_picks_it() -> Result<(), String> {
     Ok(())
 }
 
+#[test]
+fn unticking_a_table_row_by_its_box_leaves_the_arrows_working() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = picking_on_disk("table-untick");
+    let mut app = open_spanish(&root)?;
+    app.wait_for("gato")?;
+    app.press("role:button[Table]")?;
+    app.wait_for("text:hola")?;
+    app.hold_keys("shift", true)?;
+    app.press("text:hola")?;
+    app.hold_keys("shift", false)?;
+    app.press("role:checkbox[Select hola]")?;
+    app.wait_for_gone("1 selected", FIVE)?;
+    app.press_key("down")?;
+    app.press_key("enter")?;
+    app.wait_for("label:Card source")?;
+    Ok(())
+}
+
 // --- Fix wave: phase 3 review ---
 
 /// The dashed New card tile shows where a new card would: in a deck, but not under a search or in a
@@ -4459,7 +4478,7 @@ fn study_card_uses_preview_font_size_and_updates_live() -> Result<(), String> {
     app.wait_for("gato")?;
 
     let initial = app.screen().span_style("text:gato")?.font_size;
-    assert_eq!(initial, px(14.0), "default preview font size is 14pt");
+    assert_eq!(initial, px(18.0), "default preview font size is 18pt");
 
     app.press_key(",")?;
     app.wait_for("id:settings-modal")?;
@@ -7762,5 +7781,82 @@ fn an_empty_cram_says_so() -> Result<(), String> {
     app.wait_for("role:button[Cram]")?;
     app.press("role:button[Cram]")?;
     app.wait_for("There are no cards to cram here.")?;
+    Ok(())
+}
+
+fn now() -> i64 {
+    use typr_core::time::{Clock, SystemClock};
+    SystemClock.now_ms()
+}
+
+#[component]
+fn WideTagsProbe() -> impl IntoElement {
+    use typr::pages::library::Filter;
+    typr::ui::tokens::install();
+    let filter = signal(Filter::for_scope(&Snapshot::default(), None));
+    let chosen = signal(None::<i64>);
+    let cards = computed(|| {
+        let mut card = CardSummary::default();
+        card.id = 1;
+        card.markdown = "gato".to_owned();
+        card.sides = 2;
+        card.tags = vec!["core".to_owned(), "verbs".to_owned()];
+        card.due_at = Some(now() + 100 * typr_core::time::DAY_MS);
+        vec![card]
+    });
+    view()
+        .flex_1()
+        .child(typr::pages::table::table(
+            cards,
+            filter,
+            chosen,
+            signal(Default::default()),
+            |_| {},
+        ))
+        .child(view().flex_row().child(text("core, verbz").text_sm()))
+        .child(
+            view()
+                .flex_row()
+                .child(text("100 days · 2099-01-01").text_sm()),
+        )
+        .child(view().flex_row().child(text("Reviewz").text_xs()))
+}
+
+/// At 1100 wide two short tags and a due date show in full, and the columns still fit the width
+/// they did, so a narrow window overflows no more than before.
+#[test]
+fn the_table_shows_short_tags_and_a_due_date_in_full() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(
+        nsh_testing::windowed_root::<WideTagsProbe>(),
+    ))
+    .unwrap();
+    app.first_render()?;
+    app.set_viewport(Size {
+        width: px(1100.0 - 240.0),
+        height: px(600.0),
+    })?;
+    app.wait_for("text:gato")?;
+    app.settle();
+    let width = |selector: &str| -> Result<f32, String> {
+        Ok(app
+            .screen()
+            .layout(selector)?
+            .ok_or("missing")?
+            .bounds
+            .size
+            .width
+            .0)
+    };
+    for (cell, natural) in [
+        ("text:core, verbs", "text:core, verbz"),
+        ("text:/days · /", "text:100 days · 2099-01-01"),
+        ("text:Reviews", "text:Reviewz"),
+    ] {
+        let (shown, needed) = (width(&format!("{cell} >> nth=0"))?, width(natural)?);
+        assert!(
+            shown >= needed,
+            "{cell} has {shown}pt of the {needed}pt it needs"
+        );
+    }
     Ok(())
 }

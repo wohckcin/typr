@@ -1396,3 +1396,28 @@ fn disabled_default_button_and_icon_button_omit_borders_elevation_and_use_disabl
     }
     Ok(())
 }
+
+#[component]
+fn DisabledDashedProbe() -> impl IntoElement {
+    typr::ui::tokens::install();
+    view()
+        .child(text("ref-disabled").text_color(typr::ui::tokens::disabled_foreground))
+        .child(dashed_card().label("Add here").disabled(true))
+}
+
+#[test]
+fn a_disabled_dashed_card_uses_the_disabled_tokens_not_opacity() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<DisabledDashedProbe>())).unwrap();
+    app.wait_for("text:Add here")?;
+    app.settle();
+    let style = app
+        .screen()
+        .view_style("role:button[Add here]")?
+        .ok_or("no style")?;
+    assert_eq!(style.effective_opacity, 1.0);
+    assert_eq!(
+        app.screen().span_style("text:Add here")?.color.0,
+        app.screen().span_style("text:ref-disabled")?.color.0
+    );
+    Ok(())
+}

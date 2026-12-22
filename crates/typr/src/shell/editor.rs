@@ -313,7 +313,6 @@ impl EditorController {
         controller
     }
 
-    /// Leaves the editor for the place the user asked for, or else for the sidebar's row in force.
     /// Writes a moved or resized mask of card `id`.
     fn move_mask(&self, id: Id, moved: editor::MaskMoved) {
         let rect = |cover: editor::Cover| MaskRect::new(cover.x, cover.y, cover.w, cover.h);
@@ -338,6 +337,7 @@ impl EditorController {
         );
     }
 
+    /// Leaves the editor for the place the user asked for, or else for the sidebar's row in force.
     fn leave(&self) {
         // Closed first: a command waiting to run does nothing under an open dialog.
         self.editor_modal_open.set(false);

@@ -87,7 +87,7 @@ impl Settings {
     pub const DEFAULT_LEARNING_STEP_MINUTES: u32 = 10;
     pub const DEFAULT_MAX_INTERVAL_DAYS: u32 = 365;
     pub const DEFAULT_RETENTION: u32 = 90;
-    pub const DEFAULT_PREVIEW_FONT_SIZE: u32 = 14;
+    pub const DEFAULT_PREVIEW_FONT_SIZE: u32 = 18;
 
     /// How long a learning step waits, in milliseconds.
     pub fn learning_step_ms(&self) -> i64 {

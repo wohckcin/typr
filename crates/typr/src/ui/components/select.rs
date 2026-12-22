@@ -76,7 +76,13 @@ pub fn Select(props: SelectProps, cx: Scope<SelectEvent>) -> impl IntoElement {
         // Subtract the 1pt top/bottom border so Size::Md (20pt text + 2*3pt + 2*1pt) hits 28pt.
         .py(px((sized.pad_y().0 - 1.0).max(0.0)))
         .rounded_full()
-        .bg(AdaptiveColor::TRANSPARENT)
+        .bg(move || {
+            if disabled.get() {
+                tokens::disabled_surface()
+            } else {
+                AdaptiveColor::TRANSPARENT
+            }
+        })
         .border_1()
         .border_color(move || {
             if invalid.get() {
@@ -90,14 +96,13 @@ pub fn Select(props: SelectProps, cx: Scope<SelectEvent>) -> impl IntoElement {
         .hover(move |s| {
             s.bg(move || {
                 if disabled.get() {
-                    AdaptiveColor::TRANSPARENT
+                    tokens::disabled_surface()
                 } else {
                     tokens::hover()
                 }
             })
         })
         .focus_visible(tokens::focus_ring)
-        .opacity(move || if disabled.get() { 0.5_f32 } else { 1.0_f32 })
         .accessibility_state(move || AccessibilityState {
             invalid: invalid.get(),
             ..AccessibilityState::default()
@@ -113,7 +118,9 @@ pub fn Select(props: SelectProps, cx: Scope<SelectEvent>) -> impl IntoElement {
                     })
                 })
                 .text_color(move || {
-                    if title.with(Option::is_some) {
+                    if disabled.get() {
+                        tokens::disabled_foreground()
+                    } else if title.with(Option::is_some) {
                         tokens::foreground()
                     } else {
                         tokens::muted_foreground()
@@ -127,7 +134,13 @@ pub fn Select(props: SelectProps, cx: Scope<SelectEvent>) -> impl IntoElement {
                 .bg(tokens::popup_badge)
                 .items_center()
                 .justify_center()
-                .text_color(tokens::foreground)
+                .text_color(move || {
+                    if disabled.get() {
+                        tokens::disabled_foreground()
+                    } else {
+                        tokens::foreground()
+                    }
+                })
                 .child(icons::icon(Lucide::ChevronsUpDown, IconSize::Sm)),
         );
 

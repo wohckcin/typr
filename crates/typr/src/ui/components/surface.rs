@@ -94,11 +94,25 @@ pub enum DashedCardEvent {
 #[component]
 pub fn DashedCard(props: DashedCardProps, cx: Scope<DashedCardEvent>) -> impl IntoElement {
     let disabled = props.disabled;
+    let rest_fill = move || {
+        if disabled.get() {
+            tokens::disabled_surface()
+        } else {
+            tokens::background().opacity(0.0)
+        }
+    };
     let hover_fill = move || {
         if disabled.get() {
-            tokens::background().opacity(0.0)
+            tokens::disabled_surface()
         } else {
             tokens::card_dashed_hover()
+        }
+    };
+    let ink = move || {
+        if disabled.get() {
+            tokens::disabled_foreground()
+        } else {
+            tokens::card_dashed_foreground()
         }
     };
     base_button()
@@ -114,11 +128,11 @@ pub fn DashedCard(props: DashedCardProps, cx: Scope<DashedCardEvent>) -> impl In
         .items_center()
         .justify_center()
         .rounded(tokens::radius_card)
-        .bg(move || tokens::background().opacity(0.0))
+        .bg(rest_fill)
         .border_2()
         .border_dashed()
         .border_color(tokens::card_dashed_border)
-        .text_color(tokens::card_dashed_foreground)
+        .text_color(ink)
         .transition_colors()
         .transition_transform()
         .duration(motion::INSTANT)
@@ -132,8 +146,6 @@ pub fn DashedCard(props: DashedCardProps, cx: Scope<DashedCardEvent>) -> impl In
             }
         })
         .focus_visible(tokens::focus_ring)
-        .opacity(move || if disabled.get() { 0.5_f32 } else { 1.0_f32 })
-        .disabled_style(|style| style.opacity(0.5))
         .child(
             view()
                 .flex_row()
@@ -146,14 +158,9 @@ pub fn DashedCard(props: DashedCardProps, cx: Scope<DashedCardEvent>) -> impl In
                         .get()
                         .filter(|glyph| !glyph.is_empty())
                         .map(|glyph| {
-                            icons::icon(ImageSrc::from(glyph), IconSize::Md)
-                                .text_color(tokens::card_dashed_foreground)
+                            icons::icon(ImageSrc::from(glyph), IconSize::Md).text_color(ink)
                         })
                 }))
-                .child(
-                    text(props.label)
-                        .text_sm()
-                        .text_color(tokens::card_dashed_foreground),
-                ),
+                .child(text(props.label).text_sm().text_color(ink)),
         )
 }

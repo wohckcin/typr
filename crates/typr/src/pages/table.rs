@@ -14,14 +14,15 @@ use crate::ui::data_table::{Column, Sorted, data_table};
 use crate::ui::tokens;
 
 /// Each column: its key, title, starting width and the order its header sorts by. The widths add to
-/// 652pt, which fits the 960pt window beside the sidebar; Card takes whatever is left over.
+/// 652pt, which fits the 960pt window beside the sidebar; Card takes whatever is left over, so it
+/// starts narrow and leaves tags and due dates the room to show in full.
 const COLUMNS: [(&str, &str, f32, Option<Sort>); 6] = [
-    ("card", "Card", 160.0, Some(Sort::FirstSide)),
+    ("card", "Card", 96.0, Some(Sort::FirstSide)),
     ("sides", "Sides", 56.0, None),
-    ("tags", "Tags", 88.0, None),
-    ("due", "Status / Due", 140.0, Some(Sort::DueDate)),
+    ("tags", "Tags", 120.0, None),
+    ("due", "Status / Due", 180.0, Some(Sort::DueDate)),
     ("reviews", "Reviews", 96.0, Some(Sort::Reviews)),
-    ("updated", "Updated", 112.0, Some(Sort::LastEdited)),
+    ("updated", "Updated", 104.0, Some(Sort::LastEdited)),
 ];
 
 /// The local day a time in milliseconds falls on, as `2026-12-06`.

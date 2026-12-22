@@ -206,7 +206,7 @@ fn the_settings_screen_names_its_controls_and_survives_the_keyboard() -> Result<
     app.wait_for("label:Preview font size")?;
 
     app.press("role:button[Account]")?;
-    app.wait_for("role:switch[Cloud sync]")?;
+    app.wait_for("Local library")?;
 
     app.press("role:button[Review & FSRS]")?;
     app.wait_for("role:switch[Reverse cards by default]")?;

@@ -60,3 +60,28 @@ fn a_disabled_tab_is_not_enabled() -> Result<(), String> {
     assert!(!app.screen().enabled("role:tab[Archive]")?);
     Ok(())
 }
+
+#[component]
+fn DisabledProbe() -> impl IntoElement {
+    typr::ui::tokens::install();
+    view()
+        .child(text("ref-disabled").text_color(typr::ui::tokens::disabled_foreground))
+        .child(tabs().child(tab().label("Archive").disabled(|| true)))
+}
+
+#[test]
+fn a_disabled_tab_uses_the_disabled_tokens_not_opacity() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<DisabledProbe>())).unwrap();
+    app.wait_for("text:Archive")?;
+    app.settle();
+    let style = app
+        .screen()
+        .view_style("role:tab[Archive]")?
+        .ok_or("no style")?;
+    assert_eq!(style.effective_opacity, 1.0);
+    assert_eq!(
+        app.screen().span_style("text:Archive")?.color.0,
+        app.screen().span_style("text:ref-disabled")?.color.0
+    );
+    Ok(())
+}

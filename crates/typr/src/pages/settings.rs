@@ -666,36 +666,18 @@ fn validated_u32_control(
 }
 
 fn account_section() -> impl IntoElement {
-    view()
-        .w_full()
-        .gap_5()
-        .child(settings_section(
-            Some("Storage"),
+    view().w_full().gap_5().child(settings_section(
+        Some("Storage"),
+        None,
+        settings_card(settings_inset_row(
+            true,
+            "Local library",
+            desc("Offline SQLite storage on this device"),
+            badge().label("Local"),
             None,
-            settings_card(settings_inset_row(
-                true,
-                "Local library",
-                desc("Offline SQLite storage on this device"),
-                badge().label("Local"),
-                None,
-            )),
-            None,
-        ))
-        .child(settings_section(
-            Some("Sync"),
-            None,
-            settings_card(settings_inset_row(
-                true,
-                "Cloud sync",
-                desc("Local SQLite library — cloud sync not enabled yet"),
-                crate::ui::switch::switch()
-                    .checked(false)
-                    .disabled(true)
-                    .accessibility_label(Some(SharedString::from("Cloud sync"))),
-                None,
-            )),
-            None,
-        ))
+        )),
+        None,
+    ))
 }
 
 fn general_section(
@@ -759,7 +741,7 @@ fn general_section(
     let font_control = validated_u32_control(
         SettingKey::PreviewFontSize,
         "Preview font size",
-        "14",
+        "18",
         "Apply preview font size",
         values.preview_font_size_text,
         values.preview_font_size_error,

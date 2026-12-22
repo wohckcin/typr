@@ -8,7 +8,6 @@
 
 use std::path::PathBuf;
 
-use nsh_core::Checked;
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
@@ -359,27 +358,12 @@ fn left_rail_switches_all_six_sections_and_close_button_fires() -> Result<(), St
 }
 
 #[test]
-fn account_section_shows_local_profile_and_disabled_sync_status() -> Result<(), String> {
+fn account_section_shows_local_storage_and_no_sync_row() -> Result<(), String> {
     let mut app = start_probe::<DefaultProbe>()?;
     app.press("role:button[Account]")?;
     app.wait_for("Local library")?;
-    app.wait_for("Local SQLite library — cloud sync not enabled yet")?;
-    app.wait_for("role:switch[Cloud sync]")?;
-    let state = app
-        .screen()
-        .accessibility_state("role:switch[Cloud sync]")?;
-    assert!(state.disabled, "cloud sync switch must be disabled");
-    assert_eq!(state.checked, Some(Checked::False));
-
-    let _ = app.press("role:switch[Cloud sync]");
-    app.settle();
-    assert_eq!(
-        app.screen()
-            .accessibility_state("role:switch[Cloud sync]")?
-            .checked,
-        Some(Checked::False)
-    );
-    app.wait_for("text:/events=\\[\\]/")?;
+    assert_eq!(app.screen().count("role:switch[Cloud sync]")?, 0);
+    assert!(!app.screen().shows("Sync"));
     Ok(())
 }
 

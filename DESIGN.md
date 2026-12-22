@@ -100,7 +100,7 @@ explains. The line is revisited if the sidebar measures its rows for another rea
 |---|---|---|---|
 | Modal opens and closes | `nsh_base`'s `ModalAnimation::Fade` (`ui::dialog::dialog_modal`) | `ModalAnimation::None` (instant) | plays |
 | Left-rail section switch | none: right pane content (`settings-content`) swaps in place | n/a | no motion |
-| Switch toggles (`Cloud sync`, `Reverse cards by default`) | thumb translates on `BASE` (`240ms`, in `ui::switch`) | instant (no transition) | plays |
+| Switch toggles (`Reverse cards by default`) | thumb translates on `BASE` (`240ms`, in `ui::switch`) | instant (no transition) | plays |
 | Segmented toggle change / press (`Theme`, `Scheduler`) | `INSTANT` (`120ms`) color and transform transitions with `PRESS_SCALE` (`0.97`, in `ui::toggle`) | instant colors, no scale | plays |
 | FSRS-5 fields expand / collapse | none: FSRS-5 rows mount or unmount in place when `Scheduler` switches | n/a | no motion |
 | Save confirmed | none beyond the control's own state (`Apply` / status updates in place) | n/a | no motion |

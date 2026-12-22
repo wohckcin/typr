@@ -850,6 +850,7 @@ fn heatmap_section(
             let width = (week_count as f32) * (cell + gap) - gap;
             s.w(tokens::points(width.max(0.0)))
         });
+    let narrow_edge = move || snapped_width.get().is_some();
     for marker in &heatmap.months {
         let col = marker.col;
         month_strip = month_strip.child(
@@ -858,7 +859,14 @@ fn heatmap_section(
                 .top(tokens::flush())
                 .style_with(move |s| {
                     let (cell, gap) = metrics.get();
-                    s.left(tokens::points(col as f32 * (cell + gap)))
+                    let left = col as f32 * (cell + gap);
+                    // A narrow view ends on this week: its label ends with it instead of past it.
+                    if col == last_column && narrow_edge() {
+                        let strip = week_count as f32 * (cell + gap) - gap;
+                        s.right(tokens::points(strip - left - cell))
+                    } else {
+                        s.left(tokens::points(left))
+                    }
                 })
                 .child(
                     text(marker.label)

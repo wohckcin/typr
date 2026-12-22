@@ -37,6 +37,47 @@ fn Empty() -> impl IntoElement {
     editor().saved("")
 }
 
+#[component]
+fn FirstFrame() -> impl IntoElement {
+    typr::ui::tokens::install();
+    let heights = signal(Vec::<f32>::new());
+    view()
+        .w(px(780.0))
+        .child(
+            view()
+                .on_layout(move |bounds: &Bounds<Points>| {
+                    heights.update(|seen| seen.push(bounds.size.height.0))
+                })
+                .child(editor().saved("Question\n---\nAnswer")),
+        )
+        .child(text(move || format!("heights={:?}", heights.get())))
+}
+
+/// The macOS dialog scrolls to the focused source while the first frame is taller than the next and
+/// keeps that offset, which hid the header's top padding.
+#[test]
+fn the_editor_is_no_taller_in_its_first_frame_than_after_it() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<FirstFrame>())).unwrap();
+    app.wait_for("text:/^heights=\\[\\d/")?;
+    app.settle();
+    let shown = app.screen().texts();
+    let line = shown
+        .iter()
+        .find(|line| line.starts_with("heights="))
+        .ok_or("no heights")?;
+    let heights: Vec<f32> = line
+        .trim_start_matches("heights=[")
+        .trim_end_matches(']')
+        .split(", ")
+        .filter_map(|height| height.parse().ok())
+        .collect();
+    assert!(
+        heights.windows(2).all(|pair| pair[1] >= pair[0]),
+        "the editor shrank after its first frame: {line}"
+    );
+    Ok(())
+}
+
 #[test]
 fn each_side_of_the_card_is_previewed() -> Result<(), String> {
     let mut app = Headless::start(EngineConfig::new(Root::of::<Probe>())).unwrap();
