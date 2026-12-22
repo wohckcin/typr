@@ -128,6 +128,8 @@ pub(super) struct EditorController {
     draft: Rc<RefCell<Option<(Id, String)>>>,
     /// Bumped whenever `draft` or `fields` changes so reactive menu state tracks save eligibility.
     draft_version: Signal<u32>,
+    /// How many mask moves the store has answered, written or refused.
+    mask_answers: Signal<u32>,
     /// Why the last save was refused; any other refusal is a toast.
     save_error: Signal<Option<SharedString>>,
     save_in_flight: Signal<bool>,
@@ -270,6 +272,7 @@ impl EditorController {
             attachments,
             draft,
             draft_version: signal(0),
+            mask_answers: signal(0),
             save_error: signal(None::<SharedString>),
             save_in_flight: signal(false),
             leave_after_save: Rc::new(Cell::new(false)),
@@ -311,6 +314,30 @@ impl EditorController {
     }
 
     /// Leaves the editor for the place the user asked for, or else for the sidebar's row in force.
+    /// Writes a moved or resized mask of card `id`.
+    fn move_mask(&self, id: Id, moved: editor::MaskMoved) {
+        let rect = |cover: editor::Cover| MaskRect::new(cover.x, cover.y, cover.w, cover.h);
+        let replace = Command::ReplaceMask {
+            card: id,
+            group: moved.from.group,
+            from: rect(moved.from),
+            to: rect(moved.to),
+        };
+        let done = self.bridge.clone();
+        let answers = self.mask_answers;
+        self.bridge.submit(
+            replace,
+            true,
+            Some(Box::new(move |result| {
+                if let Err(error) = result {
+                    done.tell("Not moved", &error);
+                }
+                // Refused or written, the pane goes back to what the library holds.
+                answers.update(|answers| *answers += 1);
+            })),
+        );
+    }
+
     fn leave(&self) {
         // Closed first: a command waiting to run does nothing under an open dialog.
         self.editor_modal_open.set(false);
@@ -620,6 +647,17 @@ impl EditorController {
                 })
             })
         };
+        let answers = self.mask_answers;
+        // A mask moved by a key still down when the editor goes away, however it goes.
+        let held = Rc::new(Cell::new(None::<editor::MaskMoved>));
+        cleanup({
+            let (held, this) = (Rc::clone(&held), self.clone());
+            move || {
+                if let Some(moved) = held.take() {
+                    this.move_mask(id, moved);
+                }
+            }
+        });
         let draft_version = self.draft_version;
         let draft = {
             let held = Rc::clone(&self.draft);
@@ -895,23 +933,19 @@ impl EditorController {
                     let mask = added.mask;
                     bridge.apply(Command::AddMask {
                         card: id,
-                        group: mask.group,
+                        group: (mask.group != 0).then_some(mask.group),
                         rect: MaskRect::new(mask.x, mask.y, mask.w, mask.h),
                     });
                 }
             })
+            .mask_answers(move || answers.get())
             .on_move_mask({
-                let bridge = self.bridge.clone();
-                move |moved: &editor::MaskMoved| {
-                    let rect =
-                        |cover: editor::Cover| MaskRect::new(cover.x, cover.y, cover.w, cover.h);
-                    bridge.apply(Command::ReplaceMask {
-                        card: id,
-                        group: moved.from.group,
-                        from: rect(moved.from),
-                        to: rect(moved.to),
-                    });
-                }
+                let this = self.clone();
+                move |moved: &editor::MaskMoved| this.move_mask(id, *moved)
+            })
+            .on_hold_mask({
+                let held = Rc::clone(&held);
+                move |mask: &editor::MaskHeld| held.set(mask.held)
             })
             .on_remove_mask({
                 let bridge = self.bridge.clone();

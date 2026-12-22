@@ -852,7 +852,7 @@ fn a_diagram_card_holds_the_masks_it_was_given() {
     db.apply(
         &Command::AddMask {
             card: id,
-            group: 1,
+            group: Some(1),
             rect: first,
         },
         0,
@@ -861,7 +861,7 @@ fn a_diagram_card_holds_the_masks_it_was_given() {
     db.apply(
         &Command::AddMask {
             card: id,
-            group: 2,
+            group: Some(2),
             rect: second,
         },
         0,
@@ -918,7 +918,7 @@ fn merging_two_rectangles_leaves_one_group() {
     db.apply(
         &Command::AddMask {
             card: id,
-            group: 1,
+            group: Some(1),
             rect: left,
         },
         0,
@@ -927,7 +927,7 @@ fn merging_two_rectangles_leaves_one_group() {
     db.apply(
         &Command::AddMask {
             card: id,
-            group: 2,
+            group: Some(2),
             rect: right,
         },
         0,
@@ -966,7 +966,7 @@ fn merging_two_rectangles_leaves_one_group() {
     let outside = db.apply(
         &Command::AddMask {
             card: id,
-            group: 1,
+            group: Some(1),
             rect: MaskRect::new(0.9, 0.9, 0.3, 0.3),
         },
         0,
@@ -1006,7 +1006,7 @@ fn a_diagram_card_gets_one_prompt_per_group() {
     db.apply(
         &Command::AddMask {
             card: id,
-            group: 1,
+            group: Some(1),
             rect: left,
         },
         0,
@@ -1015,7 +1015,7 @@ fn a_diagram_card_gets_one_prompt_per_group() {
     db.apply(
         &Command::AddMask {
             card: id,
-            group: 2,
+            group: Some(2),
             rect: right,
         },
         0,
@@ -1071,7 +1071,7 @@ fn removing_a_group_leaves_its_records() {
     db.apply(
         &Command::AddMask {
             card: id,
-            group: 1,
+            group: Some(1),
             rect,
         },
         0,
@@ -1191,7 +1191,7 @@ fn a_card_that_holds_text_cannot_become_a_diagram() {
     db.apply(
         &Command::AddMask {
             card: empty,
-            group: 1,
+            group: Some(1),
             rect: MaskRect::new(0.1, 0.1, 0.2, 0.2),
         },
         0,
@@ -1666,7 +1666,7 @@ fn a_diagram_in_a_templated_deck_keeps_its_own_text() {
     db.apply(
         &Command::AddMask {
             card: id,
-            group: 1,
+            group: Some(1),
             rect: MaskRect::new(0.1, 0.1, 0.2, 0.2),
         },
         0,
@@ -2254,7 +2254,7 @@ fn removing_a_group_takes_every_rectangle_in_it_and_keeps_the_history() {
         db.apply(
             &Command::AddMask {
                 card: id,
-                group,
+                group: Some(group),
                 rect,
             },
             0,
@@ -2322,7 +2322,7 @@ fn a_diagram_clears_back_to_an_empty_text_card() {
     db.apply(
         &Command::AddMask {
             card: id,
-            group: 1,
+            group: Some(1),
             rect: MaskRect::new(0.1, 0.1, 0.2, 0.2),
         },
         0,
@@ -2617,8 +2617,15 @@ fn replacing_a_mask_keeps_its_group_history_and_refuses_to_cover_another() {
     let left = MaskRect::new(0.1, 0.1, 0.2, 0.2);
     let right = MaskRect::new(0.6, 0.1, 0.2, 0.2);
     for (group, rect) in [(1, left), (2, right)] {
-        db.apply(&Command::AddMask { card, group, rect }, 0)
-            .expect("mask");
+        db.apply(
+            &Command::AddMask {
+                card,
+                group: Some(group),
+                rect,
+            },
+            0,
+        )
+        .expect("mask");
     }
     db.apply(
         &Command::Grade {
@@ -2663,4 +2670,64 @@ fn replacing_a_mask_keeps_its_group_history_and_refuses_to_cover_another() {
         Err(StoreError::Missing { .. })
     ));
     assert_eq!(db.masks(card).expect("masks").len(), 2);
+}
+
+#[test]
+fn a_new_group_is_numbered_above_every_group_the_card_has_had() {
+    let dir = TempDir::new().expect("temp dir");
+    let mut db = open_temp(&dir);
+    let deck = deck(&mut db, "Anatomy");
+    let card = match db
+        .apply(
+            &Command::CreateDiagram {
+                deck,
+                image: "plate.png".to_string(),
+                caption: String::new(),
+            },
+            0,
+        )
+        .expect("diagram")
+    {
+        Outcome::Card(id) => id,
+        other => panic!("creating a diagram: {other:?}"),
+    };
+    let add = |db: &mut Db, x: f32| {
+        db.apply(
+            &Command::AddMask {
+                card,
+                group: None,
+                rect: MaskRect::new(x, 0.1, 0.2, 0.2),
+            },
+            0,
+        )
+        .expect("mask");
+    };
+    add(&mut db, 0.1);
+    add(&mut db, 0.4);
+    assert_eq!(db.mask_groups(card).expect("groups"), vec![1, 2]);
+    db.apply(&Command::RemoveMaskGroup { card, group: 2 }, 0)
+        .expect("remove");
+    add(&mut db, 0.4);
+    assert_eq!(db.mask_groups(card).expect("groups"), vec![1, 3]);
+    db.apply(&Command::RemoveMaskGroup { card, group: 1 }, 0)
+        .expect("remove");
+    db.apply(&Command::RemoveMaskGroup { card, group: 3 }, 0)
+        .expect("remove");
+    add(&mut db, 0.1);
+    assert_eq!(db.mask_groups(card).expect("groups"), vec![4]);
+
+    // A merge moves rectangles that are there: one the card does not hold is not made.
+    let merge = db.apply(
+        &Command::MergeMasks {
+            card,
+            rects: vec![MaskRect::new(0.7, 0.7, 0.2, 0.2)],
+            group: 4,
+        },
+        0,
+    );
+    assert!(
+        matches!(merge, Err(StoreError::Missing { .. })),
+        "{merge:?}"
+    );
+    assert_eq!(db.masks(card).expect("masks").len(), 1);
 }

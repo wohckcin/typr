@@ -37,6 +37,7 @@ mod dialogs;
 mod events;
 mod fields;
 mod inspector;
+mod moving;
 
 pub use diagram::{cover_box, diagram_pane, rect_from_corners};
 pub use dialogs::{
@@ -45,8 +46,8 @@ pub use dialogs::{
 };
 pub use events::{
     CardText, Cover, DeckChoice, Diagram, DiagramStart, EditorEvent, EditorMode,
-    EditorPresentation, FieldValues, GroupMerge, MaskAdded, MaskGroup, MaskMoved, MaskRemoved,
-    Template,
+    EditorPresentation, FieldValues, GroupMerge, MaskAdded, MaskGroup, MaskHeld, MaskMoved,
+    MaskRemoved, Template,
 };
 pub use fields::{TemplateField, field_table, same_values, template_preview};
 use inspector::drawer;
@@ -204,6 +205,10 @@ pub struct EditorProps {
     /// Whether an outer overlay currently suppresses editor keybindings.
     #[prop(default)]
     pub blocked: Prop<bool>,
+    /// How many [`EditorEvent::MoveMask`] the caller has answered, written or refused. A moved
+    /// mask is drawn where it was put until the count catches up, then where `diagram` has it.
+    #[prop(default)]
+    pub mask_answers: Prop<u32>,
     /// Monotonic timestamp (ms) when an outer overlay was last dismissed by Escape or backdrop.
     #[prop(default)]
     pub overlay_dismissed_ms: Prop<Option<i64>>,
@@ -225,6 +230,7 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
     if let Some(diagram) = diagram {
         // The masks are followed in place, so a stored step keeps the keyboard on its mask.
         let live = props.diagram;
+        let answers = props.mask_answers;
         let rows = computed(move || live.get().map(|diagram| diagram.rows).unwrap_or_default());
         effect(move || {
             let asked = leave_request.get();
@@ -253,7 +259,7 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
                         view()
                             .flex_1()
                             .gap_2()
-                            .child(diagram_pane(diagram, move || rows.get(), cx))
+                            .child(diagram_pane(diagram, move || rows.get(), answers, cx))
                             .child(action(
                                 Variant::Default,
                                 "Clear the diagram…",

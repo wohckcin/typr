@@ -2,7 +2,7 @@
 
 use rusqlite::{OptionalExtension, params};
 
-use super::core::{Db, check_mask};
+use super::core::{Db, check_mask, count_of};
 use crate::content::hidden::{self, Shape};
 use crate::content::{name, reference, sides, template};
 use crate::error::StoreError;
@@ -32,10 +32,14 @@ impl Db {
     pub(super) fn add_mask(
         &self,
         card: Id,
-        group: u32,
+        group: Option<u32>,
         rect: MaskRect,
     ) -> Result<Outcome, StoreError> {
         check_mask(card, rect)?;
+        let group = match group {
+            Some(group) => group,
+            None => self.new_mask_group(card)?,
+        };
         self.place_mask(card, rect, group)?;
         self.sync_prompts(card, &self.shape_of(card)?)?;
         Ok(Outcome::Changed(1))
@@ -365,8 +369,19 @@ impl Db {
     ) -> Result<Outcome, StoreError> {
         let mut changed = 0;
         for rect in rects {
-            check_mask(card, *rect)?;
-            changed += self.place_mask(card, *rect, group)?;
+            // Only a rectangle that is there moves: a caller out of date must not draw a second.
+            let moved = self.conn.execute(
+                "UPDATE mask SET group_no = ?2
+                 WHERE card_id = ?1 AND x = ?3 AND y = ?4 AND w = ?5 AND h = ?6",
+                params![card, group, rect.x, rect.y, rect.w, rect.h],
+            )?;
+            if moved == 0 {
+                return Err(StoreError::Missing {
+                    what: "mask",
+                    id: card,
+                });
+            }
+            changed += moved;
         }
         if changed == 0 {
             return Err(StoreError::Missing {
@@ -881,6 +896,19 @@ impl Db {
             |row| row.get(0),
         )?;
         Ok(hidden::shape(&markdown))
+    }
+
+    /// The number above every group the card has drawn, or had: a removed group's prompt stays.
+    fn new_mask_group(&self, card: Id) -> Result<u32, StoreError> {
+        let last = self.conn.query_row(
+            "SELECT COALESCE(MAX(n), 0) FROM (
+                 SELECT CAST(substr(key, 6) AS INTEGER) AS n FROM prompt
+                 WHERE card_id = ?1 AND key LIKE 'mask:%'
+                 UNION ALL SELECT group_no FROM mask WHERE card_id = ?1)",
+            params![card],
+            |row| row.get::<_, i64>(0),
+        )?;
+        Ok(count_of(last).saturating_add(1))
     }
 
     /// Put one rectangle in one group. A rectangle belongs to one group, so an existing row with

@@ -1578,8 +1578,41 @@ fn KeyedDiagram() -> impl IntoElement {
         cover(1, 0.1, 0.1, 0.2, 0.2),
         cover(1, 0.7, 0.1, 0.2, 0.2),
     ]);
+    // Moves wait here while the answers are held back, as they wait on the store.
+    let late = signal(false);
+    let queued = signal(Vec::<MaskMoved>::new());
+    let answers = signal(0_u32);
+    let refused = signal(0_u32);
+    let answer = move || {
+        let Some(moved) = queued.get_untracked().first().copied() else {
+            return;
+        };
+        queued.update(|queued| {
+            queued.remove(0);
+        });
+        if rows.with_untracked(|rows| rows.contains(&moved.from)) {
+            rows.update(|rows| {
+                for row in rows.iter_mut().filter(|row| **row == moved.from) {
+                    *row = moved.to;
+                }
+            });
+        } else {
+            refused.update(|refused| *refused += 1);
+        }
+        answers.update(|answers| *answers += 1);
+    };
+    // A key answers, so the mask under test keeps the keyboard.
+    on_key("k", move |_| answer());
     view()
         .flex_1()
+        .child(
+            view()
+                .on_press(move || late.set(true))
+                .child(text("hold answers")),
+        )
+        .child(text(move || {
+            format!("answered={} refused={}", answers.get(), refused.get())
+        }))
         .child(text(move || {
             let shown: Vec<String> = rows.with(|rows| {
                 rows.iter()
@@ -1606,13 +1639,21 @@ fn KeyedDiagram() -> impl IntoElement {
                     diagram.rows = rows.get();
                     Some(diagram)
                 })
-                .on_add_mask(move |added: &MaskAdded| rows.update(|rows| rows.push(added.mask)))
-                .on_move_mask(move |moved: &MaskMoved| {
+                .mask_answers(move || answers.get())
+                .on_add_mask(move |added: &MaskAdded| {
                     rows.update(|rows| {
-                        for row in rows.iter_mut().filter(|row| **row == moved.from) {
-                            *row = moved.to;
+                        let mut mask = added.mask;
+                        if mask.group == 0 {
+                            mask.group = rows.iter().map(|row| row.group).max().unwrap_or(0) + 1;
                         }
+                        rows.push(mask);
                     })
+                })
+                .on_move_mask(move |moved: &MaskMoved| {
+                    queued.update(|queued| queued.push(*moved));
+                    if !late.get_untracked() {
+                        answer();
+                    }
                 })
                 .on_remove_mask(move |removed: &MaskRemoved| {
                     rows.update(|rows| rows.retain(|row| *row != removed.mask))
@@ -1721,5 +1762,22 @@ fn group_buttons_are_named_apart_and_the_group_actions_wait_for_a_pick() -> Resu
     app.press("role:button[Group 1, mask 2 of 2]")?;
     assert!(app.screen().enabled("role:button[Merge group]")?);
     assert!(app.screen().enabled("role:button[Remove group]")?);
+    Ok(())
+}
+
+#[test]
+fn a_late_answer_does_not_take_back_a_later_step() -> Result<(), String> {
+    let mut app = keyed_app()?;
+    app.press("hold answers")?;
+    app.press("role:button[Add mask]")?;
+    masks_are(&mut app, ";2:40,40,20,20")?;
+    app.press_key("right")?;
+    app.press_key("right")?;
+    app.press_key("k")?;
+    app.press_key("right")?;
+    app.press_key("k")?;
+    app.press_key("k")?;
+    app.wait_for("answered=3 refused=0")?;
+    masks_are(&mut app, ";2:43,40,20,20")?;
     Ok(())
 }

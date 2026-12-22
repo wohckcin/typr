@@ -7,8 +7,9 @@ use nsh_core::{TouchEvent, TouchPhase};
 use typr_core::model::MaskRect;
 
 use super::events::{
-    Cover, Diagram, EditorEvent, GroupMerge, MaskAdded, MaskGroup, MaskMoved, MaskRemoved,
+    Cover, Diagram, EditorEvent, GroupMerge, MaskAdded, MaskGroup, MaskHeld, MaskRemoved,
 };
+use super::moving::{Keyed, MASK_KEYS, Moving, centred, cover_of, keep_keys, stepped};
 use crate::ui::{
     button::{Variant, action, button},
     text_view::text_view,
@@ -20,10 +21,12 @@ use crate::ui::{
 /// the picked group into one rectangle or remove the picked group. A cover that has the keyboard
 /// moves with the arrows, is resized with Shift and the arrows, and is removed with Delete.
 ///
-/// `live` is the rectangles as the library holds them, followed for as long as the pane is up.
+/// `live` is the rectangles as the library holds them, followed for as long as the pane is up, and
+/// `answers` counts the moves the library has answered.
 pub fn diagram_pane(
     diagram: Diagram,
     live: impl Fn() -> Vec<Cover> + 'static,
+    answers: Prop<u32>,
     cx: Scope<EditorEvent>,
 ) -> impl IntoElement {
     let Diagram { image, caption, .. } = diagram;
@@ -35,29 +38,33 @@ pub fn diagram_pane(
     // The covers as drawn, each under a number of its own that outlives a move, so its view and
     // the keyboard on it stay. An arrow moves a cover here at once.
     let shown = signal(Vec::<Keyed>::new());
+    let moving = signal(Moving::default());
+    let answered_before = answers.get_untracked();
     effect(move || {
         let rows = live();
-        shown.update(|shown| *shown = keep_keys(shown, rows));
+        let answered = answers.get().wrapping_sub(answered_before);
+        if !moving.get().pending(answered) {
+            shown.update(|shown| *shown = keep_keys(shown, rows));
+        }
     });
-    // The cover the arrows have moved and not stored yet, with where it is stored: one write when
-    // the key comes up, not one per repeat, each racing the library's answer to the last.
-    let held = signal(None::<(u32, Cover)>);
+    // One write when the key comes up, not one per repeat.
     let flush = move || {
-        let Some((key, stored)) = held.get_untracked() else {
-            return;
-        };
-        held.set(None);
-        if let Some(now) = cover_of(&shown.get_untracked(), key)
-            && now != stored
-        {
-            cx.emit(EditorEvent::MoveMask(MaskMoved {
-                from: stored,
-                to: now,
-            }));
+        let mut now = moving.get_untracked();
+        let due = now.take();
+        // Counted before it is sent: the answer may come at once.
+        moving.set(now);
+        if let Some(moved) = due {
+            cx.emit(EditorEvent::MoveMask(moved));
         }
     };
+    // Told to the caller as they change, so steps whose key is still down when the card is left
+    // are stored: by then the editor hears nothing from here.
+    effect(move || {
+        let held = moving.get().held();
+        cx.emit(EditorEvent::HoldMask(MaskHeld { held }));
+    });
     // The cover the button asked for, which takes the keyboard when it arrives.
-    let wanted = signal(None::<Cover>);
+    let wanted = signal(None::<MaskRect>);
     let chosen = move || {
         let key = picked.get()?;
         shown.with(|shown| cover_of(shown, key))
@@ -68,6 +75,7 @@ pub fn diagram_pane(
         |(key, _): &Keyed| *key,
         move |row: ReadSignal<Keyed>, _| {
             let (key, first) = row.get_untracked();
+            let first = first.rect();
             let cover = move || row.get().1;
             let node = element_ref();
             let focused = signal(false);
@@ -101,8 +109,11 @@ pub fn diagram_pane(
                 if next == now {
                     return;
                 }
-                if held.get_untracked().is_none() {
-                    held.set(Some((key, now)));
+                let mut held = moving.get_untracked();
+                let due = held.step(now, next);
+                moving.set(held);
+                if let Some(moved) = due {
+                    cx.emit(EditorEvent::MoveMask(moved));
                 }
                 shown.update(|shown| {
                     for (_, cover) in shown.iter_mut().filter(|(other, _)| *other == key) {
@@ -223,8 +234,9 @@ pub fn diagram_pane(
                     let Some(rect) = rect_from_corners((width, height), started, ended) else {
                         return;
                     };
-                    // A drag joins the last group, so repeated drags build one answer.
-                    let group = last_group(&shown.get_untracked()).unwrap_or(1);
+                    // A drag joins the last group, so repeated drags build one answer. With none
+                    // to join it is a new one.
+                    let group = last_group(&shown.get_untracked()).unwrap_or(0);
                     cx.emit(EditorEvent::AddMask(MaskAdded {
                         mask: Cover {
                             group,
@@ -279,10 +291,8 @@ pub fn diagram_pane(
                 .flex_wrap()
                 .gap_2()
                 .child(action(Variant::Default, "Add mask", move || {
-                    let covers = shown.get_untracked();
-                    let group = last_group(&covers).map_or(1, |last| last + 1);
-                    if let Some(mask) = centred(group, &covers) {
-                        wanted.set(Some(mask));
+                    if let Some(mask) = centred(&shown.get_untracked()) {
+                        wanted.set(Some(mask.rect()));
                         cx.emit(EditorEvent::AddMask(MaskAdded { mask }));
                     }
                 }))
@@ -292,6 +302,7 @@ pub fn diagram_pane(
                         .label("Merge group")
                         .disabled(move || chosen().is_none())
                         .on_press(move || {
+                            flush();
                             let Some(Cover { group, .. }) = chosen_now() else {
                                 return;
                             };
@@ -310,58 +321,13 @@ pub fn diagram_pane(
                         .label("Remove group")
                         .disabled(move || chosen().is_none())
                         .on_press(move || {
+                            flush();
                             if let Some(Cover { group, .. }) = chosen_now() {
                                 cx.emit(EditorEvent::RemoveMaskGroup(MaskGroup { group }));
                             }
                         }),
                 ),
         )
-}
-
-/// A cover under the number its view is kept by.
-type Keyed = (u32, Cover);
-
-/// The keys a focused cover answers to.
-const MASK_KEYS: [&str; 10] = [
-    "left",
-    "right",
-    "up",
-    "down",
-    "shift+left",
-    "shift+right",
-    "shift+up",
-    "shift+down",
-    "delete",
-    "backspace",
-];
-
-/// How far one arrow press moves or resizes a cover, as a fraction of the picture.
-const STEP: f32 = 0.01;
-
-/// `rows` under the numbers `shown` already gave them: the same cover keeps its own, a changed one
-/// takes over a number its group lost, and the order on screen does not change.
-fn keep_keys(shown: &[Keyed], mut rows: Vec<Cover>) -> Vec<Keyed> {
-    let mut kept: Vec<(u32, u32, Option<Cover>)> = shown
-        .iter()
-        .map(|&(key, old)| {
-            let same = rows.iter().position(|row| *row == old);
-            (key, old.group, same.map(|at| rows.remove(at)))
-        })
-        .collect();
-    for (_, group, slot) in kept.iter_mut().filter(|(.., slot)| slot.is_none()) {
-        let changed = rows.iter().position(|row| row.group == *group);
-        *slot = changed.map(|at| rows.remove(at));
-    }
-    let next = shown.iter().map(|(key, _)| key + 1).max().unwrap_or(0);
-    kept.into_iter()
-        .filter_map(|(key, _, slot)| Some((key, slot?)))
-        .chain((next..).zip(rows))
-        .collect()
-}
-
-fn cover_of(shown: &[Keyed], key: u32) -> Option<Cover> {
-    let found = shown.iter().find(|(other, _)| *other == key);
-    found.map(|(_, cover)| *cover)
 }
 
 fn last_group(shown: &[Keyed]) -> Option<u32> {
@@ -384,54 +350,6 @@ fn name_of(shown: &[Keyed], key: u32) -> String {
 
 fn capitalized(name: String) -> String {
     name.replacen('g', "G", 1)
-}
-
-/// The store knows a rectangle by its corners, so no two covers may have the same ones.
-fn same_place(a: Cover, b: Cover) -> bool {
-    a.rect() == b.rect()
-}
-
-/// A fifth of the picture each way at its center, or a little down and right of the covers already
-/// there.
-fn centred(group: u32, shown: &[Keyed]) -> Option<Cover> {
-    (0..9u8)
-        .map(|step| {
-            let at = 0.4 + 0.05 * f32::from(step);
-            Cover::new(group, MaskRect::new(at, at, 0.2, 0.2))
-        })
-        .find(|new| !shown.iter().any(|(_, cover)| same_place(*cover, *new)))
-}
-
-/// `cover` after one press of `arrow`, moved or with `resize` resized, and kept on the picture. A
-/// step that would land exactly on one of `others` goes one further.
-fn stepped(cover: Cover, arrow: &str, resize: bool, others: &[Cover]) -> Cover {
-    let (dx, dy) = match arrow {
-        "left" => (-STEP, 0.0),
-        "right" => (STEP, 0.0),
-        "up" => (0.0, -STEP),
-        "down" => (0.0, STEP),
-        _ => return cover,
-    };
-    let mut next = cover;
-    loop {
-        let before = next;
-        if resize {
-            next.w = (next.w + dx).max(STEP).min(1.0 - next.x);
-            next.h = (next.h + dy).max(STEP).min(1.0 - next.y);
-        } else {
-            next.x = (next.x + dx).min(1.0 - next.w).max(0.0);
-            next.y = (next.y + dy).min(1.0 - next.h).max(0.0);
-            // The sum must not pass one by a float's width, which the store would refuse.
-            next.w = next.w.min(1.0 - next.x);
-            next.h = next.h.min(1.0 - next.y);
-        }
-        if !others.iter().any(|other| same_place(*other, next)) {
-            return next;
-        }
-        if next == before {
-            return cover;
-        }
-    }
 }
 
 /// The rectangle between two points on the picture, as fractions of the pane `size` points wide.

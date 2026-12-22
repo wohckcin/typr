@@ -49,9 +49,11 @@ pub enum Command {
         image: String,
         caption: String,
     },
+    /// Draw one rectangle in `group`, or with none in a new group, numbered above every group the
+    /// card has had, so it starts with no review history.
     AddMask {
         card: Id,
-        group: u32,
+        group: Option<u32>,
         rect: MaskRect,
     },
     /// Move one rectangle into another group. The pair of groups may end up as one.

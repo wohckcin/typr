@@ -541,6 +541,125 @@ fn a_mask_keeps_the_keyboard_while_its_steps_are_written_to_the_library() -> Res
     Ok(())
 }
 
+/// Opens the library's one diagram card in the editor.
+fn open_diagram(app: &mut Headless) -> Result<(), String> {
+    app.wait_for("role:treeitem[Biology]")?;
+    app.press("role:treeitem[Biology]")?;
+    app.wait_for("the cell")?;
+    app.press("role:button[the cell]")?;
+    app.wait_for("role:button[Add mask]")?;
+    Ok(())
+}
+
+/// The group of each rectangle of the library's one card, once they are `want`.
+fn wait_for_groups(root: &std::path::Path, want: &[u32]) -> Result<(), String> {
+    let reader = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();
+    let mut got = Vec::new();
+    for _ in 0..40 {
+        got = reader.snapshot().unwrap().cards[0]
+            .masks
+            .iter()
+            .map(|mask| mask.group)
+            .collect();
+        if got == want {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    Err(format!("the library holds groups {got:?}, not {want:?}"))
+}
+
+#[test]
+fn a_refused_move_puts_the_mask_back_where_the_library_holds_it() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = diagram_on_disk("mask-refused");
+    unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
+    let mut config = EngineConfig::new(nsh_testing::windowed_root::<typr::shell::App>());
+    config.environment.os = nsh_core::platform::Os::Linux;
+    config.environment.idiom = nsh_core::platform::Idiom::Desktop;
+    let mut app = Headless::start(config).unwrap();
+    open_diagram(&mut app)?;
+    app.press("role:button[Add mask]")?;
+    wait_for_masks(&root, &[[40.0, 40.0, 20.0, 20.0]])?;
+    app.wait_for("role:button[Group 1, mask 1 of 1]")?;
+    // Another writer takes the place one step to the right, so the store refuses that step.
+    let other = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();
+    let card = other.snapshot().unwrap().cards[0].id;
+    let rect = other.snapshot().unwrap().cards[0].masks[0].rect;
+    let mut taken = rect;
+    taken.x += 0.01;
+    other
+        .apply(
+            &typr_core::store::Command::AddMask {
+                card,
+                group: None,
+                rect: taken,
+            },
+            0,
+        )
+        .unwrap();
+    app.press_key("right")?;
+    app.wait_for("text:/Not moved: /")?;
+    app.press_key("down")?;
+    wait_for_masks(&root, &[[40.0, 41.0, 20.0, 20.0], [41.0, 40.0, 20.0, 20.0]])?;
+    app.press("role:button[Group 1, mask 1 of 1]")?;
+    app.press("role:button[Merge group]")?;
+    wait_for_masks(&root, &[[40.0, 41.0, 20.0, 20.0], [41.0, 40.0, 20.0, 20.0]])?;
+    Ok(())
+}
+
+#[test]
+fn a_new_mask_never_takes_a_removed_groups_number() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = diagram_on_disk("mask-numbers");
+    unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
+    let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    open_diagram(&mut app)?;
+    let remove = |app: &mut Headless, group: u32| -> Result<(), String> {
+        app.press(&format!("role:button[Group {group}, mask 1 of 1]"))?;
+        app.press("role:button[Remove group]")?;
+        app.wait_for_gone(
+            &format!("role:button[Group {group}, mask 1 of 1]"),
+            std::time::Duration::from_secs(5),
+        )?;
+        Ok(())
+    };
+    let by = Point {
+        x: px(80.0),
+        y: px(60.0),
+    };
+    app.press("role:button[Add mask]")?;
+    wait_for_groups(&root, &[1])?;
+    remove(&mut app, 1)?;
+    // By the pointer, on a picture with no mask left.
+    app.drag("text:diagram", by, DragOptions::default())?;
+    wait_for_groups(&root, &[2])?;
+    remove(&mut app, 2)?;
+    // And by the button.
+    app.press("role:button[Add mask]")?;
+    wait_for_groups(&root, &[3])?;
+    Ok(())
+}
+
+#[test]
+fn leaving_with_an_arrow_still_down_stores_its_steps() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = diagram_on_disk("mask-leave");
+    unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
+    // As macOS here, this app reports no release to the view: every arrow stays down.
+    let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    open_diagram(&mut app)?;
+    app.press("role:button[Add mask]")?;
+    wait_for_masks(&root, &[[40.0, 40.0, 20.0, 20.0]])?;
+    app.wait_for("role:button[Group 1, mask 1 of 1]")?;
+    app.press_key("right")?;
+    app.press_key("right")?;
+    app.press_key("escape")?;
+    app.wait_for_gone("role:button[Add mask]", std::time::Duration::from_secs(5))?;
+    wait_for_masks(&root, &[[42.0, 40.0, 20.0, 20.0]])?;
+    Ok(())
+}
+
 #[test]
 fn clearing_a_diagram_turns_the_card_into_text_in_the_library() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());

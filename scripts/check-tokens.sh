@@ -36,6 +36,7 @@ screens=(
   crates/typr/src/pages/editor/dialogs.rs
   crates/typr/src/pages/editor/fields.rs
   crates/typr/src/pages/editor/inspector.rs
+  crates/typr/src/pages/editor/moving.rs
   crates/typr/src/components/embed.rs
   crates/typr/src/pages/diagnostics.rs
   crates/typr/src/pages/history.rs

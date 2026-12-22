@@ -106,7 +106,7 @@ pub struct FieldValues {
 #[derive(Clone, Copy, Debug, Default, PartialEq, JsObject)]
 #[non_exhaustive]
 pub struct MaskAdded {
-    /// The cover the drag drew.
+    /// The cover to draw. Group 0 is a new group, which the store numbers.
     pub mask: Cover,
 }
 
@@ -118,6 +118,14 @@ pub struct MaskMoved {
     pub from: Cover,
     /// Where it is now.
     pub to: Cover,
+}
+
+/// Arrow steps drawn and not yet reported as a move, or none.
+#[derive(Clone, Copy, Debug, Default, PartialEq, JsObject)]
+#[non_exhaustive]
+pub struct MaskHeld {
+    /// The move they come to.
+    pub held: Option<MaskMoved>,
 }
 
 /// One rectangle to be let go.
@@ -201,6 +209,9 @@ pub enum EditorEvent {
     AddMask(MaskAdded),
     /// A rectangle moved or resized with the arrow keys.
     MoveMask(MaskMoved),
+    /// The steps of a key still down, each time they change. A caller writes the last of them if
+    /// the editor goes away before [`EditorEvent::MoveMask`] reports them.
+    HoldMask(MaskHeld),
     /// One rectangle let go.
     RemoveMask(MaskRemoved),
     /// One group's rectangles to replace with the one that holds them all.

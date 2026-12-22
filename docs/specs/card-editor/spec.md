@@ -140,9 +140,11 @@ clearing it first.
 ### Requirement: Masks can be drawn without a pointer
 
 The editor SHALL add, move, resize and remove a mask from the keyboard: an "Add mask" action places a
-mask of a fifth of the picture each way at its centre, in a new group, and focuses it; the arrow keys
+mask of a fifth of the picture each way at its centre, in a new group numbered above every group the card has had, and focuses it; the arrow keys
 move the focused mask by 1% of the picture, Shift with the arrows resizes it, both kept on the
-picture, and Delete removes it. Moving or resizing SHALL keep the group's review history.
+picture, and Delete removes it. Moving or resizing SHALL keep the group's review history. A move the library refuses SHALL be
+drawn back where the library holds the mask, and leaving the card SHALL store a move whose key is
+still down.
 
 #### Scenario: A mask is nudged
 
