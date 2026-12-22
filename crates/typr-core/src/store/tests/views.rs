@@ -218,6 +218,80 @@ fn a_view_whose_deck_is_gone_falls_back_to_every_card() {
     );
 }
 
+/// Save a view on `deck` that shows everything in it.
+fn view_on(db: &Db, deck: Id, name: &str) {
+    let spec = ViewSpec {
+        deck: Some(deck),
+        ..ViewSpec::default()
+    };
+    let name = name.to_string();
+    db.apply(&Command::CreateView { spec, name }, NOON)
+        .expect("create view");
+}
+
+#[test]
+fn a_view_never_moves_to_a_reused_deck_id() {
+    let dir = TempDir::new().expect("temp dir");
+    let mut db = open_temp(&dir);
+    let kept = deck(&mut db, "Biology");
+    let gone = deck(&mut db, "Spanish");
+    view_on(&db, gone, "Verbs");
+    view_on(&db, kept, "Cells");
+
+    db.apply(&Command::DeleteDeck { id: gone }, NOON)
+        .expect("delete");
+    let next = deck(&mut db, "French");
+    assert_eq!(next, gone, "SQLite hands the id out again");
+    card(&mut db, next, "chat\n---\ncat");
+    card(&mut db, kept, "cell\n---\nsmall");
+
+    let snapshot = db.snapshot().expect("snapshot");
+    let [cells, verbs] = &snapshot.views[..] else {
+        panic!("two views: {:?}", snapshot.views);
+    };
+    assert_eq!(verbs.spec.deck, Some(0));
+    assert!(verbs.scope_missing(&snapshot), "it says its deck is gone");
+    assert_eq!(snapshot.cards_matching(&verbs.spec).len(), 2);
+    assert_eq!(
+        db.cards_for_view(&verbs.spec).expect("cram").len(),
+        2,
+        "a cram asks what the view lists"
+    );
+    assert_eq!(cells.spec.deck, Some(kept), "another deck's view stays");
+}
+
+#[test]
+fn an_upgrade_detaches_views_from_missing_decks() {
+    let dir = TempDir::new().expect("temp dir");
+    let path = dir.path().join("typr.sqlite3");
+    let mut db = Db::open(&path).expect("open");
+    let kept = deck(&mut db, "Biology");
+    view_on(&db, kept, "Cells");
+    view_on(&db, kept + 1, "Verbs");
+    db.apply(
+        &Command::CreateView {
+            spec: ViewSpec::default(),
+            name: "All".to_string(),
+        },
+        NOON,
+    )
+    .expect("create view");
+    rewind_for_test(db.connection_for_test(), 14);
+    drop(db);
+
+    let mut db = Db::open(&path).expect("upgrade");
+    assert_eq!(deck(&mut db, "French"), kept + 1);
+    let views = db.snapshot().expect("snapshot").views;
+    let decks: Vec<_> = views
+        .iter()
+        .map(|view| (view.name.as_str(), view.spec.deck))
+        .collect();
+    assert_eq!(
+        decks,
+        [("All", None), ("Cells", Some(kept)), ("Verbs", Some(0))]
+    );
+}
+
 #[test]
 fn a_pin_survives_the_trash() {
     let dir = TempDir::new().expect("temp dir");

@@ -189,6 +189,9 @@ impl Db {
         if let Some(reason) = contents.blocker_reason() {
             return Err(StoreError::DeckNotEmpty { deck: id, reason });
         }
+        // SQLite gives the id to a later deck, and a view left on it would move there.
+        self.conn
+            .execute("UPDATE view SET deck = 0 WHERE deck = ?1", params![id])?;
         let changed = self
             .conn
             .execute("DELETE FROM deck WHERE id = ?1", params![id])?;

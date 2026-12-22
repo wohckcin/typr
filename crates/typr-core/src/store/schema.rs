@@ -20,13 +20,21 @@ pub struct SchemaFacts {
 }
 
 /// One SQL script per version, applied in order. `PRAGMA user_version` records how many ran.
-pub const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14];
+pub const MIGRATIONS: &[&str] = &[
+    V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15,
+];
 
 /// The step that adds the name column, whose backfill needs more than SQL.
 const NAMES: usize = 9;
 
 /// The step that adds the folded names, which only Rust can fold.
 const FOLDED_NAMES: usize = 14;
+
+/// A view on a deck that is gone points at deck 0, as `delete_deck` leaves it: SQLite hands a
+/// deleted deck's id out again, and the view would open on the deck that got it.
+const V15: &str = r#"
+UPDATE view SET deck = 0 WHERE deck NOT IN (SELECT id FROM deck);
+"#;
 
 /// Names by index: the folded form names are compared in, and every name a card's text links to.
 ///
@@ -123,9 +131,9 @@ CREATE INDEX reference_to ON reference (to_card);
 
 /// Custom views: a pin on a card, and the filters the user saved.
 ///
-/// `view.deck` is a plain integer rather than a foreign key: a view whose deck is deleted keeps its
-/// id, and the library reads a scope no deck carries as the whole library. That is a deliberate
-/// choice of "show everything and say why" over "silently empty".
+/// `view.deck` is a plain integer rather than a foreign key: a view whose deck is deleted points at
+/// deck 0, which no deck has, and the library reads a scope no deck carries as the whole library.
+/// That is a deliberate choice of "show everything and say why" over "silently empty".
 ///
 /// Tags are one string joined by ASCII unit separator, which the tag editor cannot produce: a tag
 /// is trimmed text, and a set of them has no other column to live in.

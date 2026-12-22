@@ -209,6 +209,11 @@ views beside the decks, and SHALL apply every part of a view at once when it is 
 - **WHEN** the user renames a view and later deletes it
 - **THEN** the new name is stored and deleting it removes only the view, not the cards it matched
 
+#### Scenario: A view outlives its deck
+
+- **WHEN** the deck a view was saved on is deleted and another deck is created
+- **THEN** the view lists the whole library and never the new deck's cards alone
+
 ### Requirement: A card can be pinned
 
 The system SHALL let any card be pinned, SHALL show it as pinned in the list, SHALL list only pinned
