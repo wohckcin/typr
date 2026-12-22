@@ -93,10 +93,16 @@ pub fn shell_over(
     let (bridge, owner) = StoreBridge::new(store, snapshot_signal, stopped, slow, results);
     let _owner = stored(owner);
 
-    // The time every due and new count reads: set each minute and when the window gains the focus.
-    // The timer ends with the shell.
-    let now = signal(SystemClock.now_ms());
-    let tick = move || now.set(SystemClock.now_ms());
+    // The time every due and new count reads: read again on a snapshot publish, each minute and when
+    // the window gains the focus. A memo, so a count reading it and the snapshot runs once per
+    // publish. The timer ends with the shell.
+    let ticks = signal(0_u64);
+    let now = computed(move || {
+        ticks.get();
+        snapshot_signal.with(|_| ());
+        SystemClock.now_ms()
+    });
+    let tick = move || ticks.update(|count| *count += 1);
     set_interval(std::time::Duration::from_secs(60), tick);
     nsh_core::element::desktop::current_window().on_focus_change(move |focused| {
         if focused {

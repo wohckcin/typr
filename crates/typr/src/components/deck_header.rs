@@ -62,7 +62,7 @@ type DeckFacts = Option<(Id, Option<bool>, Option<String>)>;
 #[allow(clippy::too_many_arguments)]
 pub fn deck_header(
     snapshot: Signal<Snapshot>,
-    now: Signal<i64>,
+    now: Memo<i64>,
     new_available: Signal<Option<usize>>,
     key: Memo<Option<SharedString>>,
     filter: Signal<Filter>,

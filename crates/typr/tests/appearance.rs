@@ -805,7 +805,7 @@ fn DeckHeaderScreen() -> impl IntoElement {
     snapshot.decks = vec![typr_core::model::Deck::new(1, "Spanish")];
     typr::components::deck_header::deck_header(
         signal(snapshot),
-        signal(0),
+        computed(|| 0),
         signal(None),
         computed(|| Some(SharedString::from("deck:1"))),
         signal(typr::pages::library::Filter::for_scope(

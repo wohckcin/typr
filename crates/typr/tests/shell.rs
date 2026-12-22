@@ -1866,7 +1866,7 @@ fn RefreshingHeader() -> impl IntoElement {
         .child(text(move || format!("refreshes {}", refreshes.get())))
         .child(typr::components::deck_header::deck_header(
             snapshot,
-            signal(0),
+            computed(|| 0),
             signal(None),
             key,
             signal(typr::pages::library::Filter::for_scope(
@@ -7544,5 +7544,52 @@ fn typing_in_the_editor_across_a_tick_keeps_the_focus() -> Result<(), String> {
         source.is_some_and(|text| text.contains("ab")),
         "the source kept the focus and the text: {source:?}"
     );
+    Ok(())
+}
+
+#[test]
+fn a_write_counts_the_cards_that_came_due_before_it() -> Result<(), String> {
+    use typr_core::time::{Clock, SystemClock};
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = learned_one_today("due-at-write", 0);
+    rusqlite::Connection::open(root.join("typr.sqlite3"))
+        .unwrap()
+        .execute(
+            "UPDATE prompt SET due_at = ?1 WHERE due_at IS NOT NULL",
+            [SystemClock.now_ms() + 3_000],
+        )
+        .unwrap();
+    unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
+    // The app clock never moves, so no tick can do the counting.
+    let mut app = Headless::start(manual_clock::<typr::shell::App>()).unwrap();
+    in_the_real_window(&mut app)?;
+    open_all_cards(&mut app)?;
+    app.wait_for("role:button[New deck]")?;
+    assert_eq!(app.screen().count("text:/^1$/")?, 0, "not due yet");
+    std::thread::sleep(std::time::Duration::from_millis(3_100));
+    app.press("role:button[New deck]")?;
+    app.type_text("text:Deck name", "Maths")?;
+    app.press_key("enter")?;
+    app.wait_for("role:treeitem[Maths]")?;
+    assert_eq!(
+        app.screen().count("text:/^1$/")?,
+        2,
+        "Due today and the card's deck"
+    );
+    Ok(())
+}
+
+#[test]
+fn an_empty_cram_says_so() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = empty_library_on_disk("empty-cram");
+    unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
+    let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    in_the_real_window(&mut app)?;
+    app.wait_for("role:treeitem[Spanish]")?;
+    app.press("role:treeitem[Spanish]")?;
+    app.wait_for("role:button[Cram]")?;
+    app.press("role:button[Cram]")?;
+    app.wait_for("There are no cards to cram here.")?;
     Ok(())
 }

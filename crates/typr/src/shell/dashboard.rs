@@ -57,7 +57,7 @@ pub(super) struct DashboardController {
     activity: Signal<Vec<DayActivity>>,
     new_available: Signal<Option<usize>>,
     year: Signal<i32>,
-    now: Signal<i64>,
+    now: Memo<i64>,
 }
 
 impl DashboardController {
@@ -66,7 +66,7 @@ impl DashboardController {
         bridge: StoreBridge,
         snapshot_signal: Signal<Snapshot>,
         screen: Signal<Screen>,
-        now: Signal<i64>,
+        now: Memo<i64>,
         today: Memo<i64>,
         new_available: Signal<Option<usize>>,
     ) -> Self {

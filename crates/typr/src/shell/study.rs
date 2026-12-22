@@ -55,7 +55,7 @@ pub(super) struct StudyController {
     /// Whether an overlay above the session suppresses study keybindings.
     blocked: Rc<dyn Fn() -> bool>,
     /// The shell's clock, which the summary's due count follows.
-    now: Signal<i64>,
+    now: Memo<i64>,
     results: Toasts,
 }
 
@@ -70,7 +70,7 @@ impl StudyController {
         sidebar_open: Signal<bool>,
         settings_open: Signal<bool>,
         blocked: Rc<dyn Fn() -> bool>,
-        now: Signal<i64>,
+        now: Memo<i64>,
         results: Toasts,
     ) -> Self {
         let screen = navigator.screen();
@@ -242,8 +242,8 @@ impl StudyController {
         );
     }
 
-    /// Crams the cards `spec` selects: one entry per prompt, whatever the schedule says. Does nothing
-    /// when no card qualifies. `deck` records whether the cram stays scoped to a Dashboard-launched
+    /// Crams the cards `spec` selects: one entry per prompt, whatever the schedule says. Says so when
+    /// no card qualifies. `deck` records whether the cram stays scoped to a Dashboard-launched
     /// deck rather than the sidebar's active selection.
     pub(super) fn cram(&self, spec: ViewSpec, deck: Option<Id>) {
         let last_cram = self.last_cram;
@@ -272,7 +272,11 @@ impl StudyController {
                     }
                 };
                 let entries = cram_entries(&cards);
-                if entries.is_empty() || !this.navigator.is_current(&ticket) {
+                if !this.navigator.is_current(&ticket) {
+                    return;
+                }
+                if entries.is_empty() {
+                    this.results.push("There are no cards to cram here.".into());
                     return;
                 }
                 tracing::info!(cards = entries.len(), "cram session started");
