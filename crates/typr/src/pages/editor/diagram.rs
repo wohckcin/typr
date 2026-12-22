@@ -182,7 +182,14 @@ pub fn diagram_pane(
                         .border_2()
                         .border_color(tokens::background)
                 }))
-                .child(text(move || format!("group {}", cover().group)).text_xs())
+                .child(
+                    text(move || format!("group {}", cover().group))
+                        .text_xs()
+                        .text_color(move || match picked.get() == Some(key) {
+                            true => tokens::selection_foreground(),
+                            false => tokens::foreground(),
+                        }),
+                )
         },
     );
     let strip = view().flex_row().flex_wrap().gap_2().child(each(
@@ -283,7 +290,7 @@ pub fn diagram_pane(
                         .child(layer),
                 ),
         )
-        .child(text(caption).text_sm())
+        .child(text(caption).text_sm().text_color(tokens::foreground))
         .child(strip)
         .child(
             view()

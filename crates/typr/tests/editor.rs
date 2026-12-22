@@ -1781,3 +1781,38 @@ fn a_late_answer_does_not_take_back_a_later_step() -> Result<(), String> {
     masks_are(&mut app, ";2:43,40,20,20")?;
     Ok(())
 }
+
+#[component]
+fn InkedDiagram() -> impl IntoElement {
+    typr::ui::tokens::install();
+    let mut diagram = Diagram::new("cat.png");
+    diagram.caption = "the cat".to_owned();
+    diagram.rows = vec![Cover::new(
+        1,
+        typr_core::model::MaskRect::new(0.1, 0.1, 0.2, 0.2),
+    )];
+    view()
+        .child(text("ref-ink").text_color(typr::ui::tokens::foreground))
+        .child(text("ref-on-selection").text_color(typr::ui::tokens::selection_foreground))
+        .child(editor().saved("").diagram(diagram))
+}
+
+// Text with no color of its own draws near black, which the dark surface hides.
+#[test]
+fn a_diagrams_caption_and_group_labels_use_the_foreground_token() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<InkedDiagram>())).unwrap();
+    app.wait_for("the cat")?;
+    app.settle();
+    let ink = app.screen().span_style("text:ref-ink")?.color.0;
+    for name in ["text:the cat", "text:group 1"] {
+        assert_eq!(app.screen().span_style(name)?.color.0, ink, "{name}");
+    }
+    // A picked cover is filled with the selection color, which its label must show against.
+    app.press("role:button[Group 1, mask 1 of 1]")?;
+    app.settle();
+    assert_eq!(
+        app.screen().span_style("text:group 1")?.color.0,
+        app.screen().span_style("text:ref-on-selection")?.color.0
+    );
+    Ok(())
+}

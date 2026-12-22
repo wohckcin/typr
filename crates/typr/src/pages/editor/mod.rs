@@ -227,7 +227,16 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
     let mode = signal(props.mode.get_untracked());
     let leave_request = props.leave_request;
     let seen_request = std::cell::Cell::new(0);
-    let modal = props.presentation.get_untracked() == EditorPresentation::Modal;
+    let presentation = props.presentation.get_untracked();
+    let modal = presentation == EditorPresentation::Modal;
+    // When the ask last closed by its own Escape: the same key press must not also leave.
+    let cancelled_at = std::rc::Rc::new(std::cell::Cell::new(None::<std::time::Instant>));
+    let prop_blocked = props.blocked;
+    let overlay_dismissed_ms = props.overlay_dismissed_ms;
+    let overlay_active = move || {
+        prop_blocked.get_untracked()
+            || escape_suppressed_ms(overlay_dismissed_ms.get_untracked(), monotonic_ms())
+    };
     if let Some(diagram) = diagram {
         // The masks are followed in place, so a stored step keeps the keyboard on its mask.
         let live = props.diagram;
@@ -244,14 +253,35 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
         let asking_clear = signal(false);
         let resetting = signal(false);
         track_modal_state(asking_clear, resetting, cx);
+        // The clear question closes itself, by its button or its Escape.
+        let was_asking = std::cell::Cell::new(false);
+        let closed_at = cancelled_at.clone();
+        effect(move || {
+            let asking = asking_clear.get();
+            if was_asking.replace(asking) && !asking {
+                closed_at.set(Some(std::time::Instant::now()));
+            }
+        });
+        if presentation != EditorPresentation::Inline {
+            leave_on_escape(
+                overlay_active,
+                asking_clear,
+                resetting,
+                cancelled_at.clone(),
+                || {},
+                move || cx.emit(EditorEvent::Leave),
+            );
+        }
         return framed(modal)
             .p_4()
             .gap_2()
             .child(header(&props, cx, mode, view(), view(), move || {
                 cx.emit(EditorEvent::Leave)
             }))
+            // A page's diagram scrolls too: its columns have no height to give up.
             .child(below_header(
-                modal,
+                presentation != EditorPresentation::Inline,
+                !modal,
                 view()
                     .flex_1()
                     .gap_2()
@@ -265,7 +295,10 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
                     props.info_open,
                     props.inspector,
                     resetting,
-                    move || resetting.set(false),
+                    move || {
+                        cancelled_at.set(Some(std::time::Instant::now()));
+                        resetting.set(false);
+                    },
                     move |id| cx.emit(EditorEvent::OpenCard(id)),
                     cx,
                 ),
@@ -370,44 +403,15 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
             request_leave();
         }
     });
-    // When the ask last closed by its own Escape: the same key press must not also leave.
-    let cancelled_at = std::rc::Rc::new(std::cell::Cell::new(None::<std::time::Instant>));
-    let prop_blocked = props.blocked;
-    let overlay_dismissed_ms = props.overlay_dismissed_ms;
-    let overlay_active = move || {
-        prop_blocked.get_untracked()
-            || escape_suppressed_ms(overlay_dismissed_ms.get_untracked(), monotonic_ms())
-    };
     // Inline has no leave guard (R7), so its Escape does nothing.
-    if props.presentation.get_untracked() != EditorPresentation::Inline
-        && let Some(key) = keystroke_of(Surface::Editor, Command::Leave)
-    {
-        // Escape on an open ask answers it with Stay, as the ask's own Escape does.
-        // Pass through so an Escape over an active shell modal still reaches `dialog.on_cancel`.
-        let cancelled_at = cancelled_at.clone();
-        on_key_with(
-            &key,
-            KeyOptions {
-                pass_through: true,
-                ..KeyOptions::default()
-            },
-            move |_| {
-                if overlay_active() {
-                    return;
-                }
-                let since = cancelled_at.get().map(|at| at.elapsed());
-                match escape_outcome(asking.get_untracked() || resetting.get_untracked(), since) {
-                    Escape::CloseAsk => {
-                        if asking.get_untracked() {
-                            asking.set(false);
-                            cx.emit(EditorEvent::Stay);
-                        }
-                        resetting.set(false);
-                    }
-                    Escape::Ignore => {}
-                    Escape::Leave => request_leave(),
-                }
-            },
+    if presentation != EditorPresentation::Inline {
+        leave_on_escape(
+            overlay_active,
+            asking,
+            resetting,
+            cancelled_at.clone(),
+            move || cx.emit(EditorEvent::Stay),
+            request_leave,
         );
     }
     // h and the command-I chord show or hide the card's info. A plain letter is not heard while the
@@ -716,6 +720,7 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
         ))
         .child(below_header(
             modal,
+            !modal,
             // min_w_0: the panes may shrink, so the drawer keeps its width in the 780pt modal.
             view()
                 .flex_1()
@@ -805,24 +810,78 @@ fn framed(modal: bool) -> View {
     }
 }
 
-/// What sits under the header: the card's columns, then the info drawer. Under the modal only the
-/// columns scroll, so no scroll offset can put the header or the drawer out of sight.
-fn below_header(modal: bool, columns: impl IntoElement, drawer: impl IntoElement) -> View {
-    let row = view().flex_row().gap_3();
-    if modal {
-        // The wrapper keeps the columns' own height: squeezed to the visible one, they overlap.
-        row.min_h_0()
-            .flex_shrink(1.0)
-            .child(
-                scroll()
-                    .flex_1()
-                    .min_w_0()
-                    .child(view().flex_row().flex_shrink_0().child(columns)),
-            )
-            .child(drawer)
+/// What sits under the header: the card's columns, then the info drawer. Where `scrolls`, only the
+/// columns scroll, so no scroll offset can put the header or the drawer out of sight. `fills` takes
+/// the page's height.
+fn below_header(
+    scrolls: bool,
+    fills: bool,
+    columns: impl IntoElement,
+    drawer: impl IntoElement,
+) -> View {
+    let mut row = view().flex_row().gap_3();
+    row = if fills {
+        row.flex_1().min_h_0()
     } else {
-        row.flex_1().child(columns).child(drawer)
+        row.min_h_0().flex_shrink(1.0)
+    };
+    if scrolls {
+        // The wrapper keeps the columns' own height: squeezed to the visible one, they overlap.
+        // Its right padding keeps the overlay scrollbar off the controls.
+        row.child(
+            scroll().flex_1().min_w_0().child(
+                view()
+                    .flex_row()
+                    .flex_grow(1.0)
+                    .flex_shrink_0()
+                    .pr_3()
+                    .child(columns),
+            ),
+        )
+        .child(drawer)
+    } else {
+        row.child(columns).child(drawer)
     }
+}
+
+/// Binds the leave key: it answers an open question first, then leaves.
+fn leave_on_escape(
+    overlay_active: impl Fn() -> bool + 'static,
+    asking: Signal<bool>,
+    resetting: Signal<bool>,
+    cancelled_at: std::rc::Rc<std::cell::Cell<Option<std::time::Instant>>>,
+    stay: impl Fn() + 'static,
+    leave: impl Fn() + 'static,
+) {
+    let Some(key) = keystroke_of(Surface::Editor, Command::Leave) else {
+        return;
+    };
+    // Escape on an open ask answers it with Stay, as the ask's own Escape does.
+    // Pass through so an Escape over an active shell modal still reaches `dialog.on_cancel`.
+    on_key_with(
+        &key,
+        KeyOptions {
+            pass_through: true,
+            ..KeyOptions::default()
+        },
+        move |_| {
+            if overlay_active() {
+                return;
+            }
+            let since = cancelled_at.get().map(|at| at.elapsed());
+            match escape_outcome(asking.get_untracked() || resetting.get_untracked(), since) {
+                Escape::CloseAsk => {
+                    if asking.get_untracked() {
+                        asking.set(false);
+                        stay();
+                    }
+                    resetting.set(false);
+                }
+                Escape::Ignore => {}
+                Escape::Leave => leave(),
+            }
+        },
+    );
 }
 
 /// Emits `EditorEvent::ModalChange` whenever either editor-local confirmation dialog opens or closes.
@@ -913,49 +972,52 @@ fn header(
         .into_element()
     });
     let docked = move || presentation.get() != EditorPresentation::Inline;
-    view()
+    let mut row = view()
         .flex_row()
         .flex_wrap()
         .items_center()
         .gap_2()
         .child(deck_select)
         .child(lead)
-        .child(view().flex_1())
-        .child(modes)
-        .child(
-            icon_button()
-                .icon(Lucide::Info)
-                .accessible("Card info")
-                .variant(Variant::Ghost)
-                .on_press(move || cx.emit(EditorEvent::ToggleInfo)),
-        )
-        .child(dynamic(move || {
-            let full = presentation.get() == EditorPresentation::FullScreen;
-            icon_button()
-                .icon(if full {
-                    Lucide::Minimize2
-                } else {
-                    Lucide::Maximize2
-                })
-                .accessible(if full { "Shrink" } else { "Expand" })
-                .variant(Variant::Ghost)
-                .on_press(move || cx.emit(EditorEvent::ToggleExpand))
-                .into_element()
-        }))
-        .child(overflow)
-        .child(save)
-        .child(dynamic(move || {
-            if !docked() {
-                return view().into_element();
-            }
-            let close = close.clone();
-            icon_button()
-                .icon(Lucide::X)
-                .accessible("Close")
-                .variant(Variant::Ghost)
-                .on_press(close)
-                .into_element()
-        }))
+        .child(view().flex_1());
+    // A diagram has one view, so the switch would do nothing but push Close to a second line.
+    if props.diagram.get_untracked().is_none() {
+        row = row.child(modes);
+    }
+    row.child(
+        icon_button()
+            .icon(Lucide::Info)
+            .accessible("Card info")
+            .variant(Variant::Ghost)
+            .on_press(move || cx.emit(EditorEvent::ToggleInfo)),
+    )
+    .child(dynamic(move || {
+        let full = presentation.get() == EditorPresentation::FullScreen;
+        icon_button()
+            .icon(if full {
+                Lucide::Minimize2
+            } else {
+                Lucide::Maximize2
+            })
+            .accessible(if full { "Shrink" } else { "Expand" })
+            .variant(Variant::Ghost)
+            .on_press(move || cx.emit(EditorEvent::ToggleExpand))
+            .into_element()
+    }))
+    .child(overflow)
+    .child(save)
+    .child(dynamic(move || {
+        if !docked() {
+            return view().into_element();
+        }
+        let close = close.clone();
+        icon_button()
+            .icon(Lucide::X)
+            .accessible("Close")
+            .variant(Variant::Ghost)
+            .on_press(close)
+            .into_element()
+    }))
 }
 
 /// A toolbar button: small, and as wide as its label.

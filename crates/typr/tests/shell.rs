@@ -554,8 +554,14 @@ fn open_diagram(app: &mut Headless) -> Result<(), String> {
 #[test]
 fn a_short_windows_diagram_modal_stacks_its_controls_and_scrolls_to_clear() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
-    for (width, height) in [(720.0, 520.0), (1200.0, 620.0)] {
-        let root = diagram_on_disk(&format!("diagram-short-{width}"));
+    for (width, height, expanded) in [
+        (720.0, 520.0, false),
+        (1200.0, 620.0, false),
+        (720.0, 520.0, true),
+    ] {
+        let case = format!("{width}x{height} expanded={expanded}");
+        let root = diagram_on_disk(&format!("diagram-short-{width}-{expanded}"));
+        add_masks(&root);
         unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
         let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
         app.set_viewport(Size {
@@ -563,10 +569,24 @@ fn a_short_windows_diagram_modal_stacks_its_controls_and_scrolls_to_clear() -> R
             height: px(height),
         })?;
         open_diagram(&mut app)?;
+        if expanded {
+            app.press("role:button[Expand]")?;
+            app.wait_for("role:button[Shrink]")?;
+        }
         app.settle();
+        let middle = |selector: &str| -> Result<f32, String> {
+            let at = app.screen().layout(selector)?.ok_or("missing")?.bounds;
+            Ok(at.origin.y.0 + at.size.height.0 / 2.0)
+        };
+        assert_eq!(
+            middle("role:button[Close]")?,
+            middle("role:combobox[Deck]")?,
+            "Close wrapped at {case}"
+        );
         let names = [
             "label:the picture",
             "text:the cell >> nth=0",
+            "role:button[Group 1, mask 1 of 1]",
             "role:button[Add mask]",
             "role:button[Merge group]",
             "role:button[Remove group]",
@@ -582,7 +602,7 @@ fn a_short_windows_diagram_modal_stacks_its_controls_and_scrolls_to_clear() -> R
             for b in &boxes[i + 1..] {
                 assert!(
                     a.3 <= b.1 || b.3 <= a.1 || a.4 <= b.2 || b.4 <= a.2,
-                    "{} covers {} at {width}x{height}: {a:?} {b:?}",
+                    "{} covers {} at {case}: {a:?} {b:?}",
                     b.0,
                     a.0
                 );
@@ -591,7 +611,8 @@ fn a_short_windows_diagram_modal_stacks_its_controls_and_scrolls_to_clear() -> R
         // A body that fits has nowhere to go and refuses; where Clear ends up is checked below.
         let _ = app.scroll("role:button[Add mask]", px(2000.0));
         app.settle();
-        let card = bounds_of(&app, "dialog-card")?;
+        let frame = if expanded { "work-pane" } else { "dialog-card" };
+        let card = bounds_of(&app, frame)?;
         let clear = app
             .screen()
             .layout("role:button[Clear the diagram…]")?
@@ -599,7 +620,7 @@ fn a_short_windows_diagram_modal_stacks_its_controls_and_scrolls_to_clear() -> R
             .bounds;
         assert!(
             clear.origin.y.0 + clear.size.height.0 <= card.origin.y.0 + card.size.height.0,
-            "Clear is out of reach at {width}x{height}: {clear:?} in {card:?}"
+            "Clear is out of reach at {case}: {clear:?} in {card:?}"
         );
     }
     Ok(())
@@ -653,6 +674,50 @@ fn card_info_opens_in_sight_of_a_scrolled_long_card() -> Result<(), String> {
             && tags.origin.y.0 < card.origin.y.0 + card.size.height.0,
         "the drawer opened out of sight: {tags:?} in {card:?}"
     );
+    Ok(())
+}
+
+fn add_masks(root: &std::path::Path) {
+    let db = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();
+    let card = db.snapshot().unwrap().cards[0].id;
+    // Enough that their buttons wrap to a second row in the narrow expanded editor.
+    for x in [0.0, 0.25, 0.5, 0.75] {
+        db.apply(
+            &typr_core::store::Command::AddMask {
+                card,
+                group: None,
+                rect: typr_core::model::MaskRect::new(x, 0.2, 0.2, 0.2),
+            },
+            0,
+        )
+        .unwrap();
+    }
+}
+
+#[test]
+fn escape_leaves_the_expanded_diagram_editor_once_nothing_else_is_open() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = diagram_on_disk("diagram-expanded-escape");
+    let mut app = open_desktop_library(&root);
+    open_diagram(&mut app)?;
+    app.press("role:button[Expand]")?;
+    app.wait_for("role:button[Shrink]")?;
+
+    app.press("role:button[More]")?;
+    app.wait_for("Delete card")?;
+    app.press_key("escape")?;
+    app.wait_for_gone("Delete card", FIVE)?;
+    app.wait_for("role:button[Shrink]")?;
+
+    app.press("role:button[Clear the diagram…]")?;
+    app.wait_for("Clear this diagram?")?;
+    app.press_key("escape")?;
+    app.wait_for_gone("Clear this diagram?", FIVE)?;
+    app.wait_for("role:button[Shrink]")?;
+
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    app.press_key("escape")?;
+    app.wait_for_gone("role:button[Add mask]", FIVE)?;
     Ok(())
 }
 
