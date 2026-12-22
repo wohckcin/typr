@@ -1751,6 +1751,12 @@ fn InkedDiagram() -> impl IntoElement {
     view()
         .child(text("ref-ink").text_color(typr::ui::tokens::foreground))
         .child(text("ref-on-selection").text_color(typr::ui::tokens::selection_foreground))
+        .child(
+            view()
+                .test_id("ref-page")
+                .bg(typr::ui::tokens::background)
+                .child(text("page")),
+        )
         .child(editor().saved("").diagram(diagram))
 }
 
@@ -1764,5 +1770,20 @@ fn a_diagrams_caption_and_group_labels_use_the_foreground_token() -> Result<(), 
     for name in ["text:the cat", "text:group 1"] {
         assert_eq!(app.screen().span_style(name)?.color.0, ink, "{name}");
     }
+    // A cover is see-through, so its label brings the page's color with it over any picture.
+    let fill = |id| {
+        let style = app.screen().view_style(id).map_err(|e| e.to_string())?;
+        Ok::<_, String>(style.and_then(|s| s.background_color))
+    };
+    let page = fill("id:ref-page")?;
+    assert!(page.is_some());
+    assert_eq!(fill("id:mask-label")?, page);
+    // A picked cover is filled with the selection color, which its label must show against.
+    app.press("role:button[Group 1, mask 1 of 1]")?;
+    app.settle();
+    assert_eq!(
+        app.screen().span_style("text:group 1")?.color.0,
+        app.screen().span_style("text:ref-on-selection")?.color.0
+    );
     Ok(())
 }

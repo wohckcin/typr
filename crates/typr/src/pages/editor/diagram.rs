@@ -186,12 +186,23 @@ pub fn diagram_pane(
                         .border_color(tokens::background)
                 }))
                 .child(
-                    text(move || format!("group {}", cover().group))
-                        .text_xs()
-                        .text_color(move || match picked.get() == Some(key) {
-                            true => tokens::selection_foreground(),
-                            false => tokens::foreground(),
-                        }),
+                    // Over a see-through cover the label needs a ground of its own, or the picture
+                    // decides whether it can be read.
+                    view()
+                        .self_start()
+                        .test_id("mask-label")
+                        .bg(move || match picked.get() == Some(key) {
+                            true => tokens::selection(),
+                            false => tokens::background(),
+                        })
+                        .child(
+                            text(move || format!("group {}", cover().group))
+                                .text_xs()
+                                .text_color(move || match picked.get() == Some(key) {
+                                    true => tokens::selection_foreground(),
+                                    false => tokens::foreground(),
+                                }),
+                        ),
                 )
         },
     );
