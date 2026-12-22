@@ -81,7 +81,12 @@ pub fn plain(markdown: &str) -> String {
             rest = after;
             continue;
         };
-        let Some((_, used)) = destination::read(&after[close + 2..]) else {
+        let tail = &after[close + 2..];
+        // What `read` refuses, such as a title after `<...>`, still ends at the first `)`.
+        let Some(used) = destination::read(tail)
+            .map(|(_, used)| used)
+            .or_else(|| tail.find(')').map(|at| at + 1))
+        else {
             out.push_str(&rest[at..at + 2]);
             rest = after;
             continue;
@@ -210,6 +215,8 @@ mod tests {
         assert_eq!(plain("see ![the cat](cat.png) here"), "see the cat here");
         assert_eq!(plain("![](<my cat (1).png>)"), "");
         assert_eq!(plain("![a](cat(1).png) b"), "a b");
+        assert_eq!(plain("![a](<x y.png> \"t\") b"), "a b");
+        assert_eq!(plain("![a](x.png 'a (t)') b"), "a b");
     }
 
     #[test]

@@ -341,6 +341,58 @@ fn jump_to_finds_a_card_by_its_back() -> Result<(), String> {
     Ok(())
 }
 
+#[component]
+fn ScriptsProbe() -> impl IntoElement {
+    typr::ui::tokens::install();
+    typr::ui::dialog::dialog_flush(signal(true), typr::ui::tokens::jump_to_max_width(), || {
+        let mut card = CardSummary::default();
+        card.id = 1;
+        card.deck = 1;
+        card.markdown =
+            "Songs\n---\nsecond line\nla canción\n한국어\nがっこう\nthe **cell** {{wall}}s"
+                .to_owned();
+        card.search_text = folded(&card.markdown);
+        let mut diagram = CardSummary::default();
+        diagram.id = 2;
+        diagram.deck = 1;
+        diagram.kind = CardKind::Diagram;
+        diagram.caption = Some("Plan\nthe señal".to_owned());
+        let mut snapshot = Snapshot::default();
+        snapshot.decks = vec![Deck::new(1, "Café")];
+        snapshot.cards = vec![card, diagram];
+        jump_to_page(jump_items(&snapshot, Surface::Library), |_| {}, || {})
+    })
+}
+
+#[test]
+fn jump_to_finds_what_is_read_however_it_is_typed() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<ScriptsProbe>())).unwrap();
+    app.first_render()?;
+    app.set_viewport(typr::ui::tokens::window_size())?;
+    app.wait_for("Songs")?;
+    // Each query with the row only it lists; "Commands" rows never hold these words.
+    for (query, found) in [
+        ("canción", "Songs"),
+        ("CANCION", "Songs"),
+        ("한국어", "Songs"),
+        ("がっこう", "Songs"),
+        ("the cell walls", "Songs"),
+        ("señal", "Plan"),
+        ("senal", "Plan"),
+        ("café", "Café"),
+        ("cafe", "Café"),
+    ] {
+        app.type_text("label:Jump to", query)?;
+        app.wait_for(found).map_err(|e| format!("{query}: {e}"))?;
+        assert!(!app.screen().shows("Settings"), "{query} filters");
+        app.clear("label:Jump to")?;
+        app.wait_for("Settings")?;
+    }
+    app.type_text("label:Jump to", "nothing holds this")?;
+    app.wait_for("No matches")?;
+    Ok(())
+}
+
 // The table is a const, so a rebinding is a table edit; what a test can pin is that the hint is
 // the table's chord and not a literal written on the page.
 #[test]

@@ -1,11 +1,15 @@
 //! The Jump-to modal's list: `nsh_base::command` with a borderless search bar, group headers, a
 //! second line for a card, and a footer that names the keys.
 
+use std::rc::Rc;
+
 use nsh_base::CommandGroup;
 use nsh_base::command as base_command;
 use nsh_core::element::{Prop, StyleRefinement};
 use nsh_core::prelude::*;
 use nsh_icon_lucide::Lucide;
+use typr_core::content::{embed, hidden};
+use typr_core::model::folded;
 
 use crate::ui::command::{CommandAction, CommandEntry, CommandEvent, CommandItem};
 use crate::ui::icons::{self, IconSize};
@@ -70,11 +74,64 @@ fn footer() -> impl IntoElement {
         .child(hint("Esc", "Close"))
 }
 
+/// What a query can match of `item`: its words folded as search folds them, and, where they hold
+/// markdown, again as they are read.
+fn haystack(item: &CommandItem) -> String {
+    let mut out = String::new();
+    for word in std::iter::once(&item.label).chain(&item.keywords) {
+        let word = folded(word);
+        out.push_str(&word);
+        out.push('\n');
+        if word.contains(['*', '`', '#']) || word.contains("{{") || word.contains("[[") {
+            let shown = hidden::shown(&word, &hidden::shape(&word));
+            out.push_str(&embed::plain(&shown).replace("[[", "").replace("]]", ""));
+            out.push('\n');
+        }
+    }
+    out
+}
+
 /// A searchable list of decks, cards and commands over `nsh_base::command`, for a flush dialog.
 #[component]
 pub fn JumpTo(props: JumpToProps, cx: Scope<CommandEvent>) -> impl IntoElement {
+    // The list lower-cases a query and nothing more, so the filtering is done here.
+    let query = signal(String::new());
+    // Built once, at the first character typed, so opening does not pay for it.
+    let searching = signal(false);
+    let haystacks = computed(move || {
+        searching.get().then(|| {
+            props
+                .items
+                .with(|items| Rc::new(items.iter().map(haystack).collect::<Vec<_>>()))
+        })
+    });
+    let found = computed(move || {
+        let needle = folded(query.get().trim());
+        let haystacks = haystacks.get();
+        props.items.with(|items| {
+            items
+                .iter()
+                .enumerate()
+                .filter(|(at, _)| haystacks.as_ref().is_none_or(|h| h[*at].contains(&needle)))
+                .map(|(_, item)| {
+                    // A row draws the first keyword alone; the rest only feed the search.
+                    let mut item = item.clone();
+                    item.keywords.truncate(1);
+                    item
+                })
+                .collect::<Vec<_>>()
+        })
+    });
     base_command()
-        .items(move || props.items.get())
+        .items(move || found.get())
+        .filterable(false)
+        .query(move || Some(query.get().into()))
+        .on_query_change(move |typed: &SharedString| {
+            if !typed.trim().is_empty() {
+                searching.set(true);
+            }
+            query.set(typed.to_string());
+        })
         .placeholder(move || props.placeholder.get())
         .auto_focus(true)
         .accessibility_label("Jump to")

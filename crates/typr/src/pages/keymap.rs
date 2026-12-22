@@ -305,8 +305,13 @@ pub fn jump_items(snapshot: &Snapshot, surface: Surface) -> Vec<CommandItem> {
     let cards = ViewSpec::default().cards(snapshot).into_iter().map(|card| {
         let (label, second) = card_lines(card);
         // The row draws the first keyword as its second line; the whole card only feeds the search.
+        // A diagram has no search text: its caption is what is read on it.
+        let whole = match card.kind {
+            CardKind::Diagram => card.caption.clone().unwrap_or_default(),
+            CardKind::Text => card.search_text.clone(),
+        };
         CommandItem::new(format!("card:{}", card.id), label)
-            .keywords([second, card.search_text.clone()])
+            .keywords([second, whole])
             .group("Cards")
     });
     let commands = items(surface)

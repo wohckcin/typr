@@ -52,6 +52,10 @@ pub(crate) fn weight_text(weights: &[f64]) -> String {
 
 /// The form search and tag matching compare in: no case, no accents.
 pub fn folded(text: &str) -> String {
+    // ASCII holds no accent to take apart, and most card text is ASCII.
+    if text.is_ascii() {
+        return text.to_ascii_lowercase();
+    }
     text.nfd()
         .filter(|character| !is_combining_mark(*character))
         .flat_map(char::to_lowercase)
