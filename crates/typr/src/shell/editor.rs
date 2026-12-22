@@ -47,6 +47,30 @@ fn unsaved(
         || card.template.is_some() && rows.is_some_and(|(_, rows)| *rows != card.fields)
 }
 
+/// What an editor shows of the library: its card, the decks the card can move to, whether the card
+/// is asked both ways, and the preview's text size.
+type Shown = (CardSummary, Vec<DeckChoice>, bool, u32);
+
+/// What an editor reads once: the template's text with its field names, and the diagram.
+type Frame = (Option<(String, Vec<String>)>, Option<Diagram>);
+
+fn frame_of(card: &CardSummary) -> Frame {
+    let names = || card.fields.iter().map(|(name, _)| name.clone()).collect();
+    let template = card.template.as_ref().map(|text| (text.clone(), names()));
+    let diagram = (card.kind == CardKind::Diagram).then(|| Diagram {
+        image: card.image.clone().unwrap_or_default(),
+        caption: card.caption.clone().unwrap_or_default(),
+        rows: card.masks.iter().map(Cover::of).collect(),
+    });
+    (template, diagram)
+}
+
+fn template_fields(rows: &[(String, String)]) -> Vec<TemplateField> {
+    rows.iter()
+        .map(|(name, value)| TemplateField::new(name.clone(), value.clone()))
+        .collect()
+}
+
 /// A history row as the drawer shows it.
 fn record_of(row: &ReviewRow) -> Record {
     let due = row
@@ -424,7 +448,7 @@ impl EditorController {
         );
     }
 
-    /// A card opens as a modal with no unsaved field values and no save carried over.
+    /// A card opens as a modal with no save carried over.
     fn reset_view(&self) {
         self.save_error.set(None);
         self.save_in_flight.set(false);
@@ -432,8 +456,6 @@ impl EditorController {
         self.save_number.set(self.save_number.get() + 1);
         self.editor_modal_open.set(false);
         self.presentation.set(EditorPresentation::Modal);
-        *self.fields.borrow_mut() = None;
-        self.draft_version.update(|v| *v += 1);
         // The draft is now another card's, so the inline editor loads its own again.
         self.inline_asked.set(None);
         self.bridge.rearm_draft_notice();
@@ -463,8 +485,7 @@ impl EditorController {
         }
         self.reset_view();
         self.history.set(Vec::new());
-        *self.draft.borrow_mut() = None;
-        self.draft_version.update(|v| *v += 1);
+        self.hold(id, None, None);
         self.screen.set(Screen::Editor(id));
     }
 
@@ -513,7 +534,7 @@ impl EditorController {
         if !inline && !self.save_in_flight.get_untracked() {
             self.navigator.stayed();
         }
-        let found = self.snapshot_signal.with(|snapshot| {
+        let find = move |snapshot: &Snapshot| -> Option<Shown> {
             let card = snapshot
                 .cards
                 .iter()
@@ -533,56 +554,62 @@ impl EditorController {
                 both_ways(snapshot, card),
                 snapshot.settings.preview_font_size,
             ))
+        };
+        let snapshot_signal = self.snapshot_signal;
+        // Only these build the editor again. It follows everything else in place, so a save or any
+        // other write leaves the keyboard and the caret where they are.
+        let frame = computed(move || {
+            snapshot_signal.with(|snapshot| find(snapshot).map(|(card, ..)| frame_of(&card)))
         });
-        let Some((card, decks, reversed, preview_font_size)) = found else {
+        let (Some((_, diagram)), Some(first)) = (frame.get(), snapshot_signal.with_untracked(find))
+        else {
             // The card went away under the editor. The effect above moves the screen back; until
             // that runs, show the library rather than nothing.
             return fallback();
         };
-        let template = card.template.as_ref().map(|text| Template {
-            text: text.clone(),
-            fields: card
-                .fields
-                .iter()
-                .map(|(name, value)| TemplateField {
-                    name: name.clone(),
-                    value: value.clone(),
-                    computed: false,
+        let templated = first.0.template.is_some();
+        let last = RefCell::new(first);
+        let shown = computed(move || {
+            if let Some(now) = snapshot_signal.with(find) {
+                last.replace(now);
+            }
+            last.borrow().clone()
+        });
+        let template = move || {
+            shown.with(|(card, ..)| {
+                card.template.as_ref().map(|text| Template {
+                    text: text.clone(),
+                    fields: template_fields(&card.fields),
+                    deck: None,
                 })
-                .collect(),
-            deck: None,
-        });
-        let diagram = (card.kind == CardKind::Diagram).then(|| Diagram {
-            image: card.image.clone().unwrap_or_default(),
-            caption: card.caption.clone().unwrap_or_default(),
-            rows: card.masks.iter().map(Cover::of).collect(),
-        });
-        let draft = self.draft.borrow().clone().filter(|(card, _)| *card == id);
+            })
+        };
+        let draft_version = self.draft_version;
+        let draft = {
+            let held = Rc::clone(&self.draft);
+            move || {
+                draft_version.get();
+                let held = held.borrow();
+                let (_, text) = held.as_ref().filter(|(card, _)| *card == id)?;
+                Some(SharedString::from(text.clone()))
+            }
+        };
+        let fields_draft = {
+            let held = Rc::clone(&self.fields);
+            move || {
+                draft_version.get();
+                let held = held.borrow();
+                let (_, rows) = held.as_ref().filter(|(card, _)| templated && *card == id)?;
+                Some(template_fields(rows))
+            }
+        };
         let send_save = self.save_dispatcher(id);
         let save_error = self.save_error;
-        let fields_draft = self
-            .fields
-            .borrow()
-            .clone()
-            .filter(|(draft, _)| *draft == id && card.template.is_some())
-            .map(|(_, rows)| {
-                rows.into_iter()
-                    .map(|(name, value)| TemplateField::new(name, value))
-                    .collect::<Vec<_>>()
-            });
         let (presentation, mode, info_open) = (self.presentation, self.mode, self.info_open);
         let history = self.history;
         let link = |card: &typr_core::model::CardRef| CardRef {
             id: card.id,
             name: card.name.clone(),
-        };
-        let details = Inspector {
-            tags: card.tags.clone(),
-            pinned: card.pinned,
-            reverse: card.reverse,
-            references: card.references.iter().map(link).collect(),
-            backlinks: card.backlinks.iter().map(link).collect(),
-            history: Vec::new(),
         };
         let opener = self.clone();
         let expander = self.clone();
@@ -598,23 +625,31 @@ impl EditorController {
                 presentation.get_untracked()
             })
             .mode(mode.get_untracked())
-            .decks(decks)
-            .deck(Some(card.deck))
-            .pinned(card.pinned)
-            .reversed(reversed)
+            .decks(move || shown.with(|(_, decks, ..)| decks.clone()))
+            .deck(move || shown.with(|(card, ..)| Some(card.deck)))
+            .pinned(move || shown.with(|(card, ..)| card.pinned))
+            .reversed(move || shown.with(|(_, _, reversed, _)| *reversed))
             .info_open(move || info_open.get())
             .inspector(move || {
-                let mut shown = details.clone();
                 // Only this card's rows: the last card's may still be in the signal.
-                shown.history = history.with(|rows| {
+                let history = history.with(|rows| {
                     rows.iter()
                         .filter(|row| row.card == id)
                         .map(record_of)
                         .collect()
                 });
-                Some(shown)
+                shown.with(|(card, ..)| {
+                    Some(Inspector {
+                        tags: card.tags.clone(),
+                        pinned: card.pinned,
+                        reverse: card.reverse,
+                        references: card.references.iter().map(link).collect(),
+                        backlinks: card.backlinks.iter().map(link).collect(),
+                        history,
+                    })
+                })
             })
-            .preview_font_size(preview_font_size)
+            .preview_font_size(move || shown.with(|(.., size)| *size))
             .fields_draft(fields_draft)
             .leave_request(move || leave_request.get() - answered)
             .blocked(self.overlay_open)
@@ -717,8 +752,8 @@ impl EditorController {
                     );
                 }
             })
-            .saved(card.markdown.clone())
-            .draft(draft.map(|(_, text)| SharedString::from(text)))
+            .saved(move || shown.with(|(card, ..)| SharedString::from(card.markdown.clone())))
+            .draft(draft)
             .template(template)
             .diagram(diagram)
             .attachments(self.attachments.to_string_lossy().to_string())

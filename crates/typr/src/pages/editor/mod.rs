@@ -143,13 +143,15 @@ pub fn preview_of(side: &str) -> String {
     }
 }
 
-/// What the editor opens with: the card as the store has it.
+/// What the editor shows: the card as the store has it, and what was typed since. The text, the
+/// fields' values and the card's details are followed; the template's text, its field names and the
+/// diagram are read once, so a caller builds the editor again when one of them changes.
 #[derive(Clone, PartialEq, Props)]
 #[non_exhaustive]
 pub struct EditorProps {
     /// The card's text as last saved.
     pub saved: Prop<SharedString>,
-    /// The text typed since, when a draft was stored.
+    /// The text typed since, when a draft is held.
     pub draft: Prop<Option<SharedString>>,
     /// The template in force, when the card fills one.
     #[prop(default)]
@@ -210,7 +212,7 @@ pub struct EditorProps {
 /// unsaved work. Every change leaves as an [`EditorEvent`]; what no one listens for is dropped.
 #[component]
 pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
-    let saved_text = props.saved.get_untracked().to_string();
+    let saved = props.saved;
     let template = props.template.get_untracked();
     let diagram = props.diagram.get_untracked();
     let root: std::rc::Rc<PathBuf> =
@@ -271,45 +273,64 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
     let asking = signal(false);
     let resetting = signal(false);
     track_modal_state(asking, resetting, cx);
-    // Discarding is the one answer that lets the stored draft go.
-    let draft = signal(
-        props
-            .draft
-            .get_untracked()
-            .map(|text| text.to_string())
-            .unwrap_or_else(|| saved_text.clone()),
-    );
-    let saved = signal(saved_text);
+    // The caller holds what is typed and lets go of it once it is saved, so the text and the fields
+    // follow the caller. While the user types the two are equal and nothing under the caret moves.
+    let (typed_text, typed_fields) = (props.draft, props.fields_draft);
+    let held_text = move || typed_text.get().unwrap_or_else(|| saved.get()).to_string();
+    let draft = signal(untracked(held_text));
+    effect(move || {
+        let held = held_text();
+        if draft.with_untracked(|shown| *shown != held) {
+            draft.set(held);
+        }
+    });
     let preview_template = template.clone();
     let table_template = template;
-    let stored_fields = table_template
-        .as_ref()
-        .map(|template| {
-            template
-                .fields
-                .iter()
-                .filter(|field| !field.computed)
-                .map(|field| (field.name.clone(), field.value.clone()))
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
-    // Values typed before a remount come back from the caller and count as unsaved.
-    let opened_fields = signal(stored_fields.clone());
-    let fields = signal(
-        props
-            .fields_draft
-            .get_untracked()
+    let template_now = props.template;
+    let saved_fields = computed(move || {
+        template_now
+            .get()
+            .map(|template| {
+                template
+                    .fields
+                    .into_iter()
+                    .filter(|field| !field.computed)
+                    .map(|field| (field.name, field.value))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default()
+    });
+    let held_fields = move || {
+        typed_fields
+            .get()
             .map(|rows| rows.into_iter().map(|row| (row.name, row.value)).collect())
-            .unwrap_or(stored_fields),
-    );
+            .unwrap_or_else(|| saved_fields.get())
+    };
+    let fields = signal(untracked(held_fields));
+    // Bumped when the values change other than by typing, which draws the table again.
+    let refilled = signal(0_u32);
+    effect(move || {
+        let held = held_fields();
+        if fields.with_untracked(|shown| *shown != held) {
+            fields.set(held);
+            refilled.update(|count| *count += 1);
+        }
+    });
     let attach_error = signal(None::<SharedString>);
     let save_error = props.save_error;
     let templated = table_template.is_some();
     // Leaving asks first only when the draft or a field differs from what was saved.
     let dirty = move || {
-        draft.with(|d| saved.with(|s| d != s))
-            || fields.with(|now| opened_fields.with(|opened| now != opened))
+        draft.with(|d| saved.with(|s| d.as_str() != s.as_str()))
+            || fields.with(|now| saved_fields.with(|saved| now != saved))
     };
+    // A save that ends under the open question has answered it.
+    effect(move || {
+        if !dirty() && asking.get_untracked() {
+            asking.set(false);
+            cx.emit(EditorEvent::Leave);
+        }
+    });
     // A templated card's text is rendered from its fields, so its fields are what Save writes.
     let emit_save = move || {
         if templated {
@@ -543,6 +564,7 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
             // The field table is the card's own only when a template is in force. It opens on the
             // values held now, so a mode switch or a remount keeps what was typed.
             Some(template) => {
+                refilled.get();
                 let held = fields.get_untracked();
                 let rows = template
                     .fields

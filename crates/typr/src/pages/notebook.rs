@@ -33,20 +33,24 @@ pub fn notebook(
     let editing = signal(None::<Id>);
     let insert: Rc<dyn Fn(Id, bool)> = Rc::new(on_insert);
     let step: Rc<dyn Fn(Id, bool)> = Rc::new(on_move);
-    scroll().flex_1().child(dynamic(move || {
-        let mut stack = view().w_full().items_center().gap_4().p_4();
-        for card in cards.get() {
-            stack = stack.child(note(
+    // Keyed, so a write to one card leaves the editor open in another note, or in its own, alone.
+    let notes = each(
+        cards,
+        |card: &CardSummary| card.id,
+        move |card, _| {
+            note(
                 card,
                 chosen,
                 editing,
                 inline.clone(),
                 insert.clone(),
                 step.clone(),
-            ));
-        }
-        stack
-    }))
+            )
+        },
+    );
+    scroll()
+        .flex_1()
+        .child(view().w_full().items_center().gap_4().p_4().child(notes))
 }
 
 /// A card's sides as read-only text, a line between each.
@@ -64,14 +68,14 @@ pub fn sides_view(markdown: &str) -> View {
 /// One note. Its actions and the divider under it show while the pointer or the keyboard is on it,
 /// but stay in the tree so Tab and a screen reader reach them.
 fn note(
-    card: CardSummary,
+    card: ReadSignal<CardSummary>,
     chosen: Signal<Option<Id>>,
     editing: Signal<Option<Id>>,
     inline: impl Fn(Id) -> AnyElement + 'static,
     insert: Rc<dyn Fn(Id, bool)>,
     step: Rc<dyn Fn(Id, bool)>,
 ) -> impl IntoElement {
-    let id = card.id;
+    let id = card.with_untracked(|card| card.id);
     let hovered = signal(false);
     let is_chosen = move || chosen.get() == Some(id);
     let shown = move || {
@@ -81,12 +85,14 @@ fn note(
             0.0_f32
         }
     };
-    let markdown = card.markdown;
+    let markdown = computed(move || card.with(|card| card.markdown.clone()));
     let body = dynamic(move || {
         if editing.get() == Some(id) {
             return view().flex_1().child(inline(id)).into_element();
         }
-        sides_view(&markdown).into_element()
+        markdown
+            .with(|markdown| sides_view(markdown))
+            .into_element()
     });
     let (up, down) = (step.clone(), step);
     // Over the note's top-right corner rather than a row of their own, so a hidden row leaves no
