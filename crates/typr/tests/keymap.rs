@@ -204,7 +204,8 @@ fn jump_items_list_decks_cards_and_commands() {
         .filter_map(|item| item.group.clone())
         .collect();
     let first = |name: &str| groups.iter().position(|group| group == name).unwrap();
-    assert!(first("Decks") < first("Cards") && first("Cards") < first("Commands"));
+    // Commands come before cards: a command's name is not buried under the cards that hold its words.
+    assert!(first("Decks") < first("Commands") && first("Commands") < first("Cards"));
 }
 
 /// The label and second line Jump to gives a card holding `markdown`.
@@ -390,6 +391,46 @@ fn jump_to_finds_what_is_read_however_it_is_typed() -> Result<(), String> {
     }
     app.type_text("label:Jump to", "nothing holds this")?;
     app.wait_for("No matches")?;
+    Ok(())
+}
+
+#[component]
+fn NewCardsProbe() -> impl IntoElement {
+    typr::ui::tokens::install();
+    let ran = signal(String::from("nothing run"));
+    view()
+        .flex_1()
+        .child(text(move || format!("ran={}", ran.get())))
+        .child(typr::ui::dialog::dialog_flush(
+            signal(true),
+            typr::ui::tokens::jump_to_max_width(),
+            move || {
+                let mut card = CardSummary::default();
+                card.id = 1;
+                card.deck = 1;
+                card.markdown = "a new card to learn".to_owned();
+                card.search_text = folded(&card.markdown);
+                let mut snapshot = Snapshot::default();
+                snapshot.decks = vec![Deck::new(1, "Biology")];
+                snapshot.cards = vec![card];
+                jump_to_page(
+                    jump_items(&snapshot, Surface::Library),
+                    move |id| ran.set(id.to_string()),
+                    || {},
+                )
+            },
+        ))
+}
+
+#[test]
+fn return_on_a_command_name_runs_the_command_not_a_card() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<NewCardsProbe>())).unwrap();
+    app.first_render()?;
+    app.set_viewport(typr::ui::tokens::window_size())?;
+    app.type_text("label:Jump to", "new card")?;
+    app.wait_for("a new card to learn")?;
+    app.press_key("enter")?;
+    app.wait_for("ran=cmd:new-card")?;
     Ok(())
 }
 

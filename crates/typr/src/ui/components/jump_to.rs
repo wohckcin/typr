@@ -19,7 +19,7 @@ use crate::ui::{status::keycap, tokens};
 #[derive(Clone, PartialEq, Props)]
 #[non_exhaustive]
 pub struct JumpToProps {
-    /// The items, in order: grouped as `Decks`, `Cards` and `Commands`.
+    /// The items, in order: grouped as `Decks`, `Commands` and `Cards`.
     #[prop(default)]
     pub items: Prop<Vec<CommandItem>>,
     /// Placeholder text in the search field.
@@ -109,7 +109,7 @@ pub fn JumpTo(props: JumpToProps, cx: Scope<CommandEvent>) -> impl IntoElement {
         let needle = folded(query.get().trim());
         let haystacks = haystacks.get();
         props.items.with(|items| {
-            items
+            let mut listed = items
                 .iter()
                 .enumerate()
                 .filter(|(at, _)| haystacks.as_ref().is_none_or(|h| h[*at].contains(&needle)))
@@ -119,7 +119,14 @@ pub fn JumpTo(props: JumpToProps, cx: Scope<CommandEvent>) -> impl IntoElement {
                     item.keywords.truncate(1);
                     item
                 })
-                .collect::<Vec<_>>()
+                .collect::<Vec<_>>();
+            // Return takes the first row: "new card" means New card, not Review new cards.
+            for group in listed.chunk_by_mut(|a, b| a.group == b.group) {
+                if group[0].group.as_deref() == Some("Commands") {
+                    group.sort_by_key(|item| !folded(&item.label).starts_with(&needle));
+                }
+            }
+            listed
         })
     });
     base_command()

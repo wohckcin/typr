@@ -290,7 +290,8 @@ fn card_lines(card: &CardSummary) -> (String, String) {
     )
 }
 
-/// What Jump to lists: the live decks, every live card, then the commands that run.
+/// What Jump to lists: the live decks, the commands that run, then every live card. The commands
+/// come before the cards so that a command's name is not buried under the cards holding its words.
 pub fn jump_items(snapshot: &Snapshot, surface: Surface) -> Vec<CommandItem> {
     let decks = snapshot
         .decks
@@ -323,7 +324,7 @@ pub fn jump_items(snapshot: &Snapshot, surface: Surface) -> Vec<CommandItem> {
             item.id = id.into();
             item
         });
-    decks.chain(cards).chain(commands).collect()
+    decks.chain(commands).chain(cards).collect()
 }
 
 /// The Jump-to list over `items`: `on_run` gets the chosen item's id.
