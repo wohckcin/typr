@@ -56,7 +56,7 @@ fn cells(card: &CardSummary, now_ms: i64) -> Vec<SharedString> {
 
 /// The table over `cards`. A sortable header orders by its column, and again flips the direction; a
 /// press chooses a row and a press on the chosen row opens it with `on_open`. A Shift-press toggles the
-/// row in `picked`: the base table's cells are text, so a row has no checkbox here.
+/// row in `picked`, and a picked row wears a ticked box.
 pub fn table(
     cards: Memo<Vec<CardSummary>>,
     filter: Signal<Filter>,
@@ -105,6 +105,7 @@ pub fn table(
             .row_ids(row_ids)
             .sorted(sorted)
             .selected(move || chosen.get())
+            .picked(move || picked.with(|p| p.iter().copied().collect::<Vec<_>>()))
             .on_row_pressed(move |id: &Id| {
                 if chosen.get_untracked() == Some(*id) {
                     on_open(*id);

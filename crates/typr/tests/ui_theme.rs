@@ -360,6 +360,14 @@ fn check_theme_contrast(json: &str) -> Result<(), String> {
             floor: 4.5,
         },
         ContrastCheck {
+            role: "foreground",
+            surface_name: "secondary (a table's selected row)",
+            base: Base::Background,
+            overlay: Some(theme.secondary),
+            fg: foreground,
+            floor: 4.5,
+        },
+        ContrastCheck {
             role: "muted-foreground",
             surface_name: "background",
             base: Base::Background,

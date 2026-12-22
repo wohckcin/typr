@@ -61,6 +61,12 @@ pub fn selection() -> AdaptiveColor {
     theme().primary
 }
 
+/// The wash of a data table's selected row: a step off the page in both appearances, with body text
+/// still on it.
+pub fn table_selected() -> AdaptiveColor {
+    theme().secondary
+}
+
 /// Text and glyphs drawn on [`selection`].
 pub fn selection_foreground() -> AdaptiveColor {
     theme().primary_foreground

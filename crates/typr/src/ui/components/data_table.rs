@@ -7,13 +7,15 @@ use std::rc::Rc;
 
 use nsh_base::text_view::PartStyle;
 use nsh_base::{
-    DataTable as BaseTable, DataTableColumn, DataTablePress, DataTableRows, DataTableSelection,
-    DataTableSort, DataTableSortDirection, DataTableStyles, data_table as base_table,
+    DataTable as BaseTable, DataTableCell, DataTableColumn, DataTablePress, DataTableRows,
+    DataTableSelection, DataTableSort, DataTableSortDirection, DataTableStyles,
+    data_table as base_table,
 };
 use nsh_core::element::{JsObject, Prop, StyleRefinement};
 use nsh_core::prelude::*;
 use typr_core::model::Id;
 
+use crate::ui::checkbox::checkbox;
 use crate::ui::tokens;
 
 /// A column of a [`DataTable`].
@@ -78,7 +80,7 @@ pub enum DataTableEvent {
     /// A row was pressed, or Enter was pressed on the table's row: its id.
     #[args(id)]
     RowPressed(Id),
-    /// A row was pressed with Shift held: its id.
+    /// A row was pressed with Shift held, or its picked mark was unticked: its id.
     #[args(id)]
     RowShiftPressed(Id),
     /// The table's own keys moved its selection to a row: its id.
@@ -108,6 +110,9 @@ pub struct DataTableProps {
     /// The selected row's id.
     #[prop(default)]
     pub selected: Prop<Option<Id>>,
+    /// The picked rows' ids: each wears a ticked box in its first column.
+    #[prop(default)]
+    pub picked: Prop<Vec<Id>>,
     /// What a screen reader calls the table.
     #[prop(default)]
     pub accessibility_label: Prop<Option<SharedString>>,
@@ -137,8 +142,9 @@ fn styles() -> DataTableStyles {
             .border_color(tokens::border()),
     );
     styles.row_hover = part(StyleRefinement::default().bg(tokens::hover()));
-    // The neutral wash a selected list or tree row wears; the text keeps its colours.
-    styles.row_selected = part(StyleRefinement::default().bg(tokens::row_fill(true)));
+    // A neutral wash; the text keeps its colours. Not the sidebar's selected fill, which in light
+    // is the table's own background.
+    styles.row_selected = part(StyleRefinement::default().bg(tokens::table_selected()));
     styles.cell = part(
         StyleRefinement::default()
             .px_3()
@@ -246,6 +252,33 @@ pub fn DataTable(props: DataTableProps, cx: Scope<DataTableEvent>) -> impl IntoE
         .font_size(tokens::points(14.0))
         .sort(sort)
         .selection(selection)
+        .render_cell(move |cell: &DataTableCell| {
+            let (row, first, words) = (cell.row, cell.column == 0, cell.text.clone());
+            let id = move || id_at(row);
+            let is_picked =
+                move || first && id().is_some_and(|id| props.picked.with(|p| p.contains(&id)));
+            let name: SharedString = format!("Select {words}").into();
+            view()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .w_full()
+                .h_full()
+                .min_w(px(0.0))
+                .child(when(is_picked, move || {
+                    let name = name.clone();
+                    checkbox()
+                        .compact(true)
+                        .label(name)
+                        .checked(true)
+                        .on_change(move |_: &bool| {
+                            if let Some(id) = id() {
+                                cx.emit(DataTableEvent::RowShiftPressed(id));
+                            }
+                        })
+                }))
+                .child(text(words).number_of_lines(1).flex_1().min_w(px(0.0)))
+        })
         .column_selectable(false)
         .movable_columns(false)
         .accessibility_label(move || props.accessibility_label.get())
