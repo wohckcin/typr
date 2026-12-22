@@ -227,6 +227,7 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
     let mode = signal(props.mode.get_untracked());
     let leave_request = props.leave_request;
     let seen_request = std::cell::Cell::new(0);
+    let modal = props.presentation.get_untracked() == EditorPresentation::Modal;
     if let Some(diagram) = diagram {
         // The masks are followed in place, so a stored step keeps the keyboard on its mask.
         let live = props.diagram;
@@ -243,14 +244,14 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
         let asking_clear = signal(false);
         let resetting = signal(false);
         track_modal_state(asking_clear, resetting, cx);
-        return view()
-            .flex_1()
+        return framed(modal)
             .p_4()
             .gap_2()
             .child(header(&props, cx, mode, view(), view(), move || {
                 cx.emit(EditorEvent::Leave)
             }))
-            .child(
+            .child(below_header(
+                modal,
                 view()
                     .flex_1()
                     .flex_row()
@@ -274,7 +275,7 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
                         move |id| cx.emit(EditorEvent::OpenCard(id)),
                         cx,
                     )),
-            )
+            ))
             .child(clear_question(asking_clear, move || {
                 cx.emit(EditorEvent::ClearDiagram);
             }))
@@ -433,11 +434,8 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
     let preview_size = props.preview_font_size;
     // The source is half the panes' width, re-derived on every layout until the user drags the
     // edge; `placed` is the last width set here, so a different value is the user's.
-    // Starts near its settled width: a narrower first layout wraps the toolbar, and the macOS dialog
-    // keeps the scroll that reveals the source in that taller frame, hiding the header's padding.
-    let first_width = tokens::points(tokens::editor_modal_width().0 / 2.0);
-    let split_width = signal(first_width);
-    let placed = signal(first_width);
+    let split_width = signal(tokens::editor_split_min_width());
+    let placed = signal(tokens::editor_split_min_width());
     let dragged = signal(false);
     // Typed at the caret; an editor that is not mounted gets the text on a new line instead.
     let insert = move |text: &str| {
@@ -691,8 +689,7 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
             }))
         }
     };
-    view()
-        .flex_1()
+    framed(modal)
         .gap_3()
         .p_4()
         // The header sits above both columns, so nothing the columns draw can cover the way back.
@@ -723,7 +720,8 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
             // The way back, reachable without a key: it asks what the key asks.
             request_leave,
         ))
-        .child(
+        .child(below_header(
+            modal,
             view()
                 .flex_1()
                 .flex_row()
@@ -790,7 +788,7 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
                     move |id| cx.emit(EditorEvent::OpenCard(id)),
                     cx,
                 )),
-        )
+        ))
         .child(leave_decision_with_cancel(
             asking,
             move |answer| match answer {
@@ -808,6 +806,30 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
             },
         ))
         .into_element()
+}
+
+/// The editor's frame. A modal's takes its content's height up to what the dialog leaves it; a page's
+/// fills the page.
+fn framed(modal: bool) -> View {
+    if modal {
+        view().min_h_0().flex_shrink(1.0)
+    } else {
+        view().flex_1()
+    }
+}
+
+/// What sits under the header. Under the modal only this scrolls, so no scroll offset can hide the
+/// header.
+fn below_header(modal: bool, body: impl IntoElement) -> AnyElement {
+    if modal {
+        scroll()
+            .min_h_0()
+            .flex_shrink(1.0)
+            .child(body)
+            .into_element()
+    } else {
+        body.into_element()
+    }
 }
 
 /// Emits `EditorEvent::ModalChange` whenever either editor-local confirmation dialog opens or closes.

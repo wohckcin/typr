@@ -783,9 +783,7 @@ pub fn shell_over(
                             move || dismiss.dismiss(),
                             move || {
                                 let editor = editor.clone();
-                                scroll().child(dynamic(move || {
-                                    editor.render(id, || view().into_element())
-                                }))
+                                dynamic(move || editor.render(id, || view().into_element()))
                             },
                         ))
                         .into_element()

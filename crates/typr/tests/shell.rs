@@ -3827,6 +3827,77 @@ fn escape_off_the_source_asks_once_and_a_second_escape_stays_closed() -> Result<
 }
 
 #[test]
+fn the_modal_editors_header_stays_put_while_its_body_scrolls() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let sentences = "The zebra crosses the plain at dawn. Its stripes confuse the flies that \
+                     follow it. The herd waits by the river for the rest.";
+    let long = format!("# Zebra\n\n{sentences}\n---\n{sentences}");
+    for (name, markdown) in [("long", long.as_str()), ("short", "gato")] {
+        // 720 wide leaves the modal 688; 1200 gives it its full 780.
+        for (width, height) in [(720.0, 520.0), (1200.0, 520.0)] {
+            let root = library_on_disk(&format!("modal-header-{name}-{width}"));
+            let db = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();
+            let id = db.snapshot().unwrap().cards[0].id;
+            db.apply(
+                &typr_core::store::Command::SaveCard {
+                    id,
+                    markdown: markdown.to_owned(),
+                },
+                1,
+            )
+            .unwrap();
+            drop(db);
+            unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
+            let mut app =
+                Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+            app.set_viewport(Size {
+                width: px(width),
+                height: px(height),
+            })?;
+            open_all_cards(&mut app)?;
+            app.wait_for("role:button[New card]")?;
+            app.press_key("down")?;
+            app.press_key("enter")?;
+            app.wait_for("label:Card source")?;
+            app.settle();
+            let y = |app: &Headless, selector: &str| -> Result<f32, String> {
+                Ok(app
+                    .screen()
+                    .layout(selector)?
+                    .ok_or("missing")?
+                    .bounds
+                    .origin
+                    .y
+                    .0)
+            };
+            let before = (
+                y(&app, "role:combobox[Deck]")?,
+                y(&app, "role:button[+ Add side]")?,
+            );
+            // A body that fits has nowhere to go and refuses; the long card's move is checked below.
+            let _ = app.scroll("role:button[+ Add side]", px(2000.0));
+            app.settle();
+            let card = bounds_of(&app, "dialog-card")?.origin.y.0;
+            let after = (
+                y(&app, "role:combobox[Deck]")?,
+                y(&app, "role:button[+ Add side]")?,
+            );
+            let case = format!("{name} card at {width}x{height}");
+            assert!(
+                after.0 - card >= 15.0,
+                "{case}: the header is {}pt under the dialog's top edge",
+                after.0 - card
+            );
+            assert_eq!(after.0, before.0, "{case}: the header scrolled");
+            if name == "long" {
+                assert!(after.1 < before.1, "{case}: the body did not scroll");
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn a_long_card_keeps_the_modal_within_85_percent_of_the_window() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
     let root = library_on_disk("modal-tall");

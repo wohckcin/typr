@@ -159,7 +159,7 @@ pub fn Select(props: SelectProps, cx: Scope<SelectEvent>) -> impl IntoElement {
                 s.transition_all().duration(motion::INSTANT)
             }
         })
-        .item_class("text-foreground focus:bg-primary focus:text-primary-foreground hover:bg-primary hover:text-primary-foreground disabled:opacity-50")
+        .item_class("text-foreground focus:bg-primary focus:text-primary-foreground hover:bg-primary hover:text-primary-foreground disabled:text-disabled-foreground")
         .item_style(|s: StyleRefinement| {
             s.px_2()
                 .py_1()

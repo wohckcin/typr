@@ -851,8 +851,11 @@ fn heatmap_section(
             s.w(tokens::points(width.max(0.0)))
         });
     let narrow_edge = move || snapped_width.get().is_some();
-    for marker in &heatmap.months {
+    // Where the view's left edge is when it opens, along the strip.
+    let opens_at = signal(0.0_f32);
+    for (at, marker) in heatmap.months.iter().enumerate() {
         let col = marker.col;
+        let next = heatmap.months.get(at + 1).map(|m| m.col);
         month_strip = month_strip.child(
             view()
                 .absolute()
@@ -860,9 +863,20 @@ fn heatmap_section(
                 .style_with(move |s| {
                     let (cell, gap) = metrics.get();
                     let left = col as f32 * (cell + gap);
+                    let strip = week_count as f32 * (cell + gap) - gap;
+                    let edge = opens_at.get();
+                    // Two columns hold any month's name.
+                    let room = 2.0 * (cell + gap);
+                    // A label the left edge would cut starts at the edge, or, where the next one is
+                    // too close, ends there.
+                    if left < edge && edge - left < room {
+                        if next.is_none_or(|n| n as f32 * (cell + gap) >= edge + room) {
+                            s.left(tokens::points(edge))
+                        } else {
+                            s.right(tokens::points(strip - edge))
+                        }
                     // A narrow view ends on this week: its label ends with it instead of past it.
-                    if col == last_column && narrow_edge() {
-                        let strip = week_count as f32 * (cell + gap) - gap;
+                    } else if col == last_column && narrow_edge() {
                         s.right(tokens::points(strip - left - cell))
                     } else {
                         s.left(tokens::points(left))
@@ -943,6 +957,7 @@ fn heatmap_section(
             let past = tokens::heatmap_column_offset(last_column + 1).0
                 - tokens::heatmap_cell_gap().0
                 - bounds.size.width.0;
+            opens_at.set(past.max(0.0));
             handle.scroll_to(
                 Point::new(tokens::points(past.max(0.0)), tokens::flush()),
                 false,

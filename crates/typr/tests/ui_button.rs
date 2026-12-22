@@ -1402,6 +1402,12 @@ fn DisabledDashedProbe() -> impl IntoElement {
     typr::ui::tokens::install();
     view()
         .child(text("ref-disabled").text_color(typr::ui::tokens::disabled_foreground))
+        .child(
+            view()
+                .test_id("ref-surface")
+                .size(typr::ui::tokens::points(12.0))
+                .bg(typr::ui::tokens::disabled_surface),
+        )
         .child(dashed_card().label("Add here").disabled(true))
 }
 
@@ -1414,6 +1420,14 @@ fn a_disabled_dashed_card_uses_the_disabled_tokens_not_opacity() -> Result<(), S
         .screen()
         .view_style("role:button[Add here]")?
         .ok_or("no style")?;
+    let surface = app
+        .screen()
+        .view_style("id:ref-surface")?
+        .and_then(|s| s.background_color);
+    assert_eq!(
+        style.background_color, surface,
+        "not on the disabled surface"
+    );
     assert_eq!(style.effective_opacity, 1.0);
     assert_eq!(
         app.screen().span_style("text:Add here")?.color.0,

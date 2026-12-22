@@ -1030,3 +1030,37 @@ fn a_month_label_in_the_last_visible_week_is_not_cut_off() -> Result<(), String>
     );
     Ok(())
 }
+
+/// The view opens at today, so the week before its first one can hold a month label that would
+/// reach in from the left edge.
+#[test]
+fn no_month_label_is_cut_at_the_left_edge_of_a_narrow_view() -> Result<(), String> {
+    for step in 0..12 {
+        let width = 640.0 + 14.0 * step as f32;
+        let mut app = start_probe::<DecemberProbe>(width, 520.0);
+        app.wait_for("id:heatmap-2026-12-02")?;
+        app.settle();
+        let view = app
+            .screen()
+            .layout("id:heatmap-scroll")?
+            .ok_or("missing heatmap-scroll")?
+            .bounds;
+        let heatmap = build_year_heatmap(2026, &[]);
+        for marker in &heatmap.months {
+            let Some(label) = app.screen().layout(&format!("text:{}", marker.label))? else {
+                continue;
+            };
+            let (from, to) = (
+                label.bounds.origin.x.0,
+                label.bounds.origin.x.0 + label.bounds.size.width.0,
+            );
+            assert!(
+                from >= view.origin.x.0 - 0.5 || to <= view.origin.x.0 + 0.5,
+                "{} at {from}..{to} is cut by the left edge {} at width {width}",
+                marker.label,
+                view.origin.x.0
+            );
+        }
+    }
+    Ok(())
+}
