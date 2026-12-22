@@ -56,7 +56,7 @@ impl Db {
                     c.search_text, COUNT(sp.card_id), SUM(sp.card_id IS NOT NULL AND sp.due_at IS NULL), MIN(sp.due_at),
                     c.reverse, c.kind, c.image, c.caption, c.template, c.pinned, c.created_at,
                     (SELECT COUNT(*) FROM review_log r WHERE r.card_id = c.id AND r.phase <> 'learn'),
-                    c.name, c.position
+                    c.name, c.position, c.typed
              FROM card c
              LEFT JOIN studyable_prompt sp ON sp.card_id = c.id
              GROUP BY c.id
@@ -97,6 +97,7 @@ impl Db {
                 // once every deck is in hand.
                 template: row.get(15)?,
                 template_from: None,
+                typed: row.get(21)?,
                 references: Vec::new(),
                 backlinks: Vec::new(),
             })

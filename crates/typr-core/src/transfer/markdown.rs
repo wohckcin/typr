@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use crate::error::StoreError;
 use crate::model::{CardKind, Id, ImportReport};
-use crate::store::{Command, Outcome};
+use crate::store::Outcome;
 
 use super::target::TransferTarget;
 
@@ -101,7 +101,7 @@ pub(crate) fn import(
 
     let mut report = ImportReport::default();
     for markdown in cards {
-        let outcome = db.staged(&Command::CreateCard { deck, markdown }, now_ms)?;
+        let outcome = db.import_text(deck, &markdown, now_ms)?;
         if !matches!(outcome, Outcome::Card(_)) {
             return Err(StoreError::Malformed {
                 path: source.to_path_buf(),

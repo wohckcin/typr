@@ -214,11 +214,11 @@ value as empty text, and SHALL leave a card without a template exactly as its ow
 - **THEN** every field the template names has an input, filled or not, and the source can be selected
   and copied but not typed in
 
-#### Scenario: Kept text gives way to the first filled field
+#### Scenario: Kept text gives way to a changed field
 
-- **WHEN** a card typed before it had a template is opened and none of its fields has a value
-- **THEN** the preview shows the text it was typed with, and saving a filled field replaces that text
-  with the rendered template
+- **WHEN** a card that keeps the text the user wrote is opened under a template
+- **THEN** the preview shows that text, and saving a changed field replaces it with the rendered
+  template
 
 #### Scenario: Text typed before the template is not unsaved work
 

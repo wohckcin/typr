@@ -574,3 +574,43 @@ fn a_card_typed_above_the_first_separator_is_kept() {
     });
     assert_eq!(imported, ["typed\n\nby hand", "exported"]);
 }
+
+#[test]
+fn an_import_into_a_templated_deck_keeps_its_text() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let mut db = open(&dir.path().join("typr.sqlite3"));
+    let deck = deck(&mut db, None, "Spanish");
+    let template = Some("<<Word>>\n---\n<<Meaning>>".to_string());
+    db.apply(&Command::SetDeckTemplate { deck, template }, NOW)
+        .expect("template");
+    let markdown = dir.path().join("cards.md");
+    std::fs::write(&markdown, "uno\n---\none\n\ndos").expect("write");
+    let csv = dir.path().join("cards.csv");
+    let rows = r#"deck,sides,tags,fields,markdown
+Notes,1,[],{},tres
+Notes,1,[],"{""Word"":""""}",cuatro
+Notes,1,[],"{""Word"":""gato"",""Meaning"":""cat""}",cinco
+"#;
+    std::fs::write(&csv, rows).expect("write");
+    let source = markdown;
+    db.apply(&Command::ImportMarkdown { deck, source }, NOW)
+        .expect("markdown");
+    db.apply(&Command::ImportCsv { deck, source: csv }, NOW)
+        .expect("csv");
+
+    let texts = |db: &Db| {
+        let mut cards = db.snapshot().expect("snapshot").cards;
+        cards.sort_by_key(|card| card.id);
+        cards.into_iter().map(|c| c.markdown).collect::<Vec<_>>()
+    };
+    let before = texts(&db);
+    assert_eq!(
+        before,
+        ["uno\n---\none", "dos", "tres", "cuatro", "gato\n---\ncat"],
+        "only a card with field values follows the template"
+    );
+    let name = "Español".to_string();
+    db.apply(&Command::RenameDeck { id: deck, name }, NOW)
+        .expect("rename");
+    assert_eq!(texts(&db), before, "and it stays kept");
+}

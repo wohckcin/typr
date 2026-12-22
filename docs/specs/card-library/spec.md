@@ -184,15 +184,20 @@ moved to the trash and restored, and SHALL search them as part of the card's con
 
 #### Scenario: Text typed by hand is kept under a template
 
-- **WHEN** a card with text and no fields comes under a deck's template, by a move of the card or its
+- **WHEN** a card whose text the user wrote comes under a deck's template, by a move of the card or its
   deck or by setting the template
-- **THEN** it keeps its text, and the template renders it once its fields are filled
+- **THEN** it keeps its text, whatever field values it has stored, and the template renders it once a
+  field is saved
+
+#### Scenario: A card not edited away from its template renders again
+
+- **WHEN** a templated card is moved to a deck with no template and back, and its text was not edited
+- **THEN** it reads as the template renders its fields
 
 #### Scenario: A card made under a template follows it
 
 - **WHEN** a card is created in a deck with a template and the template changes later
-- **THEN** the card has an empty value for each field of the first template and reads as the new one
-  renders
+- **THEN** the card reads as the new one renders
 
 #### Scenario: Search reaches a field value
 

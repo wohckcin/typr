@@ -605,7 +605,7 @@ impl EditorController {
                     text: text.clone(),
                     fields: asked_fields(text, &card.fields),
                     deck: None,
-                    keeps_text: card.fields.is_empty(),
+                    keeps_text: card.typed,
                 })
             })
         };

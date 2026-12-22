@@ -12,6 +12,8 @@ use crate::store::{Command, Outcome};
 pub(crate) trait TransferTarget {
     fn snapshot(&self) -> Result<Snapshot, StoreError>;
     fn staged(&self, command: &Command, now_ms: i64) -> Result<Outcome, StoreError>;
+    /// Create a card that keeps `markdown` even in a deck with a template.
+    fn import_text(&self, deck: Id, markdown: &str, now_ms: i64) -> Result<Outcome, StoreError>;
     fn record_review(
         &self,
         card: Id,

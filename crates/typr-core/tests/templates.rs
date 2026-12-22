@@ -125,11 +125,7 @@ fn a_card_made_under_a_template_follows_a_template_change() {
     for id in [blank, typed] {
         let made = read(&db, id);
         assert_eq!(made.markdown, "Word: \n---\n");
-        assert_eq!(
-            made.fields,
-            pairs(&[("Meaning", ""), ("Word", "")]),
-            "each field of the template is there to fill"
-        );
+        assert_eq!(made.fields, [], "no value until one is filled");
     }
     set_template(&db, deck, Some("Say <<Word>>"));
     for id in [blank, typed] {
@@ -148,4 +144,96 @@ fn a_blank_card_follows_the_template_it_comes_under() {
     assert_eq!(read(&db, id).markdown, "Word: ");
     set_template(&db, spanish, Some("Say <<Word>>"));
     assert_eq!(read(&db, id).markdown, "Say ");
+}
+
+fn save(db: &Db, id: Id, markdown: &str) {
+    let markdown = markdown.to_string();
+    apply(db, Command::SaveCard { id, markdown });
+}
+
+const FILLED: &[(&str, &str)] = &[("Meaning", "cat"), ("Word", "gato")];
+
+#[test]
+fn text_saved_away_from_a_template_is_kept_when_it_returns() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let db = open(&dir);
+    let plain = deck(&db, "Unsorted", None);
+    let spanish = deck(&db, "Spanish", Some(TEMPLATE));
+    let verbs = deck(&db, "Verbs", None);
+    let under = |parent| apply(&db, Command::MoveDeck { id: verbs, parent });
+    under(Some(spanish));
+    type Path<'a> = (&'a str, Id, &'a dyn Fn(Id, bool));
+    let paths: [Path<'_>; 3] = [
+        ("a moved card", spanish, &|id, away| {
+            let deck = if away { plain } else { spanish };
+            apply(&db, Command::MoveCard { id, deck });
+        }),
+        ("a cleared template", spanish, &|_, away| {
+            set_template(&db, spanish, (!away).then_some(TEMPLATE));
+        }),
+        ("a moved deck", verbs, &|_, away| {
+            under((!away).then_some(spanish));
+        }),
+    ];
+    for (path, home, go) in paths {
+        for fields in [&[][..], &[("Word", "")], FILLED] {
+            let id = card(&db, home, "");
+            if !fields.is_empty() {
+                fill(&db, id, fields);
+            }
+            go(id, true);
+            save(&db, id, TYPED);
+            go(id, false);
+            let back = read(&db, id);
+            assert_eq!(back.markdown, TYPED, "{path}, {fields:?}");
+            assert_eq!(back.fields, pairs(fields), "{path}: its fields survive");
+            fill(&db, id, FILLED);
+            assert_eq!(read(&db, id).markdown, "gato\n---\ncat", "{path}");
+        }
+    }
+}
+
+#[test]
+fn a_card_not_edited_away_from_its_template_renders_again() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let db = open(&dir);
+    let plain = deck(&db, "Unsorted", None);
+    let spanish = deck(&db, "Spanish", Some(TEMPLATE));
+    let id = card(&db, spanish, "");
+    fill(&db, id, FILLED);
+    apply(&db, Command::MoveCard { id, deck: plain });
+    assert_eq!(read(&db, id).markdown, "gato\n---\ncat");
+    set_template(&db, spanish, Some("<<Meaning>>: <<Word>>"));
+    apply(&db, Command::MoveCard { id, deck: spanish });
+    assert_eq!(read(&db, id).markdown, "cat: gato");
+}
+
+#[test]
+fn a_template_with_no_fields_of_its_own_is_followed() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let db = open(&dir);
+    let id = deck(&db, "Spanish", Some("from <<Deck>>"));
+    let made = card(&db, id, "");
+    let name = "Español".to_string();
+    apply(&db, Command::RenameDeck { id, name });
+    assert_eq!(read(&db, made).markdown, "from Español");
+}
+
+#[test]
+fn a_trashed_card_comes_back_as_its_template_has_it() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let db = open(&dir);
+    let deck = deck(&db, "Spanish", None);
+    let typed = card(&db, deck, TYPED);
+    let filled = card(&db, deck, "");
+    fill(&db, filled, FILLED);
+    for id in [typed, filled] {
+        apply(&db, Command::TrashCard { id });
+    }
+    set_template(&db, deck, Some(TEMPLATE));
+    for id in [typed, filled] {
+        apply(&db, Command::RestoreCard { id });
+    }
+    assert_eq!(read(&db, typed).markdown, TYPED);
+    assert_eq!(read(&db, filled).markdown, "gato\n---\ncat");
 }

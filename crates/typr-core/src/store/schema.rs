@@ -32,8 +32,19 @@ const FOLDED_NAMES: usize = 14;
 
 /// A view on a deck that is gone points at deck 0, as `delete_deck` leaves it: SQLite hands a
 /// deleted deck's id out again, and the view would open on the deck that got it.
+///
+/// `card.typed` says the text was written by the user and not by a template, which is what keeps it
+/// when a template comes into force. An older file wrote every templated card's text itself.
 const V15: &str = r#"
 UPDATE view SET deck = 0 WHERE deck NOT IN (SELECT id FROM deck);
+ALTER TABLE card ADD COLUMN typed INTEGER NOT NULL DEFAULT 0;
+WITH RECURSIVE templated(id) AS (
+    SELECT id FROM deck WHERE template IS NOT NULL
+    UNION
+    SELECT d.id FROM deck d JOIN templated t ON d.parent_id = t.id
+)
+UPDATE card SET typed = 1
+WHERE template IS NULL AND deck_id NOT IN (SELECT id FROM templated);
 "#;
 
 /// Names by index: the folded form names are compared in, and every name a card's text links to.

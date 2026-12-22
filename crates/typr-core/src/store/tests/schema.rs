@@ -1130,3 +1130,60 @@ fn the_default_weights_are_what_the_migration_wrote() {
         "the migration's literal and the algorithm's constant have drifted apart"
     );
 }
+
+#[test]
+fn an_upgrade_tells_typed_text_from_rendered_text() {
+    let dir = TempDir::new().expect("temp dir");
+    let path = dir.path().join("typr.sqlite3");
+    let mut db = Db::open(&path).expect("open");
+    let set_template = |db: &Db, deck: Id, template: &str| {
+        let template = Some(template.to_string());
+        db.apply(&Command::SetDeckTemplate { deck, template }, 0)
+            .expect("template");
+    };
+    let fill = |db: &Db, card: Id| {
+        let fields = vec![("Word".to_string(), "gato".to_string())];
+        db.apply(&Command::SetFields { card, fields }, 0)
+            .expect("fields");
+    };
+    let plain = deck(&mut db, "Plain");
+    let templated = deck(&mut db, "Templated");
+    set_template(&db, templated, "Word: <<Word>>");
+    let parent = Some(templated);
+    let name = "Child".to_string();
+    let Ok(Outcome::Deck(child)) = db.apply(&Command::CreateDeck { parent, name }, 0) else {
+        panic!("no child deck");
+    };
+    let without_rows = card(&mut db, plain, "by hand");
+    let with_rows = card(&mut db, plain, "by hand too");
+    fill(&db, with_rows);
+    let blank = card(&mut db, child, "");
+    let filled = card(&mut db, templated, "");
+    fill(&db, filled);
+    let own = card(&mut db, plain, "");
+    let template = Some("Own: <<Word>>".to_string());
+    let command = Command::SetCardTemplate {
+        card: own,
+        template,
+        name: None,
+    };
+    db.apply(&command, 0).expect("own template");
+    rewind_for_test(db.connection_for_test(), 14);
+    drop(db);
+
+    let db = Db::open(&path).expect("upgrade");
+    fill(&db, own);
+    for deck in [plain, templated] {
+        set_template(&db, deck, "Say <<Word>>");
+    }
+    let cards = db.snapshot().expect("snapshot").cards;
+    let text = |id| {
+        let card = cards.iter().find(|card| card.id == id).expect("card");
+        card.markdown.as_str()
+    };
+    assert_eq!(text(without_rows), "by hand");
+    assert_eq!(text(with_rows), "by hand too");
+    assert_eq!(text(blank), "Say ");
+    assert_eq!(text(filled), "Say gato");
+    assert_eq!(text(own), "Own: gato");
+}

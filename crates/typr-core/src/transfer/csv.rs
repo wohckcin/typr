@@ -185,14 +185,15 @@ pub(crate) fn import(
 
     let mut report = ImportReport::default();
     for (markdown, tags, fields) in cards {
-        let outcome = db.staged(&Command::CreateCard { deck, markdown }, now_ms)?;
+        let outcome = db.import_text(deck, &markdown, now_ms)?;
         let Outcome::Card(id) = outcome else {
             return Err(StoreError::Malformed {
                 path: source.to_path_buf(),
                 reason: "a card command did not return a card".to_string(),
             });
         };
-        if !fields.is_empty() {
+        // Saving fields hands the text to the template, so blank ones leave it alone.
+        if fields.values().any(|value| !value.is_empty()) {
             db.staged(
                 &Command::SetFields {
                     card: id,

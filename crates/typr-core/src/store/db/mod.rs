@@ -90,7 +90,9 @@ impl Db {
             Command::MaskGroups { card } => Ok(Outcome::MaskGroups(self.mask_groups(*card)?)),
             Command::Masks { card } => Ok(Outcome::Masks(self.masks(*card)?)),
 
-            Command::CreateCard { deck, markdown } => self.create_card(*deck, markdown, now_ms),
+            Command::CreateCard { deck, markdown } => {
+                self.create_card(*deck, markdown, false, now_ms)
+            }
             Command::SaveCard { id, markdown } => self.save_card(*id, markdown, now_ms),
             Command::MoveCard { id, deck } => self.move_card(*id, *deck, now_ms),
             Command::MoveCardTo { card, position } => self.move_card_to(*card, *position),
@@ -199,6 +201,10 @@ impl TransferTarget for Db {
 
     fn staged(&self, command: &Command, now_ms: i64) -> Result<Outcome, StoreError> {
         Db::staged(self, command, now_ms)
+    }
+
+    fn import_text(&self, deck: Id, markdown: &str, now_ms: i64) -> Result<Outcome, StoreError> {
+        self.create_card(deck, markdown, true, now_ms)
     }
 
     fn record_review(

@@ -6424,6 +6424,40 @@ fn filling_a_field_replaces_kept_text() -> Result<(), String> {
     Ok(())
 }
 
+/// The fields of a card can wait behind text typed while it had no template.
+#[test]
+fn kept_text_shows_over_stored_fields_until_one_changes() -> Result<(), String> {
+    use typr_core::store::{Command, Db};
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = fields_on_disk("kept-over-fields");
+    let db = Db::open(&root.join("typr.sqlite3")).unwrap();
+    let cards = db.snapshot().unwrap().cards;
+    let (id, spanish, biology) = (cards[0].id, cards[0].deck, cards[1].deck);
+    let markdown = "gato\n---\nby hand".to_owned();
+    for command in [
+        Command::MoveCard { id, deck: biology },
+        Command::SaveCard { id, markdown },
+        Command::MoveCard { id, deck: spanish },
+    ] {
+        db.apply(&command, 0).unwrap();
+    }
+    drop(db);
+    let mut app = open_gato(&root)?;
+    app.wait_for("text:/^Saved$/")?;
+    assert_eq!(app.screen().input_text("label:Meaning")?, Some("cat"));
+    app.wait_for("id:preview-pane >> text:by hand")?;
+    app.wait_for("Changing a field replaces this text.")?;
+    app.type_text("label:Meaning", "s")?;
+    app.wait_for("Unsaved")?;
+    app.wait_for_gone("id:preview-pane >> text:by hand", FIVE)?;
+    app.press("role:button[Save]")?;
+    app.wait_for("text:/^Saved$/")?;
+    drop(app);
+    let (text, _) = text_on_disk(&root);
+    assert!(text.starts_with("gato") && text.contains("cat"), "{text}");
+    Ok(())
+}
+
 #[test]
 fn a_new_templated_card_saves_its_first_field() -> Result<(), String> {
     let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());

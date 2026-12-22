@@ -272,8 +272,10 @@ pub struct CardSummary {
     pub due_at: Option<i64>,
     /// The values a template fills from, ordered by name.
     pub fields: Vec<(String, String)>,
-    /// The template this card's text is rendered from, whether its own or a deck's.
+    /// The template in force, whether the card's own or a deck's.
     pub template: Option<String>,
+    /// Whether the user wrote the text: a template in force leaves it alone until a field is saved.
+    pub typed: bool,
     /// The deck the template is inherited from; `None` means the card carries its own.
     pub template_from: Option<Id>,
     /// The cards this one's text refers to, as of the last save of either side.

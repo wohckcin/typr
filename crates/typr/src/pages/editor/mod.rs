@@ -317,10 +317,10 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
             refilled.update(|count| *count += 1);
         }
     });
-    // Text typed before the card had its template shows until a field says something.
+    // Text the user wrote shows until a field changes, as the store keeps it until one is saved.
     let keeps_text = computed(move || {
         template_now.with(|now| now.as_ref().is_some_and(|template| template.keeps_text))
-            && fields.with(|rows| rows.iter().all(|(_, value)| value.is_empty()))
+            && fields.with(|now| saved_fields.with(|saved| same_values(now, saved)))
     });
     let attach_error = signal(None::<SharedString>);
     let save_error = props.save_error;
@@ -447,7 +447,7 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
     };
     let source_from = move || {
         text(move || match keeps_text.get() {
-            true => "Filling a field replaces this text.",
+            true => "Changing a field replaces this text.",
             false => "This text comes from the fields above.",
         })
         .text_xs()

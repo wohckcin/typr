@@ -154,6 +154,12 @@ chosen deck, mapping sides, tags and fields.
   deck heading
 - **THEN** that text is imported as one card, without the blank lines around it
 
+#### Scenario: Imported text is kept under a template
+
+- **WHEN** a Markdown or CSV file is imported into a deck with a template in force
+- **THEN** each card keeps its text, and only a CSV row with a field value of its own is rendered by the
+  template
+
 #### Scenario: A CSV without a header is refused
 
 - **WHEN** the chosen file's first line is not the expected header

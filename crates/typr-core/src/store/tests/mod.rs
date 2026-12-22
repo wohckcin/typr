@@ -131,6 +131,11 @@ fn schedule(db: &mut Db, card: Id, due_at: i64) {
 /// Put a file back to an older schema: the version number alone is not a simulation, because a build
 /// of that age had none of the objects later migrations added.
 pub(crate) fn rewind_for_test(conn: &Connection, version: i64) {
+    if version < 15 {
+        // A version-14 file did not say who wrote a card's text.
+        conn.execute_batch("ALTER TABLE card DROP COLUMN typed")
+            .expect("drop the typed column");
+    }
     if version < 14 {
         // A version-13 file folded no names and kept no link that nothing answered.
         conn.execute_batch(
