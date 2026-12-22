@@ -91,6 +91,11 @@ recognise with a message naming what it found, and SHALL leave the library uncha
   own text or in what its template and fields spell together
 - **THEN** the import is refused with that file in the message, and no deck, card or picture is left behind
 
+#### Scenario: A blank picture field keeps the template
+
+- **WHEN** a template reads `![](@media/<<Picture>>)` and a card leaves `Picture` empty or does not have it
+- **THEN** the card is imported with its template and shows no picture
+
 #### Scenario: Ordinary text refuses nothing
 
 - **WHEN** a card links to `notes.txt`, or its text reads `see @media/cat.png.` and the archive holds `cat.png`

@@ -597,6 +597,131 @@ fn a_picture_named_by_filling_a_template_follows_the_copy() {
 }
 
 #[test]
+fn a_card_keeps_its_template_however_it_names_a_picture() {
+    let media: [(&str, &[u8]); 3] = [
+        ("cat.png", PICTURE),
+        ("my cat.png", PICTURE),
+        ("pic-cat.png", PICTURE),
+    ];
+    let mut dropped = Vec::new();
+    for (content, value, shown) in [
+        ("![](@media/<<Meaning>>)", json!(""), "![]()"),
+        ("![](@media/<<Meaning>>)", json!(null), "![]()"),
+        (
+            "<img src=\"@media/<<Meaning>>\">",
+            json!(""),
+            "<img src=\"\">",
+        ),
+        ("see @media/<<Meaning>>", json!(""), "see "),
+        ("![](@media/<<Meaning>>.png)", json!(""), "![](.png)"),
+        ("![](@media/<<Meaning>> \"a cat\")", json!(""), "![]()"),
+        (
+            "![](@media/<<Meaning>> \"a cat\")",
+            json!("cat.png"),
+            "![](cat.png)",
+        ),
+        (
+            "![](<<Meaning>> \"a cat\")",
+            json!("cat.png"),
+            "![](cat.png)",
+        ),
+        (
+            "![](@media/pic-<<Meaning>>.png)",
+            json!("cat"),
+            "![](pic-cat.png)",
+        ),
+        (
+            "see @media/pic-<<Meaning>>.png",
+            json!("cat"),
+            "see pic-cat.png",
+        ),
+        (
+            "![](@media/<<Meaning>>.png)",
+            json!("my cat"),
+            "![](my cat.png)",
+        ),
+        (
+            "![](<@media/<<Meaning>>>)",
+            json!("my cat.png"),
+            "![](<my cat.png>)",
+        ),
+        (
+            "<<Meaning>> ![](@media/<<Meaning>>)",
+            json!("my cat.png"),
+            "my cat.png ![](my cat.png)",
+        ),
+        (
+            "<img src=\"<<Meaning>>\">",
+            json!("@media/my cat.png"),
+            "<img src=\"my cat.png\">",
+        ),
+        (
+            "![](<<#Meaning>>@media/<<Meaning>><</Meaning>>)",
+            json!("cat.png"),
+            "![](cat.png)",
+        ),
+        ("`@media/<<Meaning>>`", json!("cat.png"), "`@media/cat.png`"),
+        ("`<<Meaning>>`", json!("@media/cat.png"), "`@media/cat.png`"),
+        (
+            "```\n<<Meaning>>\n```",
+            json!("![](gone.png)"),
+            "```\n![](gone.png)\n```",
+        ),
+        (
+            "the @media/ folder: <<Meaning>>",
+            json!("cat"),
+            "the @media/ folder: cat",
+        ),
+        (
+            "![](<<Meaning>> \"a cat\")",
+            json!("https://nsh.dev/a.png"),
+            "![](https://nsh.dev/a.png \"a cat\")",
+        ),
+    ] {
+        // A null stands for a field the card does not have.
+        let fields = match &value {
+            Json::Null => json!({}),
+            value => json!({"meaning1": value}),
+        };
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let path = archive(dir.path(), Transit, &with_template(content, fields), &media);
+        let (db, outcome) = import(dir.path(), path);
+        if let Err(error) = outcome {
+            dropped.push(format!("{content} with {value}: {error}"));
+            continue;
+        }
+        let card = db.snapshot().expect("the library").cards.remove(0);
+        if card.template.is_none() || card.markdown != shown {
+            dropped.push(format!(
+                "{content} with {value}: {:?} {:?}",
+                card.template, card.markdown
+            ));
+        }
+    }
+    assert!(dropped.is_empty(), "{}", dropped.join("\n"));
+}
+
+#[test]
+fn a_renamed_copy_keeps_the_template_when_a_field_can_name_it() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    std::fs::create_dir(dir.path().join("attachments")).expect("a folder");
+    std::fs::write(dir.path().join("attachments/cat.png"), "mine").expect("an earlier picture");
+    let data = with_template(
+        "![](@media/<<Meaning>>) <<Common>>",
+        json!({"meaning1": "cat.png", "common01": "cat.png"}),
+    );
+    let path = archive(dir.path(), Transit, &data, &[("cat.png", PICTURE)]);
+    let (db, outcome) = import(dir.path(), path);
+    outcome.expect("the import");
+    let card = db.snapshot().expect("the library").cards.remove(0);
+    assert_eq!(card.markdown, "![](cat-2.png) cat.png");
+    assert_eq!(
+        card.template.as_deref(),
+        Some("![](<<Meaning>>) <<Common>>")
+    );
+}
+
+#[test]
 fn a_templated_picture_whose_copy_was_renamed_still_shows() {
     let dir = tempfile::tempdir().expect("a temporary folder");
     std::fs::create_dir(dir.path().join("attachments")).expect("a folder");

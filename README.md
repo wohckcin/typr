@@ -177,7 +177,7 @@ nothing, and a refusal names the record or file that caused it.
 |---|---|
 | decks | decks with their nesting; a sub-deck exported without its parent lands at the top level; two decks of one name under one parent are refused |
 | cards | cards in the order of their `:pos`, then of the archive |
-| a template and its fields | the card's own template and fields, or the filled text without the template when a picture's copy had to be renamed and the template can no longer spell it; a field called `Name` or `Deck` becomes `Name field` or `Deck field`, because typr computes those two |
+| a template and its fields | the card's own template and fields, or the filled text without the template when the template cannot spell the name of a picture's copy, as when the copy had to be renamed; a field called `Name` or `Deck` becomes `Name field` or `Deck field`, because typr computes those two |
 | `<<#Field>>…<</Field>>` | `{{#Field}}…{{/Field}}`; `<<^Field>>` has no counterpart and stays as text |
 | reviews | records of the card's `fwd` prompt, or of every hidden-text group; a date after now is recorded as now, one before 1970 is refused, and typr computes the due date |
 | `@media/file`, `![](file)` | one copy in `attachments/` for each file, however many cards use it; a file the archive lacks refuses the import |

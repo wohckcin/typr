@@ -23,7 +23,9 @@ use crate::store::{Command, Outcome};
 
 use super::target::{TransferTarget, attach_bytes};
 
-use self::references::{Form, MEDIA, PUNCTUATION, percent_decoded, references};
+use self::references::{
+    Form, MEDIA, PUNCTUATION, as_shown, for_copies, naming_fields, percent_decoded, references,
+};
 use self::template::Template;
 use self::value::Value;
 
@@ -162,47 +164,66 @@ struct Written {
 /// `card` with the files it names copied out and named as the copies are.
 ///
 /// Filling a template can itself name a file, so the filled text is what is checked. The store fills
-/// the template again, and a copy's name can differ from what the fields spell; a card that would
-/// then show something else keeps the filled text and its fields, without the template.
+/// the template again, so what it will show is compared with that text. A card whose template cannot
+/// spell a copy's name keeps the filled text and its fields, without the template.
 fn write_out(source: &mut Source<'_>, card: &Card<'_>, deck: &str) -> Result<Written, StoreError> {
     let shown = match &card.template {
-        None => source.rewrite(card.content, &[])?,
-        Some(template) => source.rewrite(
-            &render_card(template, &card.fields, Some(deck)),
-            &card.searches,
-        )?,
+        None => source.rewrite(card.content, |_| false)?,
+        Some(template) => {
+            let filled = render_card(template, &card.fields, Some(deck));
+            // Mochi finds the picture of an image field itself, so the archive need not hold it.
+            source.rewrite(&filled, |name| {
+                !name.starts_with(MEDIA) && card.searches.iter().any(|search| search == name)
+            })?
+        }
     };
+
     // A value that is only a file's name is one where the template puts it in `![](…)`, and plain
-    // text elsewhere, so both readings are tried.
-    let mut named = Vec::with_capacity(card.fields.len());
-    let mut plain = Vec::with_capacity(card.fields.len());
+    // text elsewhere. Missing files are the filled text's to refuse: a field may hold code.
+    let naming = card
+        .template
+        .as_deref()
+        .map(naming_fields)
+        .unwrap_or_default();
+    let mut linked = Vec::with_capacity(card.fields.len());
+    let mut quoted = Vec::with_capacity(card.fields.len());
     for (name, value) in &card.fields {
-        let file = source.copied(value)?;
-        let text = match &file {
-            Some(file) if value.trim().starts_with(MEDIA) => file.clone(),
-            _ => source.rewrite(value, &card.searches)?,
+        let copy = if naming.contains(name) || value.trim().starts_with(MEDIA) {
+            source.copied(value)?
+        } else {
+            None
         };
-        named.push((name.clone(), file.unwrap_or_else(|| text.clone())));
-        plain.push((name.clone(), text));
+        let (link, quote) = match copy {
+            Some(copy) => (destination::write(&copy), copy),
+            None => {
+                let text = source.rewrite(value, |_| true)?;
+                (text.clone(), text)
+            }
+        };
+        linked.push((name.clone(), link));
+        quoted.push((name.clone(), quote));
     }
+
     if let Some(template) = &card.template {
-        let template = source
-            .rewrite(template, &[])?
-            .replace(&format!("{MEDIA}<<"), "<<");
-        for fields in [&named, &plain] {
-            if render_card(&template, fields, Some(deck)) == shown {
-                return Ok(Written {
-                    // Writing the text first would leave the card holding prompts of its own.
-                    markdown: String::new(),
-                    fields: fields.clone(),
-                    template: Some(template),
-                });
+        let renamed = source.rewrite(template, |_| false)?;
+        let wanted = as_shown(&shown);
+        for template in [for_copies(&renamed), renamed] {
+            // Code shows a value as it was written.
+            for fields in [&linked, &quoted, &card.fields] {
+                if as_shown(&render_card(&template, fields, Some(deck))) == wanted {
+                    return Ok(Written {
+                        // Writing the text first would leave the card holding prompts of its own.
+                        markdown: String::new(),
+                        fields: fields.clone(),
+                        template: Some(template),
+                    });
+                }
             }
         }
     }
     Ok(Written {
         markdown: shown,
-        fields: plain,
+        fields: linked,
         template: None,
     })
 }
@@ -408,6 +429,7 @@ impl<'v> Card<'v> {
             }
             // The store lists fields by name, so their order in the archive is no difference.
             fields.sort();
+            searches.sort();
         }
         let mut reviews = Vec::new();
         for review in records(record, "reviews", &what)? {
@@ -629,7 +651,7 @@ impl<'a> Source<'a> {
         Ok(name)
     }
 
-    /// The destination of the copy a field's whole `value` names. Without `@media/` it may be a word
+    /// The copy a field's whole `value` names. Without `@media/` it may be a word
     /// that happens to be a file's name, so only a file some text has already named counts.
     fn copied(&mut self, value: &str) -> Result<Option<String>, StoreError> {
         let value = value.trim();
@@ -639,19 +661,23 @@ impl<'a> Source<'a> {
         if !value.starts_with(MEDIA) && !self.copies.contains_key(&entry) {
             return Ok(None);
         }
-        Ok(Some(destination::write(&self.copy(&entry)?)))
+        self.copy(&entry).map(Some)
     }
 
     /// `text` with every file it names copied out and named as the copy is. Code is left as written,
-    /// and so is an image that shows the result of one of `searches`.
-    fn rewrite(&mut self, text: &str, searches: &[String]) -> Result<String, StoreError> {
+    /// and so is a missing file that `optional` answers for; any other refuses the archive.
+    fn rewrite(
+        &mut self,
+        text: &str,
+        optional: impl Fn(&str) -> bool,
+    ) -> Result<String, StoreError> {
         let found = references(text, &|name| self.entry(name).is_some());
         let mut out = String::with_capacity(text.len());
         let mut copied = 0;
-        for reference in found {
+        for reference in found.into_iter().filter(|found| !found.open) {
             let name = reference.name;
             let Some((entry, rest)) = self.entry(name) else {
-                if !name.starts_with(MEDIA) && searches.iter().any(|search| search == name) {
+                if optional(name) {
                     continue;
                 }
                 let name = name.strip_prefix(MEDIA).unwrap_or(name);
@@ -678,6 +704,20 @@ mod tests {
     use std::io::Write;
 
     use super::*;
+
+    #[test]
+    fn a_card_listed_twice_may_order_its_image_fields_differently() {
+        let data = edn::parse(
+            r#"{:templates [{:id :t :content "<<A>> <<B>>"
+                             :fields {:a {:name "A" :type :image} :b {:name "B" :type :image}}}]
+                :decks [{:id :d :name "D"
+                         :cards [{:id :c :template-id :t :fields {:a "one" :b "two"}}]}]
+                :cards [{:id :c :deck-id :d :template-id :t :fields {:b "two" :a "one"}}]}"#,
+        )
+        .expect("the data");
+        let library = Library::read(&data, 0).map(|library| library.cards.len());
+        assert_eq!(library, Ok(1));
+    }
 
     #[test]
     fn pictures_past_the_archive_limit_are_refused() {
