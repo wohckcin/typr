@@ -306,6 +306,12 @@ fn BorderedControlsProbe() -> impl IntoElement {
         .p_4()
         .gap_2()
         .child(typr::ui::input::input().accessibility_label("Name"))
+        .child(typr::ui::command::command().accessibility_label("Commands"))
+        .child(typr::ui::editor::editor(
+            signal(String::new()),
+            |_| {},
+            None,
+        ))
         .child(typr::ui::checkbox::checkbox().label("Pick"))
         .child(typr::ui::menu::menu_row(
             nsh_icon_lucide::Lucide::Pin,
@@ -348,8 +354,8 @@ fn input_and_checkbox_borders_are_seen_on_every_surface() -> Result<(), String> 
             .collect();
         assert_eq!(
             borders.len(),
-            3,
-            "input, checkbox and menu box in {scheme:?}"
+            5,
+            "input, command field, source editor, checkbox and menu box in {scheme:?}"
         );
         for border in borders {
             for surface in [theme.background, theme.card, theme.popover] {
