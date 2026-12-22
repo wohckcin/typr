@@ -182,6 +182,18 @@ moved to the trash and restored, and SHALL search them as part of the card's con
 - **WHEN** a card with fields is moved to another deck with a different template
 - **THEN** its fields are still there and the new template renders with them
 
+#### Scenario: Text typed by hand is kept under a template
+
+- **WHEN** a card with text and no fields comes under a deck's template, by a move of the card or its
+  deck or by setting the template
+- **THEN** it keeps its text, and the template renders it once its fields are filled
+
+#### Scenario: A card made under a template follows it
+
+- **WHEN** a card is created in a deck with a template and the template changes later
+- **THEN** the card has an empty value for each field of the first template and reads as the new one
+  renders
+
 #### Scenario: Search reaches a field value
 
 - **WHEN** the user searches for a value that appears only in a field

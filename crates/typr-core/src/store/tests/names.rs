@@ -62,6 +62,12 @@ fn a_deck_name_reaches_templated_cards() {
     let deck = deck(&mut db, "Spanish");
     let inherits = card(&mut db, deck, "gato");
     let own = card(&mut db, deck, "perro");
+    for card in [inherits, own] {
+        // With no fields its text would be its own, which no template writes over.
+        let fields = vec![("Word".to_string(), String::new())];
+        db.apply(&Command::SetFields { card, fields }, 0)
+            .expect("fields");
+    }
     for (command, what) in [
         (
             Command::SetCardTemplate {

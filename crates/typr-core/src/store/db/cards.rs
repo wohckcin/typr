@@ -141,7 +141,10 @@ impl Db {
         let id = self.conn.last_insert_rowid();
         self.sync_prompts(id, &shape)?;
         // A card created straight into a templated deck says what its template says, not
-        // what the caller typed; without fields it renders empty, which is the truth.
+        // what the caller typed; its fields are empty, so it renders empty, which is the truth.
+        if let Some((template, _from)) = self.template_of(id)? {
+            self.add_empty_fields(id, &template)?;
+        }
         self.rerender(id, now_ms)?;
         self.conn.execute(
             "DELETE FROM editor_draft WHERE card_id IN (0, ?1)",
@@ -394,6 +397,18 @@ impl Db {
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
+    /// Give a card a blank value for each field `template` asks for, which marks its text as the
+    /// template's to write.
+    fn add_empty_fields(&self, card: Id, template: &str) -> Result<(), StoreError> {
+        for name in template::placeholders(template) {
+            self.conn.execute(
+                "INSERT INTO field (card_id, name, value) VALUES (?1, ?2, '')",
+                params![card, name],
+            )?;
+        }
+        Ok(())
+    }
+
     /// The template a card's text comes from, and the deck it is inherited from when it is not the
     /// card's own: `None` in the second place means the card carries it.
     ///
@@ -456,6 +471,11 @@ impl Db {
     /// string. A card with no template in force keeps the text it holds — which is what makes
     /// clearing a template leave the cards readable — but it is still named here, because a rename
     /// and the references that point at it have to move together.
+    ///
+    /// A card that says something and has no fields keeps its text too: it was typed by hand, and
+    /// there is no other copy of it.
+    // shortcut: text rendered from a template with no fields of its own looks typed by hand and
+    // stays as it is, record who wrote the text when such templates matter.
     pub(super) fn rerender(&self, card: Id, now_ms: i64) -> Result<(), StoreError> {
         // A diagram is asked from its rectangles, and its text is not what a template is for;
         // writing rendered text over it would queue text prompts it never shows. It has no name
@@ -463,8 +483,17 @@ impl Db {
         if self.kind_of(card)? == "diagram" {
             return Ok(());
         }
-        if let Some((template, _from)) = self.template_of(card)? {
+        if let Some((template, from)) = self.template_of(card)? {
             let pairs = self.fields_of(card)?;
+            if pairs.is_empty() {
+                if self.shape_of(card)? != Shape::Sides(Vec::new()) {
+                    return self.rename(card);
+                }
+                // An imported card brings its own template, and the fields its archive gave it.
+                if from.is_some() {
+                    self.add_empty_fields(card, &template)?;
+                }
+            }
             let deck = self.deck_name_of(card)?;
             let text = template::render_card(&template, &pairs, deck.as_deref());
             let shape = hidden::shape(&text);

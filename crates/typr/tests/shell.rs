@@ -6351,6 +6351,42 @@ fn open_gato(root: &std::path::Path) -> Result<Headless, String> {
     Ok(app)
 }
 
+/// "gato" under a template it has no fields for keeps the text it was typed with.
+#[test]
+fn reading_a_card_with_kept_text_changes_nothing() -> Result<(), String> {
+    use typr_core::store::{Command, Db, Outcome};
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = two_decks_on_disk("kept-text");
+    let open = || Db::open(&root.join("typr.sqlite3")).unwrap();
+    let db = open();
+    let deck = db.snapshot().unwrap().cards[0].deck;
+    let template = Some("<<Word>>\n---\n<<Meaning>>".to_owned());
+    db.apply(&Command::SetDeckTemplate { deck, template }, 0)
+        .unwrap();
+    let before = db.snapshot().unwrap().cards;
+    drop(db);
+
+    let mut app = open_gato(&root)?;
+    app.wait_for("Saved")?;
+    app.wait_for("label:Card source")?;
+    assert_eq!(
+        app.screen().input_text("label:Card source")?,
+        Some(before[0].markdown.as_str())
+    );
+    app.press("role:button[Close]")?;
+    editor_closes(&mut app)?;
+    drop(app);
+
+    let db = open();
+    assert_eq!(db.snapshot().unwrap().cards, before);
+    let card = before[0].id;
+    let draft = db.apply(&Command::Draft { card }, 0).unwrap();
+    assert_eq!(draft, Outcome::Draft(None));
+    let fields = db.apply(&Command::FieldDraft { card }, 0).unwrap();
+    assert_eq!(fields, Outcome::FieldDraft(Vec::new()));
+    Ok(())
+}
+
 /// Opens "gato" and changes its Meaning to "feline" without saving.
 fn edit_a_field(root: &std::path::Path) -> Result<Headless, String> {
     let mut app = open_gato(root)?;
