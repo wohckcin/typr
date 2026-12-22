@@ -14,14 +14,50 @@ use crate::pages::dashboard::{DashboardAction, current_study_year, dashboard};
 use super::screen::Screen;
 use super::store_bridge::StoreBridge;
 
-/// Owns live activity history, remaining new-card allowance, and selected year for the Home
-/// Dashboard, refreshing whenever the Dashboard opens, the year changes, or the snapshot moves.
+/// The new cards the store can still serve today across the library, asked again when the snapshot
+/// or the study day changes; `None` until it first answers.
+pub(super) fn new_available(
+    bridge: StoreBridge,
+    snapshot_signal: Signal<Snapshot>,
+    today: Memo<i64>,
+) -> Signal<Option<usize>> {
+    let new_available = signal(None);
+    let offset_ms = crate::day_offset::local_offset_ms();
+    effect(move || {
+        snapshot_signal.with(|_| ());
+        today.get();
+        bridge.submit(
+            Command::NewPrompts {
+                now_ms: SystemClock.now_ms(),
+                offset_ms,
+                seed: 0,
+                deck: None,
+            },
+            false,
+            Some(Box::new(move |result| {
+                if let Ok(Outcome::New(prompts)) = result {
+                    let distinct = prompts
+                        .into_iter()
+                        .map(|prompt| prompt.card)
+                        .collect::<HashSet<Id>>()
+                        .len();
+                    new_available.set(Some(distinct));
+                }
+            })),
+        );
+    });
+    new_available
+}
+
+/// Owns live activity history and selected year for the Home Dashboard, refreshing whenever the
+/// Dashboard opens, the year or study day changes, or the snapshot moves.
 #[derive(Clone)]
 pub(super) struct DashboardController {
     snapshot_signal: Signal<Snapshot>,
     activity: Signal<Vec<DayActivity>>,
     new_available: Signal<Option<usize>>,
     year: Signal<i32>,
+    now: Signal<i64>,
 }
 
 impl DashboardController {
@@ -30,12 +66,13 @@ impl DashboardController {
         bridge: StoreBridge,
         snapshot_signal: Signal<Snapshot>,
         screen: Signal<Screen>,
+        now: Signal<i64>,
+        today: Memo<i64>,
+        new_available: Signal<Option<usize>>,
     ) -> Self {
         let offset_ms = crate::day_offset::local_offset_ms();
-        let now_ms = SystemClock.now_ms();
         let activity = signal(Vec::new());
-        let new_available = signal(None);
-        let year = signal(current_study_year(now_ms, offset_ms));
+        let year = signal(current_study_year(now.get_untracked(), offset_ms));
         let generation = Rc::new(Cell::new(0_u64));
 
         {
@@ -45,6 +82,7 @@ impl DashboardController {
                 let current_screen = screen.get();
                 let _revision = snapshot_signal.with(|s| s.revision);
                 let _selected_year = year.get();
+                today.get();
 
                 if !matches!(current_screen, Screen::Dashboard) {
                     return;
@@ -53,7 +91,6 @@ impl DashboardController {
                 let seq = generation.get().wrapping_add(1);
                 generation.set(seq);
 
-                let now_ms = SystemClock.now_ms();
                 let gen_activity = Rc::clone(&generation);
                 bridge.submit(
                     Command::DailyActivity {
@@ -71,30 +108,6 @@ impl DashboardController {
                         }
                     })),
                 );
-
-                let gen_new = Rc::clone(&generation);
-                bridge.submit(
-                    Command::NewPrompts {
-                        now_ms,
-                        offset_ms,
-                        seed: 0,
-                        deck: None,
-                    },
-                    false,
-                    Some(Box::new(move |result| {
-                        if gen_new.get() != seq {
-                            return;
-                        }
-                        if let Ok(Outcome::New(prompts)) = result {
-                            let distinct = prompts
-                                .into_iter()
-                                .map(|prompt| prompt.card)
-                                .collect::<HashSet<Id>>()
-                                .len();
-                            new_available.set(Some(distinct));
-                        }
-                    })),
-                );
             });
         }
 
@@ -103,6 +116,7 @@ impl DashboardController {
             activity,
             new_available,
             year,
+            now,
         }
     }
 
@@ -117,13 +131,14 @@ impl DashboardController {
         closed: Memo<bool>,
         on_action: impl Fn(DashboardAction) + Clone + 'static,
     ) -> impl IntoElement {
+        let now = self.now;
         dashboard(
             self.snapshot_signal,
             self.activity,
             self.new_available,
             self.year,
             closed,
-            || SystemClock.now_ms(),
+            move || now.get(),
             crate::day_offset::local_offset_ms(),
             on_action,
         )

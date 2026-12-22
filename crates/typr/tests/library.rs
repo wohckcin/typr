@@ -409,9 +409,9 @@ fn child_decks_list_live_children_with_counts() {
 #[test]
 fn review_counts_follow_the_deck() {
     let snapshot = tree();
-    assert_eq!(review_counts(&snapshot, Some("deck:2"), NOW), (1, 1));
+    assert_eq!(review_counts(&snapshot, Some("deck:2"), NOW, None), (1, 1));
     // The whole library: archived Old's card is in no queue.
-    assert_eq!(review_counts(&snapshot, Some("all"), NOW), (2, 1));
+    assert_eq!(review_counts(&snapshot, Some("all"), NOW, None), (2, 1));
 }
 
 #[test]

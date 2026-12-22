@@ -625,7 +625,7 @@ fn deck_review_button_is_disabled_when_due_is_zero_and_new_available_is_zero() -
 {
     let mut app = start_probe::<NewCappedDeckProbe>(1280.0, 800.0);
     app.wait_for("French")?;
-    assert!(app.screen().shows("1 new"));
+    assert!(!app.screen().shows("1 new"), "none are left today");
     assert!(!app.screen().enabled("role:button[Review French]")?);
     assert!(app.press("role:button[Review French]").is_err());
     assert!(app.screen().matches("text:/^actions=$/")?);
@@ -927,5 +927,24 @@ fn earlier_weeks_can_be_scrolled_to() -> Result<(), String> {
     wide.wait_for("id:heatmap-2026-11-12")?;
     assert!(wide.scroll("id:heatmap-scroll", px(-1000.0)).is_err());
     assert!(wide.scroll("id:heatmap-scroll", px(1000.0)).is_err());
+    Ok(())
+}
+
+#[test]
+fn a_deck_card_shows_no_more_new_than_is_left_today() -> Result<(), String> {
+    #[component]
+    fn OneLeft() -> impl IntoElement {
+        let now_ms = utc_noon_ms(2026, 11, 12);
+        let mut snapshot = Snapshot::default();
+        snapshot.decks = vec![deck(1, None, "Spanish", false)];
+        snapshot.cards = vec![
+            card(10, 1, 1, 1, None, false, None),
+            card(11, 1, 1, 1, None, false, None),
+        ];
+        render_probe(snapshot, Vec::new(), Some(1), 2026, now_ms)
+    }
+    let mut app = start_probe::<OneLeft>(1100.0, 900.0);
+    app.wait_for("text:1 new")?;
+    assert!(!app.screen().shows("2 new"));
     Ok(())
 }

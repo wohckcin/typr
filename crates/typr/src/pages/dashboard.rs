@@ -474,6 +474,26 @@ pub fn dashboard(
     let heatmap_avail_width = signal(None::<f32>);
     let deck_grid_width = signal(None::<f32>);
 
+    // What the page draws from the library and the clock. A memo, so a tick that moves no number
+    // rebuilds nothing.
+    let figures = computed(move || {
+        let now = now_ms();
+        let act = activity.get();
+        snapshot.with(|snap| {
+            let avail = new_available.get().unwrap_or_else(|| {
+                inbox_cards(snap, now, Inbox::New)
+                    .len()
+                    .min(snap.settings.new_per_day as usize)
+            });
+            (
+                study_day(now, offset_ms),
+                current_study_year(now, offset_ms),
+                compute_stats(snap, &act, avail, now, offset_ms),
+                compute_deck_progress(snap, now),
+            )
+        })
+    });
+
     scroll().flex_1().bg(tokens::background()).child(
         view().w_full().items_center().child(
             view()
@@ -483,27 +503,17 @@ pub fn dashboard(
                 .gap_6()
                 .test_id("dashboard-content")
                 .child(dynamic(move || {
-                    let snap = snapshot.get();
+                    let (study_day, current_year, stats, decks) = figures.get();
                     let act = activity.get();
-                    let now = now_ms();
-                    let avail = new_available.get().unwrap_or_else(|| {
-                        inbox_cards(&snap, now, Inbox::New)
-                            .len()
-                            .min(snap.settings.new_per_day as usize)
-                    });
                     let selected_year = year.get();
                     let is_closed = closed.get();
 
-                    let today_anchor_ms = study_day(now, offset_ms) * DAY_MS;
-                    let today = day_to_date(today_anchor_ms);
+                    let today = day_to_date(study_day * DAY_MS);
                     let today_date = today.map(format_iso_date);
                     let header_date = today.map(format_header_date).unwrap_or_default();
 
-                    let stats = compute_stats(&snap, &act, avail, now, offset_ms);
-                    let current_year = current_study_year(now, offset_ms);
                     let years = available_years(&act, current_year);
                     let heatmap = build_year_heatmap(selected_year, &act);
-                    let decks = compute_deck_progress(&snap, now);
 
                     let on_new_card = on_action.clone();
                     let new_card_chord =
@@ -1041,7 +1051,7 @@ fn deck_card(
     let on_review = on_action;
     let is_studyable = deck.total_prompts > 0;
     let review_disabled =
-        !is_studyable || closed || (deck.due == 0 && (deck.new_cards == 0 || new_available == 0));
+        !is_studyable || closed || (deck.due == 0 && deck.new_cards.min(new_available) == 0);
     let review_queue = if deck.due > 0 { Queue::Due } else { Queue::New };
     let mastery_complete = is_studyable && deck.learned == deck.total_prompts && deck.due == 0;
     let progress_tone = if mastery_complete {
@@ -1062,7 +1072,8 @@ fn deck_card(
     };
 
     let mut top = view().w_full().gap_2().child(title_row);
-    if is_studyable && (deck.due > 0 || deck.new_cards > 0) {
+    let new_cards = deck.new_cards.min(new_available);
+    if is_studyable && (deck.due > 0 || new_cards > 0) {
         let mut badges = view().flex_row().flex_wrap().items_center().gap_2();
         if deck.due > 0 {
             badges = badges.child(
@@ -1072,8 +1083,8 @@ fn deck_card(
                     .text_color(tokens::link),
             );
         }
-        if deck.new_cards > 0 {
-            badges = badges.child(badge().label(format!("{} new", deck.new_cards)));
+        if new_cards > 0 {
+            badges = badges.child(badge().label(format!("{new_cards} new")));
         }
         top = top.child(badges);
     }

@@ -13,6 +13,7 @@ use typr_core::time::{Clock, SystemClock, overdue_days};
 use crate::components::sidebar::{Sidebar, deck_of_key};
 use crate::pages::library::title_of;
 use crate::pages::study::{Review, ReviewAction, entries_for, study_async};
+use crate::ui::components::toast::Toasts;
 
 use super::navigator::Navigator;
 use super::screen::{Screen, screen_for_key};
@@ -53,6 +54,9 @@ pub(super) struct StudyController {
     settings_open: Signal<bool>,
     /// Whether an overlay above the session suppresses study keybindings.
     blocked: Rc<dyn Fn() -> bool>,
+    /// The shell's clock, which the summary's due count follows.
+    now: Signal<i64>,
+    results: Toasts,
 }
 
 impl StudyController {
@@ -66,6 +70,8 @@ impl StudyController {
         sidebar_open: Signal<bool>,
         settings_open: Signal<bool>,
         blocked: Rc<dyn Fn() -> bool>,
+        now: Signal<i64>,
+        results: Toasts,
     ) -> Self {
         let screen = navigator.screen();
         let version = signal(0_u32);
@@ -96,6 +102,8 @@ impl StudyController {
             sidebar_before: signal(None),
             settings_open,
             blocked,
+            now,
+            results,
         }
     }
 
@@ -204,12 +212,20 @@ impl StudyController {
                         tracing::error!(?queue, error = %why, "study queue refused");
                         // The study screen is not open yet, so the sidebar is where the person looks.
                         sidebar.refuse(format!("The study queue could not be loaded: {why}"));
-                        Vec::new()
+                        return;
                     }
                 };
                 let snapshot = snapshot_signal.get_untracked();
                 let entries: Vec<Entry> = entries_for(&snapshot.cards, &pairs);
-                if entries.is_empty() || !this.navigator.is_current(&ticket) {
+                if !this.navigator.is_current(&ticket) {
+                    return;
+                }
+                if entries.is_empty() {
+                    let nothing = match queue {
+                        Queue::Due => "Nothing is due right now.",
+                        Queue::New => "No new cards left today.",
+                    };
+                    this.results.push(nothing.into());
                     return;
                 }
                 tracing::info!(?queue, cards = entries.len(), "study session started");
@@ -416,11 +432,13 @@ impl StudyController {
             saved_view: self.saved_view,
             due_now: {
                 let snapshot = self.snapshot_signal;
+                let now = self.now;
                 // Tracked read: the last grade's ack republishes the snapshot, which redraws this line.
-                Rc::new(move || {
-                    let now = SystemClock.now_ms();
+                let due = computed(move || {
+                    let now = now.get();
                     snapshot.with(|s| inbox_cards(s, now, Inbox::Due).len())
-                })
+                });
+                Rc::new(move || due.get())
             },
             attachments: self.attachments.clone(),
             preview_font_size: {

@@ -1866,6 +1866,8 @@ fn RefreshingHeader() -> impl IntoElement {
         .child(text(move || format!("refreshes {}", refreshes.get())))
         .child(typr::components::deck_header::deck_header(
             snapshot,
+            signal(0),
+            signal(None),
             key,
             signal(typr::pages::library::Filter::for_scope(
                 &fixture(),
@@ -7390,5 +7392,157 @@ fn removing_a_note_from_its_editor_keeps_the_notebook() -> Result<(), String> {
         app.wait_for("text:hello")?;
         assert!(app.screen().selected("role:treeitem[Spanish]")?);
     }
+    Ok(())
+}
+
+/// Two new cards in two decks, at most `cap` new a day, and one of them learned today.
+fn learned_one_today(name: &str, cap: u32) -> std::path::PathBuf {
+    use typr_core::model::{Grade, SettingKey, SettingValue};
+    use typr_core::store::Command;
+    use typr_core::time::{Clock, SystemClock};
+    let root = two_decks_on_disk(name);
+    let db = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();
+    db.apply(
+        &Command::SetSetting {
+            key: SettingKey::NewPerDay,
+            value: SettingValue::Number(cap),
+        },
+        0,
+    )
+    .unwrap();
+    let card = db.snapshot().unwrap().cards[0].id;
+    db.apply(
+        &Command::Grade {
+            card,
+            key: "fwd".to_owned(),
+            grade: Grade::Remembered,
+            duration_ms: None,
+        },
+        SystemClock.now_ms(),
+    )
+    .unwrap();
+    root
+}
+
+#[test]
+fn the_new_count_is_what_is_left_today() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    // Three a day less the one learned leaves two, but only one card is still new; two a day
+    // leaves one of them.
+    let root = learned_one_today("left-today", 2);
+    {
+        let db = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();
+        let deck = db.snapshot().unwrap().decks[0].id;
+        db.apply(
+            &typr_core::store::Command::CreateCard {
+                deck,
+                markdown: "pez\n---\nfish".to_owned(),
+            },
+            0,
+        )
+        .unwrap();
+    }
+    unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
+    let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    in_the_real_window(&mut app)?;
+    open_all_cards(&mut app)?;
+    app.wait_for("role:button[Review new 1]")?;
+    Ok(())
+}
+
+#[test]
+fn a_spent_allowance_offers_no_new_session() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = learned_one_today("spent", 1);
+    unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
+    let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    in_the_real_window(&mut app)?;
+    open_all_cards(&mut app)?;
+    app.wait_for("role:button[Cram]")?;
+    assert_eq!(app.screen().count("text:/^Review new/")?, 0);
+    app.press("role:treeitem[Due today]")?;
+    app.wait_for("Nothing is due. You're done for today")?;
+    assert_eq!(app.screen().count("text:/^Review new/")?, 0);
+    Ok(())
+}
+
+#[test]
+fn an_empty_session_says_so() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = learned_one_today("empty-session", 1);
+    unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
+    let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    in_the_real_window(&mut app)?;
+    open_all_cards(&mut app)?;
+    app.wait_for("role:button[Cram]")?;
+    app.press_key("s")?;
+    app.wait_for("Nothing is due right now.")?;
+    app.press_key("n")?;
+    app.wait_for("No new cards left today.")?;
+    assert_eq!(app.screen().count("role:button[Show answer]")?, 0);
+    Ok(())
+}
+
+fn manual_clock<C: nsh_core::element::Component>() -> EngineConfig
+where
+    C::Props: Default,
+{
+    let mut config = EngineConfig::new(Root::of::<C>());
+    config.clock = nsh_engine::Clock::manual(std::time::SystemTime::UNIX_EPOCH);
+    config
+}
+
+#[test]
+fn a_card_coming_due_updates_the_count() -> Result<(), String> {
+    #[component]
+    fn Soon() -> impl IntoElement {
+        use typr_core::time::{Clock, SystemClock};
+        typr::ui::tokens::install();
+        let mut snapshot = fixture();
+        snapshot.cards[0].due_at = Some(SystemClock.now_ms() + 3_000);
+        typr::shell::shell(snapshot, true)
+    }
+    let mut app = Headless::start(manual_clock::<Soon>()).unwrap();
+    in_the_real_window(&mut app)?;
+    open_all_cards(&mut app)?;
+    app.wait_for("role:treeitem[Verbs]")?;
+    assert_eq!(app.screen().count("text:/^1$/")?, 0, "not due yet");
+    app.type_text("text:/^Search cards/", "ab")?;
+    // The card's due time is the wall clock's; the minute tick is the app clock's.
+    std::thread::sleep(std::time::Duration::from_millis(3_100));
+    app.fast_forward(std::time::Duration::from_secs(61))?;
+    assert_eq!(
+        app.screen().count("text:/^1$/")?,
+        3,
+        "Due today, Spanish and Verbs"
+    );
+    app.press_key("c")?;
+    assert_eq!(
+        app.screen().input_text("text:abc")?,
+        Some("abc"),
+        "the search field kept the focus"
+    );
+    Ok(())
+}
+
+#[test]
+fn typing_in_the_editor_across_a_tick_keeps_the_focus() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = library_on_disk("tick-editor");
+    unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
+    let mut app = Headless::start(manual_clock::<typr::shell::App>()).unwrap();
+    in_the_real_window(&mut app)?;
+    open_all_cards(&mut app)?;
+    app.wait_for("role:button[gato]")?;
+    app.press("role:button[gato]")?;
+    app.wait_for("Card source")?;
+    app.type_text("label:Card source", "a")?;
+    app.fast_forward(std::time::Duration::from_secs(61))?;
+    app.press_key("b")?;
+    let source = app.screen().input_text("label:Card source")?;
+    assert!(
+        source.is_some_and(|text| text.contains("ab")),
+        "the source kept the focus and the text: {source:?}"
+    );
     Ok(())
 }

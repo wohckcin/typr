@@ -276,8 +276,15 @@ pub fn child_decks(snapshot: &Snapshot, key: Option<&str>, now_ms: i64) -> Vec<C
     children
 }
 
-/// The due and new cards of the deck's subtree, or of the whole library for any other key.
-pub fn review_counts(snapshot: &Snapshot, key: Option<&str>, now_ms: i64) -> (usize, usize) {
+/// The due and new cards of the deck's subtree, or of the whole library for any other key. New cards
+/// are capped by `allowance`, what the store can still serve today, or by the daily cap before it
+/// has answered.
+pub fn review_counts(
+    snapshot: &Snapshot,
+    key: Option<&str>,
+    now_ms: i64,
+    allowance: Option<usize>,
+) -> (usize, usize) {
     let scope = snapshot.subtree(key.and_then(deck_of_key));
     let count = |which| {
         typr_core::library::inbox_cards(snapshot, now_ms, which)
@@ -285,7 +292,8 @@ pub fn review_counts(snapshot: &Snapshot, key: Option<&str>, now_ms: i64) -> (us
             .filter(|card| scope.contains(&card.deck))
             .count()
     };
-    (count(Inbox::Due), count(Inbox::New))
+    let allowance = allowance.unwrap_or(snapshot.settings.new_per_day as usize);
+    (count(Inbox::Due), count(Inbox::New).min(allowance))
 }
 
 /// Why the grid is empty, for the selected `key` and the search `query`.

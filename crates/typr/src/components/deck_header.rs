@@ -10,7 +10,6 @@ use nsh_icon_lucide::Lucide;
 use typr_core::library::deck_contents;
 use typr_core::model::{Id, Snapshot, ViewMode};
 use typr_core::session::Queue;
-use typr_core::time::{Clock, SystemClock};
 
 use crate::components::filter_popover::filter_popover;
 use crate::components::sidebar::{deck_of_key, search_chord, view_of_key};
@@ -63,6 +62,8 @@ type DeckFacts = Option<(Id, Option<bool>, Option<String>)>;
 #[allow(clippy::too_many_arguments)]
 pub fn deck_header(
     snapshot: Signal<Snapshot>,
+    now: Signal<i64>,
+    new_available: Signal<Option<usize>>,
     key: Memo<Option<SharedString>>,
     filter: Signal<Filter>,
     layout: Memo<ViewMode>,
@@ -94,11 +95,8 @@ pub fn deck_header(
     });
     // One primary action: due cards first, then new ones, then a cram of whatever is there.
     let counts = computed(move || {
-        let now = SystemClock.now_ms();
-        snapshot.with(|s| {
-            let (due, new) = key.with(|k| review_counts(s, k.as_deref(), now));
-            (due, new.min(s.settings.new_per_day as usize))
-        })
+        let (now, allowance) = (now.get(), new_available.get());
+        snapshot.with(|s| key.with(|k| review_counts(s, k.as_deref(), now, allowance)))
     });
     let new_card_offered =
         computed(move || key.with(|k| filter.with(|f| offers_new_card(k.as_deref(), &f.query))));

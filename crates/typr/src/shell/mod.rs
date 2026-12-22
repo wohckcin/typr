@@ -25,7 +25,7 @@ use typr_core::model::{
 };
 use typr_core::session::Queue;
 use typr_core::store::{Command, Handle, Outcome, Store};
-use typr_core::time::{Clock, SystemClock};
+use typr_core::time::{Clock, SystemClock, study_day};
 
 use crate::components::child_decks::child_decks_strip;
 use crate::components::deck_header::{HeaderAction, deck_header};
@@ -93,18 +93,27 @@ pub fn shell_over(
     let (bridge, owner) = StoreBridge::new(store, snapshot_signal, stopped, slow, results);
     let _owner = stored(owner);
 
-    let now = SystemClock.now_ms();
-    let due = due_counts(&snapshot_signal.get_untracked(), now);
-    let state = Sidebar::new(
-        items_from(&snapshot_signal.get_untracked(), &due, now),
-        library_open,
-    );
-    let screen = signal(screen_for_key(state.selected_key().as_ref()));
-    effect(move || {
-        let snapshot = snapshot_signal.get();
-        let now = SystemClock.now_ms();
-        state.refresh(items_from(&snapshot, &due_counts(&snapshot, now), now));
+    // The time every due and new count reads: set each minute and when the window gains the focus.
+    // The timer ends with the shell.
+    let now = signal(SystemClock.now_ms());
+    let tick = move || now.set(SystemClock.now_ms());
+    set_interval(std::time::Duration::from_secs(60), tick);
+    nsh_core::element::desktop::current_window().on_focus_change(move |focused| {
+        if focused {
+            tick();
+        }
     });
+    let offset_ms = crate::day_offset::local_offset_ms();
+    let today = computed(move || study_day(now.get(), offset_ms));
+    let new_available = dashboard::new_available(bridge.clone(), snapshot_signal, today);
+
+    let items = computed(move || {
+        let now = now.get();
+        snapshot_signal.with(|s| items_from(s, &due_counts(s, now), now))
+    });
+    let state = Sidebar::new(items.get_untracked(), library_open);
+    let screen = signal(screen_for_key(state.selected_key().as_ref()));
+    effect(move || state.refresh(items.get()));
     if let Some(notice) = notice {
         state.note(notice);
     }
@@ -192,7 +201,14 @@ pub fn shell_over(
         bridge.clone(),
         Rc::clone(&is_overlay_active),
     );
-    let dashboard_ctl = DashboardController::new(bridge.clone(), snapshot_signal, screen);
+    let dashboard_ctl = DashboardController::new(
+        bridge.clone(),
+        snapshot_signal,
+        screen,
+        now,
+        today,
+        new_available,
+    );
     let sidebar_open = signal(true);
     let study_ctl = StudyController::new(
         bridge.clone(),
@@ -203,6 +219,8 @@ pub fn shell_over(
         sidebar_open,
         settings_open,
         Rc::clone(&is_overlay_active),
+        now,
+        results,
     );
 
     // Every way out of a session (Esc, Edit card, Settings, a jump) restores the sidebar; Study to
@@ -218,14 +236,14 @@ pub fn shell_over(
 
     let cards = computed(move || {
         let snapshot = snapshot_signal.get();
-        let now = SystemClock.now_ms();
+        let now = now.get();
         let key = state.selected_key();
         let view = view_of(&snapshot, key.as_deref(), scope_view.get());
         workspace_cards(&snapshot, key.as_deref(), &filter.get(), view, now)
     });
     let tiles = computed(move || {
         let snapshot = snapshot_signal.get();
-        let now = SystemClock.now_ms();
+        let now = now.get();
         cards.with(|cards| {
             cards
                 .iter()
@@ -328,7 +346,7 @@ pub fn shell_over(
     let closed = computed(move || stopped.get());
     let children = computed(move || {
         let snapshot = snapshot_signal.get();
-        child_decks(&snapshot, key_memo.get().as_deref(), SystemClock.now_ms())
+        child_decks(&snapshot, key_memo.get().as_deref(), now.get())
     });
     let has_children = computed(move || children.with(|c| !c.is_empty()));
     let archived_decks = computed(move || {
@@ -382,20 +400,21 @@ pub fn shell_over(
             || filter.with(|f| f.mode == CardMode::Archived)
     });
     let tiles_empty = computed(move || tiles.with(Vec::is_empty));
+    let new_count = computed(move || {
+        let (now, allowance) = (now.get(), new_available.get());
+        let key = state.selected_key();
+        snapshot_signal.with(|s| review_counts(s, key.as_deref(), now, allowance).1)
+    });
     {
         let menu_editor = editor_ctl.clone();
         let menu_study = study_ctl.clone();
         let menu_state = computed(move || {
             let current_screen = screen.get();
             let selected_key = state.selected_key();
+            let (now, allowance) = (now.get(), new_available.get());
             let (due, new, editor_can_save) = snapshot_signal.with(|snapshot| {
-                let (due, new) =
-                    review_counts(snapshot, selected_key.as_deref(), SystemClock.now_ms());
-                (
-                    due,
-                    new.min(snapshot.settings.new_per_day as usize),
-                    menu_editor.can_save(snapshot),
-                )
+                let (due, new) = review_counts(snapshot, selected_key.as_deref(), now, allowance);
+                (due, new, menu_editor.can_save(snapshot))
             });
             let screen_is_library = matches!(current_screen, Screen::Library);
             let screen_is_dashboard = matches!(current_screen, Screen::Dashboard);
@@ -505,17 +524,12 @@ pub fn shell_over(
                 if tiles_empty.get() && !decks_shown {
                     let new_card = editor_new.clone();
                     let review_study = review_study.clone();
-                    let new_count = snapshot_signal.with(|s| {
-                        let (_, new) =
-                            review_counts(s, state.selected_key().as_deref(), SystemClock.now_ms());
-                        new.min(s.settings.new_per_day as usize)
-                    });
                     return column
                         .child(workspace_empty(
                             snapshot_signal,
                             state,
                             filter,
-                            new_count,
+                            new_count.get(),
                             reset_filter,
                             move || new_card.new_card(state),
                             move || review_study.start(Queue::New, None),
@@ -619,6 +633,8 @@ pub fn shell_over(
                         .gap_3()
                         .child(deck_header(
                             snapshot_signal,
+                            now,
+                            new_available,
                             key_memo,
                             filter,
                             view_memo,
