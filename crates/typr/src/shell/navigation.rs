@@ -142,11 +142,13 @@ impl LibraryNav {
         self.bridge.submit(
             Command::TrashCard { id },
             true,
-            Some(Box::new(move |result| {
-                if result.is_ok() && was_selected {
+            Some(Box::new(move |result| match result {
+                Ok(_) if was_selected => {
                     nav.selection
-                        .set(selection_after_trash(&before, id, &nav.visible()));
+                        .set(selection_after_trash(&before, id, &nav.visible()))
                 }
+                Ok(_) => {}
+                Err(error) => nav.bridge.tell("Not deleted", &error),
             })),
         );
     }

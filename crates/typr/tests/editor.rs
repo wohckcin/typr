@@ -650,6 +650,32 @@ fn leaving_a_dirty_editor_can_save_first() -> Result<(), String> {
 }
 
 #[component]
+fn BlankLeaving() -> impl IntoElement {
+    typr::ui::tokens::install();
+    let saved = signal(String::from("not saved"));
+    view()
+        .gap_2()
+        .child(text(move || format!("saved={}", saved.get())))
+        .child(
+            editor()
+                .saved("saved text")
+                .draft(Some(SharedString::from("  ")))
+                .on_save(move |card: &CardText| saved.set(format!("[{}]", card.text))),
+        )
+}
+
+#[test]
+fn save_and_leave_sends_a_blank_card_to_be_refused() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<BlankLeaving>())).unwrap();
+    app.wait_for("text:/saved=not saved/")?;
+    app.press_key("escape")?;
+    app.wait_for("Save this card before leaving?")?;
+    app.press("role:button[Save and leave]")?;
+    app.wait_for("text:/saved=\\[  \\]/")?;
+    Ok(())
+}
+
+#[component]
 fn CleanLeaving() -> impl IntoElement {
     typr::ui::tokens::install();
     let left = signal(String::from("not left"));

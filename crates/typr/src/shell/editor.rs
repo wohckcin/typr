@@ -339,6 +339,7 @@ impl EditorController {
         self.draft_version.update(|v| *v += 1);
         // The draft is now another card's, so the inline editor loads its own again.
         self.inline_asked.set(None);
+        self.bridge.rearm_draft_notice();
     }
 
     /// Asks the store for the card's review history; the drawer shows it when it arrives.
@@ -391,6 +392,7 @@ impl EditorController {
             }
             self.inline_asked.set(Some(id));
             self.inline_ready.set(None);
+            self.bridge.rearm_draft_notice();
             self.load_history(id);
             let (draft, ready, asked, draft_version) = (
                 Rc::clone(&self.draft),

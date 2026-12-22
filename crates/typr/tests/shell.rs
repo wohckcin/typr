@@ -6199,3 +6199,103 @@ fn collapsed_sidebar_unhide_button_has_nonzero_frame_when_title_bar_is_zero() ->
     app.wait_for("Jump to…")?;
     Ok(())
 }
+
+/// A library whose writes matching `event` (`UPDATE OF pinned ON card`) are refused, opened.
+fn refusing(name: &str, trash: bool, event: &str) -> Result<Headless, String> {
+    let root = library_on_disk(name);
+    if trash {
+        let db = typr_core::store::Db::open(&root.join("typr.sqlite3")).unwrap();
+        let card = db.snapshot().unwrap().cards[0].id;
+        db.apply(&typr_core::store::Command::TrashCard { id: card }, 1)
+            .unwrap();
+    }
+    rusqlite::Connection::open(root.join("typr.sqlite3"))
+        .unwrap()
+        .execute_batch(&format!(
+            "CREATE TRIGGER no BEFORE {event} BEGIN SELECT RAISE(ABORT,'nope'); END;"
+        ))
+        .unwrap();
+    unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
+    let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    in_the_real_window(&mut app)?;
+    Ok(app)
+}
+
+/// Waits for the toast that starts with `lead`, and checks that it is the only one.
+fn told_once(app: &mut Headless, lead: &str) -> Result<(), String> {
+    let toast = format!("text:/^{lead}: .*nope/");
+    app.wait_for(&toast)?;
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    app.settle();
+    assert_eq!(app.screen().count(&toast)?, 1);
+    Ok(())
+}
+
+#[test]
+fn a_refused_restore_is_told() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let mut app = refusing("no-restore", true, "UPDATE OF trashed_at ON card")?;
+    app.wait_for("Trash")?;
+    app.press("Trash")?;
+    app.wait_for("gato")?;
+    app.press("role:button[Restore]")?;
+    told_once(&mut app, "Not done")
+}
+
+#[test]
+fn a_refused_setting_is_told() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let mut app = refusing("no-setting", false, "INSERT ON settings")?;
+    app.wait_for("Settings")?;
+    app.press("Settings")?;
+    app.wait_for("id:settings-modal")?;
+    app.press("role:button[Review & FSRS]")?;
+    app.wait_for("role:switch[Reverse cards by default]")?;
+    app.press("role:switch[Reverse cards by default]")?;
+    told_once(&mut app, "Not done")
+}
+
+#[test]
+fn a_refused_delete_from_the_grid_is_told() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let mut app = refusing("no-delete", false, "UPDATE OF trashed_at ON card")?;
+    open_all_cards(&mut app)?;
+    app.wait_for("role:button[Trash gato]")?;
+    app.press("role:button[Trash gato]")?;
+    told_once(&mut app, "Not deleted")
+}
+
+#[test]
+fn a_refused_draft_is_told_once_for_the_open_editor() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let mut app = refusing("no-draft", false, "INSERT ON editor_draft")?;
+    open_all_cards(&mut app)?;
+    app.wait_for("role:button[gato]")?;
+    app.press("role:button[gato]")?;
+    app.wait_for("label:Card source")?;
+    app.type_text("label:Card source", "a")?;
+    app.type_text("label:Card source", "b")?;
+    told_once(&mut app, "Not done")
+}
+
+#[test]
+fn save_and_leave_on_a_blank_card_stays_and_says_why() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = library_on_disk("blank-leave");
+    unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
+    let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
+    in_the_real_window(&mut app)?;
+    open_all_cards(&mut app)?;
+    app.wait_for("role:button[gato]")?;
+    app.press("role:button[gato]")?;
+    app.wait_for("label:Card source")?;
+    app.clear("label:Card source")?;
+    app.type_text("label:Card source", "  ")?;
+    app.wait_for("Unsaved")?;
+    app.press("role:button[Close]")?;
+    app.wait_for("Save and leave")?;
+    app.press("role:button[Save and leave]")?;
+    app.wait_for("text:/^Not saved: card .* has no text to save/")?;
+    app.wait_for("label:Card source")?;
+    Ok(())
+}

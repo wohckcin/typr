@@ -775,11 +775,14 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
             asking,
             move |answer| match answer {
                 Answer::Save => {
-                    if has_content(&draft.get_untracked()) {
-                        emit_save();
-                    }
+                    // A blank card is sent too: the store refuses it and says why.
+                    emit_save();
                     match opening.get_untracked() {
-                        Some(id) => cx.emit(EditorEvent::OpenCard(id)),
+                        // Stay on the refused card rather than carry its reason to the next one.
+                        Some(id) if templated || has_content(&draft.get_untracked()) => {
+                            cx.emit(EditorEvent::OpenCard(id))
+                        }
+                        Some(_) => {}
                         None => cx.emit(EditorEvent::Leave),
                     }
                 }

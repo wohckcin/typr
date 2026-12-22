@@ -1,7 +1,7 @@
 //! Async bridge between the background `"typr-store"` worker and the UI thread, plus transfer
 //! entry points (import/export).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -138,6 +138,9 @@ pub(super) struct StoreBridge {
     pending: Rc<RefCell<HashMap<u64, PendingCommand>>>,
     snapshot_signal: Signal<Snapshot>,
     stopped: Signal<bool>,
+    results: Toasts,
+    /// Whether the open editor has already been told that its draft was refused.
+    draft_told: Rc<Cell<bool>>,
 }
 
 impl StoreBridge {
@@ -159,12 +162,23 @@ impl StoreBridge {
         let pending: Rc<RefCell<HashMap<u64, PendingCommand>>> =
             Rc::new(RefCell::new(HashMap::new()));
 
+        let draft_told = Rc::new(Cell::new(false));
+
         if let (Some(handle_rc), Some(wake_arc)) = (&handle, &wake) {
             let weak = Rc::downgrade(handle_rc);
             let pending = Rc::clone(&pending);
             let wake_loop = Arc::clone(wake_arc);
+            let draft_told = Rc::clone(&draft_told);
             let drain = move |handle: &Handle| {
-                drain_events(handle, &pending, snapshot_signal, stopped, slow, results);
+                drain_events(
+                    handle,
+                    &pending,
+                    snapshot_signal,
+                    stopped,
+                    slow,
+                    results,
+                    &draft_told,
+                );
             };
             spawn(async move {
                 while wake_loop.next().await {
@@ -185,6 +199,8 @@ impl StoreBridge {
             pending,
             snapshot_signal,
             stopped,
+            results,
+            draft_told,
         };
         (bridge, owner)
     }
@@ -213,12 +229,23 @@ impl StoreBridge {
             }
             Err(error) => {
                 note_refusal(&error, self.stopped);
-                if let Some(callback) = on_done {
-                    callback(Err(error));
+                match on_done {
+                    Some(callback) => callback(Err(error)),
+                    None => tell_unhandled(self.results, name, &error, &self.draft_told),
                 }
                 None
             }
         }
+    }
+
+    /// An editor has opened: a refused draft is news again.
+    pub(super) fn rearm_draft_notice(&self) {
+        self.draft_told.set(false);
+    }
+
+    /// Toasts "<what>: <reason>" for a refusal, unless the stopped notice already says it.
+    pub(super) fn tell(&self, what: &str, error: &StoreError) {
+        tell(self.results, what, error);
     }
 
     /// Submits a command and refreshes `snapshot_signal` when it finishes writing.
@@ -369,6 +396,19 @@ fn note_refusal(error: &StoreError, stopped: Signal<bool>) {
     }
 }
 
+fn tell(results: Toasts, what: &str, error: &StoreError) {
+    if !error.is_fatal() {
+        results.push(format!("{what}: {}", crate::logging::describe(error)).into());
+    }
+}
+
+/// Tells a refusal no handler will hear. Drafts are written per keystroke, so they tell once.
+fn tell_unhandled(results: Toasts, name: &str, error: &StoreError, draft_told: &Cell<bool>) {
+    if name != "SetDraft" || !draft_told.replace(true) {
+        tell(results, "Not done", error);
+    }
+}
+
 fn drain_events(
     handle: &Handle,
     pending: &RefCell<HashMap<u64, PendingCommand>>,
@@ -376,6 +416,7 @@ fn drain_events(
     stopped: Signal<bool>,
     slow: Signal<Vec<SlowCommand>>,
     results: Toasts,
+    draft_told: &Cell<bool>,
 ) {
     for event in handle.poll() {
         if event.id == UNPROMPTED {
@@ -422,6 +463,9 @@ fn drain_events(
                     }
                     Err(error) => {
                         note_refusal(error, stopped);
+                        if entry.on_done.is_none() {
+                            tell_unhandled(results, entry.name, error, draft_told);
+                        }
                     }
                 }
                 (entry.republish, entry.on_done)
