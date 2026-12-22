@@ -27,14 +27,15 @@ fn row(entry: &CommandEntry) -> AnyElement {
     let mut label = view()
         .flex_1()
         .child(text(entry.label.clone()).text_sm().truncate());
-    // A card's first keyword is the rest of its text; a deck's is its path, which the label owns.
+    // A card's first keyword is its second side; a deck's is its path, which the label owns.
     if entry.group.as_deref() == Some("Cards")
-        && let Some(rest) = entry.keywords.first()
+        && let Some(rest) = entry.keywords.first().filter(|rest| !rest.is_empty())
     {
+        // Muted, except on the highlighted row, whose fill it cannot be read on.
         label = label.child(
             text(rest.clone())
                 .text_xs()
-                .text_color(tokens::muted_foreground)
+                .app_class("text-muted-foreground group-focus:text-primary-foreground group-hover:text-primary-foreground")
                 .truncate(),
         );
     }
@@ -93,7 +94,7 @@ pub fn JumpTo(props: JumpToProps, cx: Scope<CommandEvent>) -> impl IntoElement {
                 .border_color(tokens::border())
         })
         .list_style(|s: StyleRefinement| s.max_h(tokens::jump_to_list_max_height()).p_2())
-        .item_class("text-foreground focus:bg-primary focus:text-primary-foreground hover:bg-primary hover:text-primary-foreground disabled:opacity-50")
+        .item_class("group text-foreground focus:bg-primary focus:text-primary-foreground hover:bg-primary hover:text-primary-foreground disabled:text-disabled-foreground")
         .item_style(|s: StyleRefinement| {
             s.px_2()
                 .py_1()

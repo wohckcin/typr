@@ -6,12 +6,15 @@
 //! the user types, and the palette runs the first command a typed query narrows to.
 
 use crate::keymap::{Chord, Command, Key, Mods, Surface, bindings_of, chord_of};
+use crate::pages::editor::image_references;
 use crate::ui::command::{CommandAction, command};
 use crate::ui::jump_to::jump_to;
 use crate::ui::tokens;
 use nsh_core::keymap::{Key as NshKey, Keystroke, Modifiers};
 use nsh_core::prelude::*;
-use typr_core::model::{Id, Snapshot, ViewSpec};
+use std::borrow::Cow;
+use typr_core::content::{embed, hidden, sides};
+use typr_core::model::{CardKind, CardSummary, Id, Snapshot, ViewSpec};
 
 pub use crate::ui::command::CommandItem;
 
@@ -243,6 +246,50 @@ fn breadcrumb(snapshot: &Snapshot, deck: &typr_core::model::Deck) -> String {
     names.join(" / ")
 }
 
+/// The first line of `side` that says anything as the user reads it, or its picture's file name
+/// when it shows nothing else.
+fn line_of(side: &str) -> Option<String> {
+    side.lines()
+        .map(str::trim)
+        .filter(|line| !line.starts_with("```") && !line.starts_with("~~~"))
+        .map(embed::plain)
+        .find(|line| !line.is_empty())
+        .or_else(|| {
+            image_references(side)
+                .first()
+                .and_then(|src| file_name(src))
+        })
+}
+
+fn file_name(path: &str) -> Option<String> {
+    let name = path.rsplit('/').next().filter(|name| !name.is_empty());
+    name.map(str::to_owned)
+}
+
+/// A card's two lines in Jump to: its first side's, then its second's, empty when it has none.
+fn card_lines(card: &CardSummary) -> (String, String) {
+    let (first, second) = if card.kind == CardKind::Diagram {
+        let caption = card.caption.as_deref().unwrap_or_default();
+        let label = caption.lines().map(str::trim).find(|line| !line.is_empty());
+        let picture = || card.image.as_deref().and_then(file_name);
+        (label.map(str::to_owned).or_else(picture), None)
+    } else {
+        let mut text = Cow::from(card.markdown.as_str());
+        if text.contains("{{") {
+            text = hidden::shown(&text, &hidden::shape(&text)).into();
+        }
+        let mut sides = sides::split(&text).into_iter();
+        (
+            sides.next().and_then(line_of),
+            sides.next().and_then(line_of),
+        )
+    };
+    (
+        first.unwrap_or_else(|| "Untitled card".to_owned()),
+        second.unwrap_or_default(),
+    )
+}
+
 /// What Jump to lists: the live decks, every live card, then the commands that run.
 pub fn jump_items(snapshot: &Snapshot, surface: Surface) -> Vec<CommandItem> {
     let decks = snapshot
@@ -256,15 +303,10 @@ pub fn jump_items(snapshot: &Snapshot, surface: Surface) -> Vec<CommandItem> {
         });
     // shortcut: every live card is an item; cap or index when libraries reach ~10k cards
     let cards = ViewSpec::default().cards(snapshot).into_iter().map(|card| {
-        let mut lines = card
-            .preview
-            .lines()
-            .map(str::trim)
-            .filter(|line| !line.is_empty());
-        let label = lines.next().unwrap_or("Untitled card").to_owned();
-        let rest = lines.collect::<Vec<_>>().join(" ");
+        let (label, second) = card_lines(card);
+        // The row draws the first keyword as its second line; the whole card only feeds the search.
         CommandItem::new(format!("card:{}", card.id), label)
-            .keywords(Some(rest).filter(|rest| !rest.is_empty()))
+            .keywords([second, card.search_text.clone()])
             .group("Cards")
     });
     let commands = items(surface)

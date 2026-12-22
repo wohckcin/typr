@@ -9,6 +9,7 @@
 //! Stored text keeps `![[Name]]`. The pre-pass runs where a card is drawn, next to the reference
 //! pass, and answers a name with the card behind it, if any.
 
+use super::destination;
 use super::scan::bracket_spans;
 
 /// The info string of the fenced block a resolved embed is written as.
@@ -80,13 +81,13 @@ pub fn plain(markdown: &str) -> String {
             rest = after;
             continue;
         };
-        let Some(end) = after[close + 2..].find(')') else {
+        let Some((_, used)) = destination::read(&after[close + 2..]) else {
             out.push_str(&rest[at..at + 2]);
             rest = after;
             continue;
         };
         out.push_str(&after[..close]);
-        rest = &after[close + 2 + end + 1..];
+        rest = &after[close + 2 + used..];
     }
     out.push_str(rest);
     let lines: Vec<&str> = out.lines().map(strip_heading).collect();
@@ -207,6 +208,8 @@ mod tests {
     #[test]
     fn an_image_reads_as_its_alt_text() {
         assert_eq!(plain("see ![the cat](cat.png) here"), "see the cat here");
+        assert_eq!(plain("![](<my cat (1).png>)"), "");
+        assert_eq!(plain("![a](cat(1).png) b"), "a b");
     }
 
     #[test]

@@ -79,7 +79,7 @@ pub fn Command(props: CommandProps, cx: Scope<CommandEvent>) -> impl IntoElement
                 .border_color(tokens::control_border())
                 .bg(tokens::input())
         })
-        .item_class("text-foreground focus:bg-primary focus:text-primary-foreground hover:bg-primary hover:text-primary-foreground disabled:opacity-50")
+        .item_class("text-foreground focus:bg-primary focus:text-primary-foreground hover:bg-primary hover:text-primary-foreground disabled:text-disabled-foreground")
         .item_style(|s: StyleRefinement| {
             s.px_2()
                 .py_1()

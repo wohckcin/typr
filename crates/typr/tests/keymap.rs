@@ -8,7 +8,7 @@ use typr::keymap::{Command, Surface, bindings_of};
 use typr::pages::keymap::{
     Jump, Mode, items, jump_items, jump_of, jump_to_page, keystroke_of, keystroke_of_chord, panel,
 };
-use typr_core::model::{CardSummary, Deck, Snapshot};
+use typr_core::model::{CardKind, CardSummary, Deck, Snapshot, folded};
 
 #[test]
 fn every_binding_is_a_keystroke_nsh_parses() {
@@ -147,14 +147,22 @@ fn library() -> Snapshot {
         let mut card = CardSummary::default();
         card.id = id;
         card.deck = 1;
-        card.preview = preview.to_owned();
+        // As the store loads it: the preview is the first line alone.
+        card.preview = preview.lines().next().unwrap_or_default().to_owned();
+        card.markdown = preview.to_owned();
+        card.search_text = folded(preview);
         card
     };
     let mut gone = card(11, "Gone");
     gone.trashed_at = Some(1);
     let mut snapshot = Snapshot::default();
     snapshot.decks = vec![Deck::new(1, "Biology"), spanish, verbs, old];
-    snapshot.cards = vec![card(10, "Mitosis\nCell division"), gone, card(12, "")];
+    snapshot.cards = vec![
+        card(10, "Mitosis\n---\nCell division"),
+        gone,
+        card(12, ""),
+        card(13, "Meiosis\n---\nTwo divisions\nhalf the chromosomes"),
+    ];
     snapshot
 }
 
@@ -167,7 +175,11 @@ fn jump_items_list_decks_cards_and_commands() {
     assert_eq!(verbs.keywords, vec![SharedString::from("Spanish / Verbs")]);
     let mitosis = find("card:10").expect("a live card is listed");
     assert_eq!(mitosis.label, "Mitosis");
-    assert_eq!(mitosis.keywords, vec![SharedString::from("Cell division")]);
+    // The second line, then the whole card for the search.
+    assert_eq!(
+        mitosis.keywords,
+        ["Cell division", "mitosis\n---\ncell division"].map(SharedString::from)
+    );
     assert_eq!(
         find("card:12").expect("an empty card").label,
         "Untitled card"
@@ -193,6 +205,87 @@ fn jump_items_list_decks_cards_and_commands() {
         .collect();
     let first = |name: &str| groups.iter().position(|group| group == name).unwrap();
     assert!(first("Decks") < first("Cards") && first("Cards") < first("Commands"));
+}
+
+/// The label and second line Jump to gives a card holding `markdown`.
+fn lines_of(markdown: &str) -> (String, String) {
+    let mut card = CardSummary::default();
+    card.id = 1;
+    card.markdown = markdown.to_owned();
+    card.preview = markdown.lines().next().unwrap_or_default().to_owned();
+    lines_for(card)
+}
+
+fn lines_for(card: CardSummary) -> (String, String) {
+    let mut card = card;
+    card.deck = 1;
+    let mut snapshot = Snapshot::default();
+    snapshot.decks = vec![Deck::new(1, "Biology")];
+    snapshot.cards = vec![card];
+    let item = jump_items(&snapshot, Surface::Library)
+        .into_iter()
+        .find(|item| item.id == "card:1")
+        .expect("the card is listed");
+    let second = item.keywords.first().map(ToString::to_string);
+    (item.label.to_string(), second.unwrap_or_default())
+}
+
+#[test]
+fn jump_to_shows_plain_text() {
+    assert_eq!(lines_of("\n# Title\nbody").0, "Title");
+    assert_eq!(lines_of("```rust\nlet a = 1;\n```").0, "let a = 1;");
+    assert_eq!(
+        lines_of("the {{1::cell}} makes {{ATP}}").0,
+        "the cell makes ATP"
+    );
+    assert_eq!(lines_of("![a cat](cat.png)").0, "a cat");
+    assert_eq!(lines_of("![](media/cat%20(1).png)").0, "cat%20(1).png");
+    assert_eq!(lines_of("![](<media/my cat (1).png>)").0, "my cat (1).png");
+    assert_eq!(
+        lines_of("![](cat.png)\nName the animal").0,
+        "Name the animal"
+    );
+    assert_eq!(lines_of("").0, "Untitled card");
+
+    let mut diagram = CardSummary::default();
+    diagram.id = 1;
+    diagram.kind = CardKind::Diagram;
+    diagram.image = Some("media/heart.png".to_owned());
+    diagram.caption = Some("The heart".to_owned());
+    assert_eq!(lines_for(diagram.clone()).0, "The heart");
+    diagram.caption = Some(String::new());
+    assert_eq!(lines_for(diagram).0, "heart.png");
+}
+
+#[test]
+fn jump_to_shows_the_back_as_the_second_line() {
+    assert_eq!(
+        lines_of("Q\nmore front\n---\n\n## **Answer**\nmore back"),
+        ("Q".to_owned(), "Answer".to_owned())
+    );
+    assert_eq!(lines_of("front\n---\n![](back.png)").1, "back.png");
+    assert_eq!(lines_of("one side\nsecond line").1, "");
+}
+
+#[test]
+fn jump_to_lists_two_cards_that_read_the_same() {
+    let mut snapshot = Snapshot::default();
+    snapshot.cards = [1, 2]
+        .map(|id| {
+            let mut card = CardSummary::default();
+            card.id = id;
+            card.deck = 1;
+            card.markdown = "same\n---\nsame".to_owned();
+            card
+        })
+        .to_vec();
+    snapshot.decks = vec![Deck::new(1, "Biology")];
+    let opened: Vec<_> = jump_items(&snapshot, Surface::Library)
+        .iter()
+        .filter_map(|item| jump_of(&item.id))
+        .filter(|jump| matches!(jump, Jump::Card(_)))
+        .collect();
+    assert_eq!(opened, [Jump::Card(1), Jump::Card(2)]);
 }
 
 #[test]
@@ -233,6 +326,18 @@ fn jump_to_filters_across_groups() -> Result<(), String> {
     app.clear("label:Jump to")?;
     app.type_text("label:Jump to", "division")?;
     app.wait_for("Mitosis")?;
+    Ok(())
+}
+
+#[test]
+fn jump_to_finds_a_card_by_its_back() -> Result<(), String> {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<JumpProbe>())).unwrap();
+    app.first_render()?;
+    app.set_viewport(typr::ui::tokens::window_size())?;
+    // A word past the second line: the row does not show it, the search still reaches it.
+    app.type_text("Jump to a deck, card, or command…", "chromosomes")?;
+    app.wait_for("Meiosis")?;
+    assert!(!app.screen().shows("Mitosis"), "only the match is listed");
     Ok(())
 }
 

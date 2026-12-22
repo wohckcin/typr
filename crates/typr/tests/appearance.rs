@@ -292,6 +292,7 @@ fn JumpToScreen() -> impl IntoElement {
     card.id = 1;
     card.deck = 1;
     card.preview = "Mitosis".into();
+    card.markdown = "Mitosis".into();
     let mut snapshot = Snapshot::default();
     snapshot.decks = vec![typr_core::model::Deck::new(1, "Biology")];
     snapshot.cards = vec![card];
