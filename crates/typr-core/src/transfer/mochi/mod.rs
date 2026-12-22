@@ -6,34 +6,38 @@
 //!
 //! The format: <https://mochi.cards/docs/import-and-export/mochi-format-reference/>
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::fs::File;
 use std::io::Read;
-use std::ops::Range;
 use std::path::Path;
 use std::rc::Rc;
 use std::time::Duration;
 
 use zip::ZipArchive;
 
-use crate::content::{destination, hidden, scan, template};
+use crate::content::template::render_card;
+use crate::content::{destination, hidden};
 use crate::error::StoreError;
 use crate::model::{Grade, Id, ImportReport};
 use crate::store::{Command, Outcome};
 
 use super::target::{TransferTarget, attach_bytes};
 
+use self::references::{Form, MEDIA, PUNCTUATION, percent_decoded, references};
+use self::template::Template;
 use self::value::Value;
 
 mod edn;
+mod references;
+mod template;
 mod transit;
 mod value;
 
 /// The format version this build reads.
 const VERSION: u64 = 2;
 
-/// How a card names a file the archive carries.
-const MEDIA: &str = "@media/";
+/// The archive's own files, which are no card's media. The first one present is read.
+const DATA: [&str; 2] = ["data.json", "data.edn"];
 
 /// The most one archive entry may inflate to. A zip header's size is the archive's own claim, so
 /// the read is bounded here instead. 64 MiB is far above any real data file or picture, and small
@@ -100,7 +104,9 @@ fn import_into(
     report.decks = decks.len();
     let mut graded = Vec::new();
     for card in &library.cards {
-        let id = create_card(db, source, card, decks[&card.deck], now_ms)?;
+        let deck = library.decks[card.deck].name.trim();
+        let written = write_out(source, card, deck)?;
+        let id = create_card(db, source, written, decks[&card.deck], now_ms)?;
         if !card.reviews.is_empty() {
             graded.push((id, card.reviews.as_slice()));
         }
@@ -146,33 +152,83 @@ fn create_decks(
     Ok(ids)
 }
 
+/// A card as the library stores it: its own text, or a template and what fills it.
+struct Written {
+    markdown: String,
+    fields: Vec<(String, String)>,
+    template: Option<String>,
+}
+
+/// `card` with the files it names copied out and named as the copies are.
+///
+/// Filling a template can itself name a file, so the filled text is what is checked. The store fills
+/// the template again, and a copy's name can differ from what the fields spell; a card that would
+/// then show something else keeps the filled text and its fields, without the template.
+fn write_out(source: &mut Source<'_>, card: &Card<'_>, deck: &str) -> Result<Written, StoreError> {
+    let shown = match &card.template {
+        None => source.rewrite(card.content, &[])?,
+        Some(template) => source.rewrite(
+            &render_card(template, &card.fields, Some(deck)),
+            &card.searches,
+        )?,
+    };
+    // A value that is only a file's name is one where the template puts it in `![](…)`, and plain
+    // text elsewhere, so both readings are tried.
+    let mut named = Vec::with_capacity(card.fields.len());
+    let mut plain = Vec::with_capacity(card.fields.len());
+    for (name, value) in &card.fields {
+        let file = source.copied(value)?;
+        let text = match &file {
+            Some(file) if value.trim().starts_with(MEDIA) => file.clone(),
+            _ => source.rewrite(value, &card.searches)?,
+        };
+        named.push((name.clone(), file.unwrap_or_else(|| text.clone())));
+        plain.push((name.clone(), text));
+    }
+    if let Some(template) = &card.template {
+        let template = source
+            .rewrite(template, &[])?
+            .replace(&format!("{MEDIA}<<"), "<<");
+        for fields in [&named, &plain] {
+            if render_card(&template, fields, Some(deck)) == shown {
+                return Ok(Written {
+                    // Writing the text first would leave the card holding prompts of its own.
+                    markdown: String::new(),
+                    fields: fields.clone(),
+                    template: Some(template),
+                });
+            }
+        }
+    }
+    Ok(Written {
+        markdown: shown,
+        fields: plain,
+        template: None,
+    })
+}
+
 fn create_card(
     db: &impl TransferTarget,
-    source: &mut Source<'_>,
-    card: &Card<'_>,
+    source: &Source<'_>,
+    card: Written,
     deck: Id,
     now_ms: i64,
 ) -> Result<Id, StoreError> {
-    // Mochi ignores a templated card's own text, and writing it first would leave the card holding
-    // the prompts that text asks for.
-    let markdown = match card.template {
-        Some(_) => String::new(),
-        None => source.rewrite(card.content)?,
-    };
+    let Written {
+        markdown,
+        fields,
+        template,
+    } = card;
     let Outcome::Card(id) = db.staged(&Command::CreateCard { deck, markdown }, now_ms)? else {
         return Err(source.refuse("a card command did not return a card"));
     };
-    if !card.fields.is_empty() {
-        let mut fields = Vec::with_capacity(card.fields.len());
-        for (name, value) in &card.fields {
-            fields.push((name.clone(), source.rewrite_field(value)?));
-        }
+    if !fields.is_empty() {
         db.staged(&Command::SetFields { card: id, fields }, now_ms)?;
     }
-    if let Some(template) = &card.template {
+    if template.is_some() {
         let command = Command::SetCardTemplate {
             card: id,
-            template: Some(source.rewrite(template)?),
+            template,
             // The imported card takes the name its text and this template imply.
             name: None,
         };
@@ -223,6 +279,7 @@ struct Deck<'v> {
     parent: Option<usize>,
 }
 
+#[derive(PartialEq)]
 struct Card<'v> {
     /// The deck's index among the decks.
     deck: usize,
@@ -232,21 +289,17 @@ struct Card<'v> {
     template: Option<Rc<str>>,
     /// Field names and values, named as the template names them.
     fields: Vec<(String, String)>,
+    /// What its image fields search for, which names no file of the archive.
+    searches: Vec<String>,
     /// Oldest first.
     reviews: Vec<Review>,
 }
 
+#[derive(PartialEq)]
 struct Review {
     at: i64,
     grade: Grade,
     duration_ms: Option<i64>,
-}
-
-struct Template<'v> {
-    /// `None` when the template has no text, which leaves a card its own.
-    text: Option<Rc<str>>,
-    /// The name each field id goes by in typr.
-    names: HashMap<&'v str, String>,
 }
 
 impl<'v> Library<'v> {
@@ -262,7 +315,7 @@ impl<'v> Library<'v> {
         let mut decks = Vec::new();
         let mut parents = Vec::new();
         let mut by_id = HashMap::new();
-        let mut cards = Vec::new();
+        let mut cards = Cards::default();
         for record in records(data, "decks", "the data")? {
             let index = decks.len();
             let name = text(record, "name", "a deck")?.ok_or("a deck has no :name")?;
@@ -274,7 +327,7 @@ impl<'v> Library<'v> {
             parents.push(text(record, "parent-id", "a deck")?);
             decks.push(Deck { name, parent: None });
             for card in records(record, "cards", "a deck")? {
-                cards.push(Card::read(card, index, &templates, now_ms)?);
+                cards.add(card, Card::read(card, index, &templates, now_ms)?)?;
             }
         }
         for (deck, parent) in decks.iter_mut().zip(parents) {
@@ -288,11 +341,39 @@ impl<'v> Library<'v> {
             let deck = by_id.get(id).ok_or_else(|| {
                 format!("{what} names deck {id}, which the archive does not hold")
             })?;
-            cards.push(Card::read(record, *deck, &templates, now_ms)?);
+            cards.add(record, Card::read(record, *deck, &templates, now_ms)?)?;
         }
+        let mut cards = cards.listed;
         // Stable, so cards without a position keep the archive's order after those with one.
         cards.sort_by_key(|card| (card.pos.is_none(), card.pos));
         Ok(Self { decks, cards })
+    }
+}
+
+/// The archive's cards, each once.
+#[derive(Default)]
+struct Cards<'v> {
+    listed: Vec<Card<'v>>,
+    /// Where each id is in `listed`.
+    by_id: HashMap<&'v str, usize>,
+}
+
+impl<'v> Cards<'v> {
+    /// List `card` unless it is there already: an archive may give one card in its deck and again
+    /// beside the decks. Another card under the same id is refused, because one of them is wrong.
+    fn add(&mut self, record: &'v Value, card: Card<'v>) -> Result<(), String> {
+        if let Some(id) = record.get("id").and_then(Value::text) {
+            if let Some(at) = self.by_id.get(id) {
+                return if self.listed[*at] == card {
+                    Ok(())
+                } else {
+                    Err(format!("card {id} appears twice and the two differ"))
+                };
+            }
+            self.by_id.insert(id, self.listed.len());
+        }
+        self.listed.push(card);
+        Ok(())
     }
 }
 
@@ -305,6 +386,7 @@ impl<'v> Card<'v> {
     ) -> Result<Self, String> {
         let what = card_name(record);
         let mut fields = Vec::new();
+        let mut searches = Vec::new();
         let mut shared = None;
         if let Some(id) = text(record, "template-id", &what)? {
             let template = templates.get(id).ok_or_else(|| {
@@ -319,8 +401,13 @@ impl<'v> Card<'v> {
                 let name = template.names.get(id).map_or(id, String::as_str);
                 let value = field_text(value)
                     .ok_or_else(|| format!("{what} has a value this build cannot read in {id}"))?;
+                if template.searches.contains(id) {
+                    searches.push(value.trim().to_string());
+                }
                 fields.push((name.to_string(), value));
             }
+            // The store lists fields by name, so their order in the archive is no difference.
+            fields.sort();
         }
         let mut reviews = Vec::new();
         for review in records(record, "reviews", &what)? {
@@ -333,6 +420,7 @@ impl<'v> Card<'v> {
             pos: text(record, "pos", &what)?,
             template: shared,
             fields,
+            searches,
             reviews,
         })
     }
@@ -373,82 +461,6 @@ impl Review {
             duration_ms,
         })
     }
-}
-
-impl<'v> Template<'v> {
-    fn read(record: &'v Value) -> Result<Self, String> {
-        let mut names = HashMap::new();
-        // What a placeholder writes, to what the field goes by here.
-        let mut renamed = HashMap::new();
-        let mut taken = HashSet::new();
-        for (key, field) in entries(record, "fields", "a template")? {
-            let id = key.text().ok_or("a template has a field without an id")?;
-            let written = text(field, "name", "a template field")?
-                .map(str::trim)
-                .filter(|name| !name.is_empty())
-                .unwrap_or(id);
-            // typr computes a card's name and deck itself and ignores a field called either, and
-            // `Name` is what Mochi calls every template's first field.
-            let mut name = if template::is_dynamic(written) {
-                format!("{written} field")
-            } else {
-                written.to_string()
-            };
-            while !taken.insert(name.clone()) {
-                name.push_str(" 2");
-            }
-            renamed.entry(written).or_insert_with(|| name.clone());
-            names.insert(id, name);
-        }
-        let text = text(record, "content", "a template")?
-            .filter(|content| !content.trim().is_empty())
-            .map(|content| convert_template(content, &renamed).into());
-        Ok(Self { text, names })
-    }
-}
-
-/// A Mochi template in typr's syntax, with its fields `renamed`.
-///
-/// `<<#Field>>…<</Field>>` becomes `{{#Field}}…{{/Field}}`. A block shown while a field is empty,
-/// `<<^Field>>…<</Field>>`, has no counterpart: its markers are escaped, so they stay readable text
-/// instead of being taken for fields.
-fn convert_template(content: &str, renamed: &HashMap<&str, String>) -> String {
-    let own = |name: &str| {
-        let name = name.trim();
-        renamed.get(name).map_or(name, String::as_str).to_string()
-    };
-    let mut out = String::with_capacity(content.len());
-    let mut open: Vec<(String, bool)> = Vec::new();
-    let mut rest = content;
-    while let Some((before, after)) = rest.split_once("<<") {
-        let Some((marker, tail)) = after.split_once(">>") else {
-            break;
-        };
-        out.push_str(before);
-        rest = tail;
-        let marker = marker.trim();
-        if let Some(name) = marker.strip_prefix('#') {
-            let name = own(name);
-            out.push_str(&format!("{{{{#{name}}}}}"));
-            open.push((name, true));
-            continue;
-        }
-        let converted = if let Some(name) = marker.strip_prefix('/') {
-            let name = own(name);
-            let opened = open.iter().rposition(|(own, _)| *own == name);
-            opened
-                .is_some_and(|at| open.remove(at).1)
-                .then(|| format!("{{{{/{name}}}}}"))
-        } else if let Some(name) = marker.strip_prefix('^') {
-            open.push((own(name), false));
-            None
-        } else {
-            Some(format!("<<{}>>", own(marker)))
-        };
-        out.push_str(&converted.unwrap_or_else(|| format!("<\\<{marker}>>")));
-    }
-    out.push_str(rest);
-    out
 }
 
 /// The maps in the list under `key`, or none when `record` has no such key.
@@ -545,6 +557,21 @@ impl<'a> Source<'a> {
         self.zip.index_for_name(entry).is_some()
     }
 
+    /// The media entry `reference` names, and what follows the name in it: the name as written, then
+    /// percent-decoded, then either without the punctuation of the sentence around it.
+    fn entry<'r>(&self, reference: &'r str) -> Option<(String, &'r str)> {
+        let name = reference.strip_prefix(MEDIA).unwrap_or(reference);
+        [name, name.trim_end_matches(PUNCTUATION)]
+            .into_iter()
+            .find_map(|name_only| {
+                [Some(name_only.to_string()), percent_decoded(name_only)]
+                    .into_iter()
+                    .flatten()
+                    .find(|entry| !DATA.contains(&entry.as_str()) && self.holds(entry))
+                    .map(|entry| (entry, &name[name_only.len()..]))
+            })
+    }
+
     fn data(&mut self) -> Result<Value, StoreError> {
         let (name, parsed) = if self.holds("data.json") {
             ("data.json", transit::parse(&self.read("data.json")?))
@@ -583,17 +610,10 @@ impl<'a> Source<'a> {
         Ok(bytes)
     }
 
-    /// The name in the attachments folder of the file `reference` names, copying it out the first
-    /// time it is asked for.
-    fn copy(&mut self, reference: &str) -> Result<String, StoreError> {
-        let entry = reference.strip_prefix(MEDIA).unwrap_or(reference);
+    /// The name `entry` has in the attachments folder, copying it out the first time it is asked for.
+    fn copy(&mut self, entry: &str) -> Result<String, StoreError> {
         if let Some(name) = self.copies.get(entry) {
             return Ok(name.clone());
-        }
-        if !self.holds(entry) {
-            return Err(self.refuse(format!(
-                "a card names {entry:?}, which the archive does not hold"
-            )));
         }
         let bytes = self.read(entry)?;
         self.room = self
@@ -609,109 +629,48 @@ impl<'a> Source<'a> {
         Ok(name)
     }
 
-    /// `text` with every file it names copied out and named as the copy is. Code is left as written.
-    fn rewrite(&mut self, text: &str) -> Result<String, StoreError> {
-        let code = scan::code_ranges(text);
+    /// The destination of the copy a field's whole `value` names. Without `@media/` it may be a word
+    /// that happens to be a file's name, so only a file some text has already named counts.
+    fn copied(&mut self, value: &str) -> Result<Option<String>, StoreError> {
+        let value = value.trim();
+        let Some((entry, "")) = self.entry(value) else {
+            return Ok(None);
+        };
+        if !value.starts_with(MEDIA) && !self.copies.contains_key(&entry) {
+            return Ok(None);
+        }
+        Ok(Some(destination::write(&self.copy(&entry)?)))
+    }
+
+    /// `text` with every file it names copied out and named as the copy is. Code is left as written,
+    /// and so is an image that shows the result of one of `searches`.
+    fn rewrite(&mut self, text: &str, searches: &[String]) -> Result<String, StoreError> {
+        let found = references(text, &|name| self.entry(name).is_some());
         let mut out = String::with_capacity(text.len());
         let mut copied = 0;
-        let mut start = 0;
-        for line in text.split_inclusive('\n') {
-            let mut from = 0;
-            while let Some((span, reference)) = next_reference(line, from) {
-                from = span.end;
-                if !scan::inside(&code, start + span.start) {
-                    out.push_str(&text[copied..start + span.start]);
-                    out.push_str(&destination::write(&self.copy(reference)?));
-                    copied = start + span.end;
+        for reference in found {
+            let name = reference.name;
+            let Some((entry, rest)) = self.entry(name) else {
+                if !name.starts_with(MEDIA) && searches.iter().any(|search| search == name) {
+                    continue;
                 }
+                let name = name.strip_prefix(MEDIA).unwrap_or(name);
+                return Err(self.refuse(format!(
+                    "a card names {name:?}, which the archive does not hold"
+                )));
+            };
+            let copy = self.copy(&entry)?;
+            out.push_str(&text[copied..reference.span.start]);
+            match reference.form {
+                Form::Destination => out.push_str(&destination::write(&copy)),
+                Form::Quoted => out.extend([copy.as_str(), rest]),
+                Form::Bare => out.extend([destination::write(&copy).as_str(), rest]),
             }
-            start += line.len();
+            copied = reference.span.end;
         }
         out.push_str(&text[copied..]);
         Ok(out)
     }
-
-    /// A field's value with its files rewritten. A value that is nothing but a file's name is one
-    /// too: a template puts it inside `![](…)`.
-    fn rewrite_field(&mut self, value: &str) -> Result<String, StoreError> {
-        let whole = value.trim();
-        if self.holds(whole.strip_prefix(MEDIA).unwrap_or(whole)) {
-            return Ok(destination::write(&self.copy(whole)?));
-        }
-        self.rewrite(value)
-    }
-}
-
-/// The next file `line` names at or after `from`, and the span its name is written in: an image's
-/// destination, or `@media/…` anywhere.
-fn next_reference(line: &str, from: usize) -> Option<(Range<usize>, &str)> {
-    let mut at = from;
-    loop {
-        let image = line[at..].find("![").map(|found| at + found);
-        let media = line[at..].find(MEDIA).map(|found| at + found);
-        let start = match (image, media) {
-            (Some(image), media) if media.is_none_or(|media| image < media) => {
-                at = image + 2;
-                // `![[…]]` embeds a card.
-                if line[at..].starts_with('[') {
-                    continue;
-                }
-                let Some(close) = line[at..].find("](") else {
-                    continue;
-                };
-                at + close + 2
-            }
-            (_, Some(media)) => {
-                let before = &line[..media];
-                if before.ends_with("](<") {
-                    media - 1
-                } else if before.ends_with("](") {
-                    media
-                } else {
-                    let end = line[media..]
-                        .find(|c: char| c.is_whitespace() || "\"'()<>[]".contains(c))
-                        .map_or(line.len(), |end| media + end);
-                    at = end;
-                    let name = &line[media..end];
-                    if name.len() > MEDIA.len() && !line[end..].starts_with("<<") {
-                        return Some((media..end, name));
-                    }
-                    continue;
-                }
-            }
-            _ => return None,
-        };
-        let Some((written, length)) = image_destination(&line[start..]) else {
-            at = start.max(at + 1);
-            continue;
-        };
-        at = start + length - 1;
-        // A title is dropped with the rewrite: typr draws no image that carries one.
-        let name = written
-            .split_once(" \"")
-            .or_else(|| written.split_once(" '"))
-            .map_or(written, |(name, _)| name)
-            .trim();
-        // Anything with a scheme or a root is outside the archive, and a placeholder is filled later.
-        let outside =
-            !name.starts_with(MEDIA) && (name.contains(':') || name.starts_with(['/', '#']));
-        if !name.is_empty() && !outside && !name.contains("<<") {
-            return Some((start..at, name));
-        }
-    }
-}
-
-/// [`destination::read`], and past a title that follows a destination in `<…>`.
-fn image_destination(text: &str) -> Option<(&str, usize)> {
-    destination::read(text).or_else(|| {
-        let (name, title) = text.strip_prefix('<')?.split_once('>')?;
-        let end = match title.strip_prefix(" \"") {
-            Some(title) => title.find("\")")?,
-            None => title.strip_prefix(" '")?.find("')")?,
-        };
-        // Past the name and the title, with `<`, `>`, a space, two quotes and the closing `)`.
-        Some((name, name.len() + end + 6))
-    })
 }
 
 #[cfg(test)]
@@ -719,25 +678,6 @@ mod tests {
     use std::io::Write;
 
     use super::*;
-
-    #[test]
-    fn a_reference_that_is_not_finished_is_no_reference() {
-        for line in [
-            "![a](<b.png> é",
-            "![a](<b.png> é)",
-            "![a](<b.png",
-            "![a](b.png",
-            "![a](<@media/",
-            "[a](@media/b.png",
-            "[a](<@media/b.png",
-            "![a]() ![](<>) ![[b]](",
-            "![![![",
-            "@media/",
-            "@media/<<File>> @media/a<<File>> ![](<<File>>) ![](@media/<<File>>)",
-        ] {
-            assert_eq!(next_reference(line, 0), None, "{line}");
-        }
-    }
 
     #[test]
     fn pictures_past_the_archive_limit_are_refused() {

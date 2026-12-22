@@ -294,7 +294,7 @@ mod tests {
     fn nesting_past_the_limit_is_refused() {
         let nest = |depth: usize| format!("{}{}", "[".repeat(depth), "]".repeat(depth));
         assert!(read(&nest(127)).is_ok());
-        assert!(read(&nest(129)).is_err());
+        assert!(read(&nest(128)).is_err());
         assert!(read(&"[".repeat(1_000_000)).is_err());
     }
 

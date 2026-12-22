@@ -87,8 +87,20 @@ recognise with a message naming what it found, and SHALL leave the library uncha
 
 #### Scenario: A missing picture is refused
 
-- **WHEN** a card names a file the archive does not hold
+- **WHEN** a card names a file the archive does not hold, as an image's destination or with `@media/`, in its
+  own text or in what its template and fields spell together
 - **THEN** the import is refused with that file in the message, and no deck, card or picture is left behind
+
+#### Scenario: Ordinary text refuses nothing
+
+- **WHEN** a card links to `notes.txt`, or its text reads `see @media/cat.png.` and the archive holds `cat.png`
+- **THEN** the card is imported: a name is looked up as written, then percent-decoded, then without the
+  punctuation after it, and an ordinary link is no reference
+
+#### Scenario: A card listed twice
+
+- **WHEN** the archive lists one card in its deck and again beside the decks
+- **THEN** it is imported once, while two different cards with one id refuse the archive
 
 #### Scenario: An archive Mochi did not write is refused
 
@@ -98,7 +110,7 @@ recognise with a message naming what it found, and SHALL leave the library uncha
 #### Scenario: A hostile archive is bounded
 
 - **WHEN** an archive entry inflates past 64 MiB, its pictures pass 2 GiB together, or its data nests past
-  128 levels
+  128 levels in `data.edn` or 127 in `data.json`
 - **THEN** the import is refused and leaves no picture behind
 
 ### Requirement: Text formats import and export

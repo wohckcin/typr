@@ -308,6 +308,7 @@ fn with_template(content: &str, fields: Json) -> Json {
                 "name": {"id": ":name", "name": "Name", "pos": "a"},
                 "meaning1": {"id": ":meaning1", "name": "Meaning", "pos": "b"},
                 "common01": {"id": ":common01", "name": "Common", "type": ":boolean"},
+                "search01": {"id": ":search01", "name": "Search", "type": ":image"},
             },
         }],
         "decks": [{"id": ":spanish1", "name": "Spanish", "cards": [
@@ -559,6 +560,164 @@ fn a_missing_picture_refuses_the_import_and_leaves_nothing() {
             let data = deck_of(json!([{"content": "![a](cat.png)"}, {"content": reference}]));
             let error = refused(encoding, &data, &[("cat.png", PICTURE)]);
             assert!(error.contains("gone.png"), "{error}");
+        }
+    }
+}
+
+#[test]
+fn a_picture_named_by_filling_a_template_follows_the_copy() {
+    for encoding in BOTH {
+        for (content, value, shown) in [
+            ("![](@media/<<Meaning>>)", "cat.png", "![](cat.png)"),
+            ("![](@media/<<Meaning>>)", "my cat.png", "![](<my cat.png>)"),
+            ("![](@media/<<Meaning>>.png)", "cat", "![](cat.png)"),
+            ("![](<<Meaning>>.png)", "cat", "![](cat.png)"),
+            (
+                "<img src=\"@media/<<Meaning>>\">",
+                "my cat.png",
+                "<img src=\"my cat.png\">",
+            ),
+        ] {
+            let media: [(&str, &[u8]); 2] = [("cat.png", PICTURE), ("my cat.png", PICTURE)];
+            let fields = json!({"meaning1": value});
+            let got = imported(encoding, &with_template(content, fields), &media);
+            assert_eq!(got.texts(), [shown], "{content}");
+            assert_eq!(got.report.images, 1, "{content}");
+        }
+        for (content, value) in [
+            ("![](@media/<<Meaning>>)", "gone.png"),
+            ("![](<<Meaning>>)", "gone.png"),
+            ("![](@media/<<Meaning>>.png)", "gone"),
+        ] {
+            let data = with_template(content, json!({"meaning1": value}));
+            let error = refused(encoding, &data, &[("cat.png", PICTURE)]);
+            assert!(error.contains("gone.png"), "{content}: {error}");
+        }
+    }
+}
+
+#[test]
+fn a_templated_picture_whose_copy_was_renamed_still_shows() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    std::fs::create_dir(dir.path().join("attachments")).expect("a folder");
+    std::fs::write(dir.path().join("attachments/cat.png"), "mine").expect("an earlier picture");
+    let data = with_template("![](@media/<<Meaning>>.png)", json!({"meaning1": "cat"}));
+    let path = archive(dir.path(), Transit, &data, &[("cat.png", PICTURE)]);
+    let (db, outcome) = import(dir.path(), path);
+    outcome.expect("the import");
+    let library = db.snapshot().expect("the library");
+    assert_eq!(library.cards[0].markdown, "![](cat-2.png)");
+}
+
+#[test]
+fn a_field_that_only_reads_like_a_file_stays_text() {
+    for encoding in BOTH {
+        for value in ["cat.png", "my cat.png", "data.json", "data.edn"] {
+            let data = with_template("Say <<Meaning>>", json!({"meaning1": value}));
+            let media: [(&str, &[u8]); 2] = [("cat.png", PICTURE), ("my cat.png", PICTURE)];
+            let got = imported(encoding, &data, &media);
+            assert_eq!(got.texts(), [format!("Say {value}")]);
+            assert!(got.pictures().is_empty(), "{value}: {:?}", got.pictures());
+        }
+        // An image field holds what to search for, which Mochi turns into a picture itself.
+        let data = with_template("![a cat](<<Search>>)", json!({"search01": "sleepy cat"}));
+        assert_eq!(
+            imported(encoding, &data, &[]).texts(),
+            ["![a cat](sleepy cat)"]
+        );
+        let (name, _) = encode(&data, encoding);
+        let data = deck_of(json!([{"content": format!("![]({name})")}]));
+        assert!(
+            refused(encoding, &data, &[]).contains(name),
+            "the data is no picture"
+        );
+    }
+}
+
+#[test]
+fn ordinary_text_around_a_file_name_does_not_refuse_the_archive() {
+    let media: [(&str, &[u8]); 4] = [
+        ("cat.png", PICTURE),
+        ("my cat.png", PICTURE),
+        ("100%25.png", PICTURE),
+        ("odd.", PICTURE),
+    ];
+    for (written, stored) in [
+        (
+            "<img src=\"@media/my cat.png\">",
+            "<img src=\"my cat.png\">",
+        ),
+        ("<img src='@media/my%20cat.png'>", "<img src='my cat.png'>"),
+        (
+            "she said \"@media/cat.png is new\"",
+            "she said \"cat.png is new\"",
+        ),
+        ("see @media/cat.png.", "see cat.png."),
+        ("is it @media/cat.png?!", "is it cat.png?!"),
+        ("![](my%20cat.png)", "![](<my cat.png>)"),
+        ("![](100%25.png) @media/odd.", "![](100%25.png) odd."),
+        ("[a](<@media/my cat.png>)", "[a](<my cat.png>)"),
+        ("[a](@media/my%20cat.png \"b\")", "[a](<my cat.png>)"),
+        ("![a [b] c](@media/cat.png)", "![a [b] c](cat.png)"),
+        (
+            "Wow![1] see [docs](notes.txt)",
+            "Wow![1] see [docs](notes.txt)",
+        ),
+        (
+            "[docs](notes.txt) and gone.png",
+            "[docs](notes.txt) and gone.png",
+        ),
+        (
+            "[a](https://nsh.dev/@media/gone.png)",
+            "[a](https://nsh.dev/@media/gone.png)",
+        ),
+        ("![[Card]] (a) me@media/gone", "![[Card]] (a) me@media/gone"),
+    ] {
+        let got = imported(Transit, &deck_of(json!([{"content": written}])), &media);
+        assert_eq!(got.texts(), [stored]);
+    }
+}
+
+#[test]
+fn a_long_line_is_read_in_time_that_grows_with_its_length() {
+    for line in ["![".repeat(500_000), "![](cat.png)".repeat(100_000)] {
+        let (done, finished) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let data = deck_of(json!([{"content": line}]));
+            let got = imported(Transit, &data, &[("cat.png", PICTURE)]);
+            done.send(got.report.cards).expect("the test is waiting");
+        });
+        // Under a second when the work is linear, and many minutes when it is quadratic.
+        let limit = std::time::Duration::from_secs(60);
+        assert_eq!(finished.recv_timeout(limit), Ok(1));
+    }
+}
+
+#[test]
+fn a_card_listed_twice_is_imported_once() {
+    for encoding in BOTH {
+        let listed = |deck: &str, content: &str| {
+            json!({
+                "version": 2,
+                "decks": [
+                    {"id": ":spanish1", "name": "Spanish", "cards": [
+                        {"id": ":card0001", "content": "hola"}, {"content": "a"}, {"content": "a"},
+                    ]},
+                    {"id": ":french01", "name": "French"},
+                ],
+                "cards": [{"id": "card0001", "content": content, "deck-id": deck}],
+            })
+        };
+        let got = imported(encoding, &listed(":spanish1", "hola"), &[]);
+        assert_eq!(got.report.cards, 3);
+        assert_eq!(
+            got.texts(),
+            ["hola", "a", "a"],
+            "cards without an id are not compared"
+        );
+        for data in [listed(":spanish1", "adios"), listed(":french01", "hola")] {
+            let error = refused(encoding, &data, &[]);
+            assert!(error.contains("card0001"), "{error}");
         }
     }
 }
