@@ -1380,43 +1380,6 @@ fn typing_h_in_the_add_tag_field_does_not_close_the_inspector() -> Result<(), St
     Ok(())
 }
 
-#[component]
-fn OpenGuard() -> impl IntoElement {
-    typr::ui::tokens::install();
-    let log = signal(String::new());
-    let note = move |what: String| log.update(|l| l.push_str(&format!("{what};")));
-    view()
-        .flex_1()
-        .child(text(move || format!("log={}", log.get())))
-        .child(
-            editor()
-                .saved("plain note")
-                .info_open(true)
-                .inspector(Some(inspector_card(None)))
-                .on_open_card(move |id: &i64| note(format!("open={id}")))
-                .on_discard(move || note("discard".to_owned())),
-        )
-}
-
-#[test]
-fn a_backlink_on_a_dirty_card_asks_before_opening() -> Result<(), String> {
-    let mut app = Headless::start(EngineConfig::new(Root::of::<OpenGuard>())).unwrap();
-    app.wait_for("role:button[Other card]")?;
-    app.type_text("label:Card source", "!")?;
-    app.wait_for("Unsaved")?;
-    app.press("role:button[Other card]")?;
-    app.wait_for("role:button[Stay]")?;
-    assert!(!app.screen().shows("open=7"), "opened without asking");
-    app.press("role:button[Stay]")?;
-    app.settle();
-    assert!(!app.screen().shows("open=7"), "Stay still opened the card");
-    app.press("role:button[Other card]")?;
-    app.wait_for("role:button[Discard]")?;
-    app.press("role:button[Discard]")?;
-    app.wait_for("text:/open=7;/")?;
-    Ok(())
-}
-
 #[test]
 fn editor_split_keeps_horizontal_gutter_between_splitter_and_preview() -> Result<(), String> {
     let mut cfg = EngineConfig::new(Root::of::<SplitMode>());

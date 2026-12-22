@@ -238,6 +238,11 @@ impl StoreBridge {
         }
     }
 
+    /// Whether there is a store to answer a command.
+    pub(super) fn has_store(&self) -> bool {
+        self.handle.is_some()
+    }
+
     /// An editor has opened: a refused draft is news again.
     pub(super) fn rearm_draft_notice(&self) {
         self.draft_told.set(false);
@@ -404,7 +409,7 @@ fn tell(results: Toasts, what: &str, error: &StoreError) {
 
 /// Tells a refusal no handler will hear. Drafts are written per keystroke, so they tell once.
 fn tell_unhandled(results: Toasts, name: &str, error: &StoreError, draft_told: &Cell<bool>) {
-    if name != "SetDraft" || !draft_told.replace(true) {
+    if !matches!(name, "SetDraft" | "SetFieldDraft") || !draft_told.replace(true) {
         tell(results, "Not done", error);
     }
 }

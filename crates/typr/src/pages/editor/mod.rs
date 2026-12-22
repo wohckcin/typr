@@ -355,10 +355,7 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
         }
     };
     // The way out: asks when dirty, leaves when clean. Close, Escape and the caller's request all take it.
-    // A linked card the user asked for while this one has unsaved work: opened once they answer.
-    let opening = signal(None::<Id>);
     let request_leave = move || {
-        opening.set(None);
         if dirty() {
             asking.set(true);
         } else {
@@ -399,7 +396,10 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
                 let since = cancelled_at.get().map(|at| at.elapsed());
                 match escape_outcome(asking.get_untracked() || resetting.get_untracked(), since) {
                     Escape::CloseAsk => {
-                        asking.set(false);
+                        if asking.get_untracked() {
+                            asking.set(false);
+                            cx.emit(EditorEvent::Stay);
+                        }
                         resetting.set(false);
                     }
                     Escape::Ignore => {}
@@ -759,15 +759,9 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
                             resetting.set(false);
                         }
                     },
-                    // Opening another card is leaving this one: it asks first when dirty.
-                    move |id| {
-                        if dirty() {
-                            opening.set(Some(id));
-                            asking.set(true);
-                        } else {
-                            cx.emit(EditorEvent::OpenCard(id));
-                        }
-                    },
+                    // Opening another card is leaving this one: the caller asks through
+                    // `leave_request` first.
+                    move |id| cx.emit(EditorEvent::OpenCard(id)),
                     cx,
                 )),
         )
@@ -777,25 +771,14 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
                 Answer::Save => {
                     // A blank card is sent too: the store refuses it and says why.
                     emit_save();
-                    match opening.get_untracked() {
-                        // Stay on the refused card rather than carry its reason to the next one.
-                        Some(id) if templated || has_content(&draft.get_untracked()) => {
-                            cx.emit(EditorEvent::OpenCard(id))
-                        }
-                        Some(_) => {}
-                        None => cx.emit(EditorEvent::Leave),
-                    }
+                    cx.emit(EditorEvent::Leave);
                 }
-                Answer::Discard => {
-                    cx.emit(EditorEvent::Discard);
-                    if let Some(id) = opening.get_untracked() {
-                        cx.emit(EditorEvent::OpenCard(id));
-                    }
-                }
+                Answer::Discard => cx.emit(EditorEvent::Discard),
             },
             move || {
                 cancelled_at.set(Some(std::time::Instant::now()));
                 asking.set(false);
+                cx.emit(EditorEvent::Stay);
             },
         ))
         .into_element()

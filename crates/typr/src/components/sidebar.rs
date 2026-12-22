@@ -446,7 +446,6 @@ fn group_tree(
     group: Group,
     act: impl Fn(&Action) + Clone + 'static,
 ) -> impl IntoElement {
-    let chosen = state;
     let pick = act.clone();
     let mut rows = crate::ui::tree::tree()
         .items(move || state.tree_items(group))
@@ -458,7 +457,6 @@ fn group_tree(
         })))
         .on_value_change(move |ev: &crate::ui::tree::TreeValueChange| {
             if let Some(id) = ev.value.as_ref() {
-                chosen.select(id);
                 pick(&Action::Select(id.clone()));
             }
         })

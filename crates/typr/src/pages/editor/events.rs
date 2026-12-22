@@ -173,6 +173,8 @@ pub enum EditorEvent {
     Leave,
     /// Leaving without the draft: the in-progress text is thrown away.
     Discard,
+    /// Asked whether to leave, the user stays.
+    Stay,
     /// Move this card to Trash.
     Delete,
     /// A rectangle dragged on the picture.

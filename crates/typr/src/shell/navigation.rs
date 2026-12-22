@@ -14,6 +14,7 @@ use crate::components::selection_bar::BarAction;
 use crate::components::sidebar::Sidebar;
 use crate::pages::library::{Filter, move_target, view_of, workspace_cards};
 
+use super::navigator::Navigator;
 use super::screen::Screen;
 use super::store_bridge::StoreBridge;
 
@@ -26,7 +27,7 @@ pub(super) struct LibraryNav {
     scope_view: Signal<ViewMode>,
     selection: Signal<Option<Id>>,
     picked: Signal<BTreeSet<Id>>,
-    screen: Signal<Screen>,
+    navigator: Navigator,
     search_handle: ComponentRef<crate::ui::input::Input>,
     title_edit: Signal<bool>,
     bridge: StoreBridge,
@@ -42,7 +43,7 @@ impl LibraryNav {
         scope_view: Signal<ViewMode>,
         selection: Signal<Option<Id>>,
         picked: Signal<BTreeSet<Id>>,
-        screen: Signal<Screen>,
+        navigator: Navigator,
         search_handle: ComponentRef<crate::ui::input::Input>,
         title_edit: Signal<bool>,
         bridge: StoreBridge,
@@ -55,7 +56,7 @@ impl LibraryNav {
             scope_view,
             selection,
             picked,
-            screen,
+            navigator,
             search_handle,
             title_edit,
             bridge,
@@ -266,7 +267,8 @@ impl LibraryNav {
     /// Escape returns to the whole library from the grid; while a card is open the editor binds it,
     /// and this one lets the key through so both can hear it.
     fn bind_escape(&self) {
-        let screen = self.screen;
+        let navigator = self.navigator.clone();
+        let screen = navigator.screen();
         let state = self.state;
         let title_edit = self.title_edit;
         let picked = self.picked;
@@ -294,10 +296,10 @@ impl LibraryNav {
                         picked.set(BTreeSet::new())
                     }
                     // Escape returns to Home (the Dashboard); the editor and the session bind their own Leave.
-                    Screen::Library | Screen::Trash => {
+                    Screen::Library | Screen::Trash => navigator.leave_then(move || {
                         state.select(&"home".into());
                         screen.set(Screen::Dashboard);
-                    }
+                    }),
                     Screen::Dashboard | Screen::Editor(_) | Screen::Study(_) => {}
                 }
             },

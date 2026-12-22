@@ -7,6 +7,7 @@ mod dashboard;
 mod editor;
 pub mod menu;
 mod navigation;
+mod navigator;
 mod screen;
 mod store_bridge;
 mod study;
@@ -61,6 +62,7 @@ pub use study::wake_session;
 use self::dashboard::DashboardController;
 use self::editor::EditorController;
 use self::navigation::LibraryNav;
+use self::navigator::Navigator;
 use self::screen::{Screen, screen_for, screen_for_key};
 use self::store_bridge::StoreBridge;
 use self::study::StudyController;
@@ -166,20 +168,6 @@ pub fn shell_over(
         }
     };
 
-    let nav = LibraryNav::new(
-        snapshot_signal,
-        state,
-        filter,
-        scope_view,
-        selection,
-        picked,
-        screen,
-        search_handle,
-        title_edit,
-        bridge.clone(),
-        Rc::clone(&is_overlay_active),
-    );
-    let dashboard_ctl = DashboardController::new(bridge.clone(), snapshot_signal, screen);
     let editor_ctl = EditorController::new(
         bridge.clone(),
         snapshot_signal,
@@ -190,6 +178,21 @@ pub fn shell_over(
         editor_modal_open,
         overlay_dismissed_ms,
     );
+    let navigator = editor_ctl.navigator();
+    let nav = LibraryNav::new(
+        snapshot_signal,
+        state,
+        filter,
+        scope_view,
+        selection,
+        picked,
+        navigator.clone(),
+        search_handle,
+        title_edit,
+        bridge.clone(),
+        Rc::clone(&is_overlay_active),
+    );
+    let dashboard_ctl = DashboardController::new(bridge.clone(), snapshot_signal, screen);
     let sidebar_open = signal(true);
     let study_ctl = StudyController::new(
         bridge.clone(),
@@ -310,7 +313,7 @@ pub fn shell_over(
     let act = sidebar_actions(
         bridge.clone(),
         state,
-        screen,
+        navigator.clone(),
         snapshot_signal,
         filter,
         settings_open,
@@ -939,6 +942,7 @@ pub fn shell_over(
                 move || {
                     use crate::pages::keymap::{Jump, jump_items, jump_of, jump_to_page};
                     let run = run.clone();
+                    let navigator = navigator.clone();
                     let editor_ctl = editor_jump.clone();
                     let dismiss = close_palette;
                     let cancel = cancel_palette;
@@ -949,12 +953,14 @@ pub fn shell_over(
                             // Close first: a command may open a dialog of its own.
                             dismiss();
                             match jump_of(id) {
-                                Some(Jump::Command(command)) => {
-                                    // Grid-only commands act on the library, so open it first
-                                    // without leaving Home or utility rows selected in the sidebar.
+                                // Grid-only commands act on the library, so open it first
+                                // without leaving Home or utility rows selected in the sidebar.
+                                Some(Jump::Command(command))
                                     if !runs_on_dashboard(command)
-                                        && !matches!(screen.get_untracked(), Screen::Library)
-                                    {
+                                        && !matches!(screen.get_untracked(), Screen::Library) =>
+                                {
+                                    let run = run.clone();
+                                    navigator.leave_then(move || {
                                         if matches!(
                                             state.selected_key().as_deref(),
                                             None | Some("home" | "trash")
@@ -962,14 +968,18 @@ pub fn shell_over(
                                             state.select(&"all".into());
                                         }
                                         screen.set(Screen::Library);
-                                    }
-                                    run(command)
+                                        run(command);
+                                    });
                                 }
-                                Some(Jump::Deck(deck)) => {
+                                Some(Jump::Command(command)) => run(command),
+                                Some(Jump::Deck(deck)) => navigator.leave_then(move || {
                                     state.select(&format!("deck:{deck}").into());
                                     screen.set(Screen::Library);
+                                }),
+                                Some(Jump::Card(card)) => {
+                                    let editor = editor_ctl.clone();
+                                    navigator.leave_then(move || editor.open(card));
                                 }
-                                Some(Jump::Card(card)) => editor_ctl.open(card),
                                 None => {}
                             }
                         },
@@ -1259,7 +1269,7 @@ fn bind_library_keys(screen: Signal<Screen>, run: Rc<dyn Fn(Key)>, blocked: Rc<d
 fn delete_deck(
     bridge: &StoreBridge,
     state: Sidebar,
-    screen: Signal<Screen>,
+    navigator: Navigator,
     snapshot: &Snapshot,
     id: Id,
 ) {
@@ -1270,8 +1280,16 @@ fn delete_deck(
     let next = key_of_selection(selection_after_deck_delete(snapshot, id));
     submit_then(bridge, state, Command::DeleteDeck { id }, move |_| {
         tracing::info!(deck = id, "deck deleted");
-        state.select(&next.into());
-        screen.set(Screen::Library);
+        let next = SharedString::from(next);
+        // The deleted deck cannot stay the row in force, whatever the answer to the question.
+        if deck_on_screen(state) == Some(id) {
+            state.select(&next);
+        }
+        let screen = navigator.screen();
+        navigator.leave_then(move || {
+            state.select(&next);
+            screen.set(Screen::Library);
+        });
     });
 }
 
@@ -1479,14 +1497,16 @@ fn within(snapshot: &Snapshot, mut deck: Id, ancestor: Id) -> bool {
 fn sidebar_actions(
     bridge: StoreBridge,
     state: Sidebar,
-    screen: Signal<Screen>,
+    navigator: Navigator,
     snapshot_signal: Signal<Snapshot>,
     filter: Signal<Filter>,
     settings_open: Signal<bool>,
     palette_open: Signal<bool>,
 ) -> impl Fn(&Action) + Clone + 'static {
+    let screen = navigator.screen();
     move |action: &Action| {
         let snapshot = snapshot_signal.get_untracked();
+        let navigator = navigator.clone();
         match action {
             Action::Select(key) if key.as_ref() == "settings" => {
                 tracing::debug!("opening settings modal");
@@ -1494,8 +1514,11 @@ fn sidebar_actions(
             }
             Action::Select(key) => {
                 tracing::debug!(key = %key, "sidebar selected");
-                state.select(key);
-                screen.set(screen_for(key));
+                let key = key.clone();
+                navigator.leave_then(move || {
+                    state.select(&key);
+                    screen.set(screen_for(&key));
+                });
             }
             Action::OpenJumpTo => palette_open.set(true),
             Action::CreateDeck { parent, name } => {
@@ -1513,8 +1536,10 @@ fn sidebar_actions(
                         open.push(format!("deck:{parent}").into());
                         state.set_expanded(Group::Decks, &open);
                     }
-                    state.select(&format!("deck:{id}").into());
-                    screen.set(Screen::Library);
+                    navigator.leave_then(move || {
+                        state.select(&format!("deck:{id}").into());
+                        screen.set(Screen::Library);
+                    });
                 });
             }
             Action::RenameDeck { id, name } => {
@@ -1536,7 +1561,7 @@ fn sidebar_actions(
                     }
                 });
             }
-            Action::DeleteDeck(id) => delete_deck(&bridge, state, screen, &snapshot, *id),
+            Action::DeleteDeck(id) => delete_deck(&bridge, state, navigator, &snapshot, *id),
             Action::CreateView(name) => {
                 let key = state.selected_key();
                 let spec =
@@ -1547,8 +1572,10 @@ fn sidebar_actions(
                 };
                 submit_then(&bridge, state, command, move |outcome| {
                     if let Outcome::View(id) = outcome {
-                        state.select(&format!("view:{id}").into());
-                        screen.set(Screen::Library);
+                        navigator.leave_then(move || {
+                            state.select(&format!("view:{id}").into());
+                            screen.set(Screen::Library);
+                        });
                     }
                 });
             }

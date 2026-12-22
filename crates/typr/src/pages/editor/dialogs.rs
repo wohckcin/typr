@@ -129,7 +129,7 @@ pub fn leave_decision(
     leave_decision_with_cancel(open, on_answer, move || open.set(false))
 }
 
-/// [`leave_decision`] that also tells `on_cancel` when Escape or a backdrop press closes it.
+/// [`leave_decision`] whose Stay, Escape and backdrop press all go to `on_cancel`, which closes it.
 pub fn leave_decision_with_cancel(
     open: Signal<bool>,
     on_answer: impl Fn(Answer) + Clone + 'static,
@@ -137,8 +137,10 @@ pub fn leave_decision_with_cancel(
 ) -> impl IntoElement {
     let save = on_answer.clone();
     let discard = on_answer;
+    let on_stay = on_cancel.clone();
     dialog_flush_dismissed(open, on_cancel, move || {
         let stay = open;
+        let on_stay = on_stay.clone();
         let save = save.clone();
         let discard = discard.clone();
         view()
@@ -158,7 +160,7 @@ pub fn leave_decision_with_cancel(
                             .flex_row()
                             .items_center()
                             .gap_1()
-                            .child(action(Variant::Ghost, "Stay", move || stay.set(false)))
+                            .child(action(Variant::Ghost, "Stay", on_stay))
                             .child(cancel_keycap()),
                     )
                     .child(action(Variant::Default, "Discard", move || {
