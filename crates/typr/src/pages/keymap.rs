@@ -13,8 +13,9 @@ use crate::ui::tokens;
 use nsh_core::keymap::{Key as NshKey, Keystroke, Modifiers};
 use nsh_core::prelude::*;
 use std::borrow::Cow;
+use std::rc::Rc;
 use typr_core::content::{embed, hidden, sides};
-use typr_core::model::{CardKind, CardSummary, Id, Snapshot, ViewSpec};
+use typr_core::model::{CardKind, CardSummary, Id, Snapshot, ViewSpec, folded};
 
 pub use crate::ui::command::CommandItem;
 
@@ -336,15 +337,82 @@ pub fn jump_items(snapshot: &Snapshot, surface: Surface) -> Vec<CommandItem> {
     decks.chain(commands).chain(cards).collect()
 }
 
+/// What a query can match of `item`: its words folded as search folds them, and, where they hold
+/// markdown, again as they are read.
+fn haystack(item: &CommandItem) -> String {
+    let mut out = String::new();
+    for word in std::iter::once(&item.label).chain(&item.keywords) {
+        let word = folded(word);
+        out.push_str(&word);
+        out.push('\n');
+        if word.contains(['*', '`', '#']) || word.contains("{{") || word.contains("[[") {
+            let shown = hidden::shown(&word, &hidden::shape(&word));
+            out.push_str(&embed::plain(&shown).replace("[[", "").replace("]]", ""));
+            out.push('\n');
+        }
+    }
+    out
+}
+
+/// The items that hold `needle`, a folded query, or all of them until the `haystacks` are built.
+fn matching(
+    items: &[CommandItem],
+    haystacks: Option<&Vec<String>>,
+    needle: &str,
+) -> Vec<CommandItem> {
+    let mut listed = items
+        .iter()
+        .enumerate()
+        .filter(|(at, _)| haystacks.is_none_or(|h| h[*at].contains(needle)))
+        .map(|(_, item)| {
+            // A row draws the first keyword alone; the rest only feed the search.
+            let mut item = item.clone();
+            item.keywords.truncate(1);
+            item
+        })
+        .collect::<Vec<_>>();
+    // Return takes the first row: "new card" means New card, not Review new cards.
+    for group in listed.chunk_by_mut(|a, b| a.group == b.group) {
+        if group[0].group.as_deref() == Some("Commands") {
+            group.sort_by_key(|item| !folded(&item.label).starts_with(needle));
+        }
+    }
+    listed
+}
+
 /// The Jump-to list over `items`: `on_run` gets the chosen item's id.
 pub fn jump_to_page(
     items: Vec<CommandItem>,
     on_run: impl Fn(&SharedString) + Clone + 'static,
     on_cancel: impl Fn() + Clone + 'static,
 ) -> impl IntoElement {
+    let items = Rc::new(items);
+    // The base list lower-cases a query and nothing more, so the filtering is done here.
+    let query = signal(SharedString::default());
+    // Built once, at the first character typed, so opening does not pay for it.
+    let searching = signal(false);
+    let haystacks = {
+        let items = Rc::clone(&items);
+        computed(move || {
+            searching
+                .get()
+                .then(|| Rc::new(items.iter().map(haystack).collect::<Vec<_>>()))
+        })
+    };
+    let found = computed(move || {
+        let needle = folded(query.get().trim());
+        matching(&items, haystacks.get().as_deref(), &needle)
+    });
     jump_to()
-        .items(items)
+        .items(found)
+        .query(query)
         .placeholder("Jump to a deck, card, or command…")
         .on_action(move |action: &CommandAction| on_run(&action.value))
+        .on_query(move |typed: &SharedString| {
+            if !typed.trim().is_empty() {
+                searching.set(true);
+            }
+            query.set(typed.clone());
+        })
         .on_cancel(on_cancel)
 }
