@@ -112,8 +112,7 @@ fn record_of(row: &ReviewRow) -> Record {
         .due_at
         .and_then(crate::pages::table::day)
         .unwrap_or_else(|| "-".to_owned());
-    Record::new(row.phase.as_str(), row.grade.as_str(), when(row.at), due)
-        .keyed(row.key.clone(), row.grade == Grade::Remembered)
+    Record::new(when(row.at), due).keyed(row.key.clone(), row.grade == Grade::Remembered)
 }
 
 /// Coordinates opening, creating, drafting, and saving cards in the editor over the store worker.

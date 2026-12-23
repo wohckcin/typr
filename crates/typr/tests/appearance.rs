@@ -223,7 +223,7 @@ fn EditorDrawerScreen() -> impl IntoElement {
         .info_open(true)
         .inspector(Some(typr::pages::editor::Inspector {
             tags: vec!["biology".to_owned()],
-            history: vec![Record::new("review", "good", "09:00", "tomorrow").keyed("Front", true)],
+            history: vec![Record::new("09:00", "tomorrow").keyed("Front", true)],
             ..Default::default()
         }))
 }
@@ -232,8 +232,8 @@ fn EditorDrawerScreen() -> impl IntoElement {
 fn GradesScreen() -> impl IntoElement {
     typr::ui::tokens::install();
     typr::pages::history::compact_history(vec![
-        Record::new("review", "good", "09:00", "tomorrow").keyed("Front", true),
-        Record::new("review", "again", "08:00", "today").keyed("Back", false),
+        Record::new("09:00", "tomorrow").keyed("Front", true),
+        Record::new("08:00", "today").keyed("Back", false),
     ])
 }
 

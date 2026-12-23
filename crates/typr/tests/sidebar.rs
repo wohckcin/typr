@@ -39,13 +39,13 @@ fn with_a_view() -> Vec<Item> {
     items
 }
 
-/// The column over `fixture()`, the last action it reported and the row in force as text.
 fn selected_text(state: Sidebar) -> String {
     state
         .selected_key()
         .map_or_else(|| "none".to_owned(), |key| key.to_string())
 }
 
+/// The column over `fixture()`, the last action it reported and the row in force as text.
 fn probe(open: bool) -> impl IntoElement {
     typr::ui::tokens::install();
     let state = Sidebar::new(fixture(), open);
@@ -562,6 +562,7 @@ fn a_view_is_named_created_renamed_and_deleted() -> Result<(), String> {
 
 // ---- the reference layout, driven from a real snapshot ----
 
+use typr_core::library::due_counts;
 use typr_core::model::{CardSummary, Deck, Snapshot};
 
 const NOW: i64 = 1_000_000;
@@ -584,7 +585,7 @@ fn labels(items: &[Item]) -> Vec<String> {
 #[test]
 fn a_new_library_reads_as_the_reference_layout() {
     let snapshot = snapshot_with(Vec::new());
-    let due = typr::components::sidebar::due_counts(&snapshot, NOW);
+    let due = due_counts(&snapshot, NOW);
     let items = typr::components::sidebar::items_from(&snapshot, &due, NOW);
     assert_eq!(
         labels(&items),
@@ -630,7 +631,7 @@ fn the_due_today_row_counts_due_cards() {
         card(4, None, 1),
         card(5, None, 1),
     ]);
-    let due = typr::components::sidebar::due_counts(&snapshot, NOW);
+    let due = due_counts(&snapshot, NOW);
     let items = typr::components::sidebar::items_from(&snapshot, &due, NOW);
     let count = |label: &str| items.iter().find(|i| i.label == label).unwrap().due;
     assert_eq!(count("Due today"), 2);
@@ -659,7 +660,7 @@ fn tagged(id: i64, tag: &str) -> CardSummary {
 }
 
 fn rows_of(snapshot: &Snapshot) -> Vec<Item> {
-    let due = typr::components::sidebar::due_counts(snapshot, NOW);
+    let due = due_counts(snapshot, NOW);
     typr::components::sidebar::items_from(snapshot, &due, NOW)
 }
 
@@ -704,7 +705,7 @@ fn Layout() -> impl IntoElement {
     card.prompts = 1;
     card.unscheduled = 1;
     let snapshot = snapshot_with(vec![card]);
-    let due = typr::components::sidebar::due_counts(&snapshot, NOW);
+    let due = due_counts(&snapshot, NOW);
     let items = typr::components::sidebar::items_from(&snapshot, &due, NOW);
     let state = Sidebar::new(items, true);
     view()
@@ -766,7 +767,7 @@ fn TrashedFooterProbe() -> impl IntoElement {
     c2.deck = 1;
     c2.trashed_at = Some(2);
     let snapshot = snapshot_with(vec![c1, c2]);
-    let due = typr::components::sidebar::due_counts(&snapshot, NOW);
+    let due = due_counts(&snapshot, NOW);
     let items = typr::components::sidebar::items_from(&snapshot, &due, NOW);
     let state = Sidebar::new(items, true);
     let last = signal(String::from("none"));

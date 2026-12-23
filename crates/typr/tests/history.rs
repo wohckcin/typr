@@ -16,8 +16,8 @@ fn Empty() -> impl IntoElement {
 fn Compact() -> impl IntoElement {
     typr::ui::tokens::install();
     compact_history(vec![
-        Record::new("review", "remembered", "2026-12-06 10:00", "2026-12-08").keyed("fwd", true),
-        Record::new("review", "forgot", "2026-12-07 10:00", "2026-12-08").keyed("rev", false),
+        Record::new("2026-12-06 10:00", "2026-12-08").keyed("fwd", true),
+        Record::new("2026-12-07 10:00", "2026-12-08").keyed("rev", false),
     ])
 }
 

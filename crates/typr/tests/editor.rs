@@ -1207,9 +1207,9 @@ fn inspector_card(reverse: Option<bool>) -> Inspector {
             name: "Other card".to_owned(),
         }],
         history: vec![
-            Record::new("review", "remembered", "2026-12-06 10:00", "2026-12-08").keyed("a", true),
-            Record::new("review", "forgot", "2026-12-07 10:00", "2026-12-08").keyed("a", false),
-            Record::new("review", "remembered", "2026-12-07 11:00", "2026-12-09").keyed("b", true),
+            Record::new("2026-12-06 10:00", "2026-12-08").keyed("a", true),
+            Record::new("2026-12-07 10:00", "2026-12-08").keyed("a", false),
+            Record::new("2026-12-07 11:00", "2026-12-09").keyed("b", true),
         ],
     }
 }

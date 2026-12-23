@@ -1,6 +1,6 @@
 //! Deck layouts, saved filters, and list ordering.
 //!
-//! [`ViewMode`] records how a deck is read (`grid`, `list`, `notebook`, `column`). [`ViewSpec`]
+//! [`ViewMode`] records how a deck is read (`grid`, `notebook`, `table`). [`ViewSpec`]
 //! describes a filtered and sorted slice of a [`Snapshot`].
 
 use super::{CardSummary, Id, Snapshot, folded};

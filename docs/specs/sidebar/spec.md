@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Give the library screen a resizable, collapsible Mochi-style navigation rail that shows where the user is and what is waiting: the Jump-to search trigger, top navigation (`Home`, `Due today`, `All cards`), collapsible `Decks`, `Tags`, and `Views` trees, and a sticky footer with `Archived`, `Settings`, `Trash`, a local account placeholder, and the closed-library error notice when the store fails to open.
+Give the library screen a resizable, collapsible Mochi-style navigation rail that shows where the user is and what is waiting: the Jump-to search trigger, top navigation (`Home`, `Due today`, `All cards`), collapsible `Decks`, `Tags`, and `Views` trees, and a sticky footer bar of `Settings`, `Archived` and `Trash`, with a closed-library notice under it when the store fails to open.
 
 ## Requirements
 
@@ -28,7 +28,7 @@ The sidebar SHALL hold, top to bottom:
 3. A collapsible `Decks` section with nested decks and a `New Deck` row.
 4. A collapsible `Tags` section listing nested tag paths with card counts.
 5. A collapsible `Views` section listing saved views, showing the `Views` heading with count `0` and a `New view` action even when no saved view exists.
-6. A sticky bottom footer separated by a hairline border holding the local Account placeholder, `Archived`, `Settings`, `Trash`, and — when the library is closed — the closed-library state row.
+6. A sticky bottom footer: one horizontal bar of icon buttons, `Settings` on the left and `Archived` and `Trash` on the right. Only when the library could not be opened, a closed-library state row under a hairline follows the bar.
 
 #### Scenario: Groups appear in order
 - **WHEN** the library screen is drawn
@@ -47,7 +47,7 @@ Every sidebar row SHALL be a single press target at least 24 points tall, spanni
 - **THEN** the row's action runs, exactly as it does when the label is pressed
 
 #### Scenario: Labels line up
-- **WHEN** the sidebar draws the `Archived`, `Settings` and `Trash` rows
+- **WHEN** the sidebar draws the `Home`, `Due today` and `All cards` rows
 - **THEN** all three labels begin at the same horizontal offset
 
 ### Requirement: Rows state how much work they hold
@@ -92,7 +92,7 @@ The top search trigger SHALL read its chord from the keymap table (`⌘K`) and d
 
 ### Requirement: The footer reports a closed library
 
-When the store could not be opened, the sticky footer SHALL display a danger-toned dot and text beginning `Library closed` naming the failure reason. An open library SHALL show the local account placeholder without an error banner.
+When the store could not be opened, the sticky footer SHALL display a danger-toned dot and text beginning `Library closed` naming the failure reason. An open library SHALL show no state row.
 
 #### Scenario: A closed library reads as a problem
 - **WHEN** the store could not be opened
@@ -100,7 +100,7 @@ When the store could not be opened, the sticky footer SHALL display a danger-ton
 
 ### Requirement: A row carries a leading icon
 
-Every navigation, deck, tag, view, and utility row SHALL draw a decorative Lucide icon before its label, hidden from screen readers so the row's label and count are announced once.
+Every navigation, deck, tag, and view row, and every footer button, SHALL draw a decorative Lucide icon before its label, hidden from screen readers so the row's label and count are announced once.
 
 #### Scenario: The icon is not announced
 - **WHEN** a screen reader reads the `Due today` row

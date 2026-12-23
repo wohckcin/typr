@@ -58,7 +58,6 @@ explains. The line is revisited if the sidebar measures its rows for another rea
 | Selection bar appears / leaves | fade and an `8pt` slide, `FAST`; the bar stays mounted through its exit | appears and leaves at once | plays |
 | View switch (grid, notebook, table) | none: the new view is the answer, and a cross-fade would show two layouts at once | n/a | no motion |
 | Filter popover opens / closes | `ui::popover`'s own motion, unchanged: opacity and scale from `ENTER_SCALE`, `INSTANT` | none (no starting or ending style) | plays |
-| Row hover (list) | none: hovering only reveals the row's edit and trash buttons, no fill transition | n/a | no motion |
 | Row hover (table) | none: the base `data_table` row hover fill is `tokens::hover()`, set with no transition | n/a | no motion |
 
 ## Card editor
@@ -109,7 +108,7 @@ explains. The line is revisited if the sidebar measures its rows for another rea
 
 | Change | Motion | Reduced motion | Kind |
 |---|---|---|---|
-| `Empty trash` confirmation dialog | `nsh_base`'s `ModalAnimation::Fade` (`ui::dialog::dialog_dismissed`) | `ModalAnimation::None` (instant) | plays |
+| `Empty trash` confirmation dialog | `nsh_base`'s `ModalAnimation::Fade` (`ui::dialog::dialog_flush_dismissed`) | `ModalAnimation::None` (instant) | plays |
 | `Restore` row removal | none: restored card row leaves in place when the snapshot updates | n/a | no motion |
 
 ## Keymap panel and palette
@@ -134,7 +133,7 @@ explains. The line is revisited if the sidebar measures its rows for another rea
 
 ## Shared controls and overlays
 
-`ui::dialog` plays in the running app across Jump-to, the Editor modal (`dialog_guarded`), the Settings modal (`dialog_modal`), the Empty trash confirmation dialog (`dialog_dismissed`), and the shortcut panel. `ui::progress` and `ui::tooltip` are live in Study (Phase 4) and Dashboard (Phase 6), alongside `crates/typr/tests/ui_gallery.rs`.
+`ui::dialog` plays in the running app across Jump-to, the Editor modal (`dialog_guarded`), the Settings modal (`dialog_modal`), the Empty trash confirmation dialog (`dialog_flush_dismissed`), and the shortcut panel. `ui::progress` and `ui::tooltip` are live in Study (Phase 4) and Dashboard (Phase 6), alongside `crates/typr/tests/ui_gallery.rs`.
 
 | Change | Motion | Reduced motion | Kind |
 |---|---|---|---|
@@ -251,7 +250,7 @@ Run on the macOS development host via `nsh test nsh.json --target macos` against
 | `Review` + `Review Done` | Pass | Pass | Pass | **Fixed during audit:** at `720×520`, fixed `320pt` card min-height and `48pt` top buffer pushed keycap hints (`Space` / `F` / `J` / `R` / `Esc`) off the bottom. Added `review_card_min_height_for` (`220pt` when `< 600pt`) and `review_top_buffer_for` (`16pt` when `< 600pt`) in `tokens.rs` + `pages/study.rs`; card, `Show answer`, `Forgot`/`Remembered`, and keycaps fit cleanly above the fold |
 | `Settings Modal` (`Account`, `General`, `Review & FSRS` + FSRS-5 expanded, `Import & Export`, `Library & Diagnostics`) | Pass | Pass | Pass | Two-pane `dialog_modal` (`820pt` × `540pt` clamped to `85vh`) uses reactive `tokens::modal`, `214pt` rail, and `560pt` scrollable content pane. FSRS-5 expanded (`Target retention (%)`, 19 weights, `Apply`, `Reset to defaults`) scrolls cleanly; long `Database`/`Attachments`/`Logs` paths wrap cleanly without clipping across all viewports; transient frame crop on `15b` at `960×640-light` re-captured clean |
 | `Settings → Shortcuts` | Pass | Pass | Pass | **Fixed during audit:** `Settings → Shortcuts` previously duplicated `"Shortcuts"` + `"Keyboard shortcuts"` and showed `"Run a command"`. Added `keymap::shortcuts_panel` (omitting the nested heading and using `"Filter shortcuts"`) |
-| `Trash` + `Empty trash` dialog | Pass | Pass | Pass | Centered `708pt` `record-row` list shows card title, deck badge, `Deleted YYYY-MM-DD HH:MM`, and `Restore`; `Empty trash` opens centered `dialog_dismissed` confirmation (`Destroy 3 cards? This cannot be undone.`) with `Cancel` and `Destroy` |
+| `Trash` + `Empty trash` dialog | Pass | Pass | Pass | Centered `708pt` `record-row` list shows card title, deck badge, `Deleted YYYY-MM-DD HH:MM`, and `Restore`; `Empty trash` opens centered `dialog_flush_dismissed` confirmation (`Destroy 3 cards? This cannot be undone.`) with `Cancel` and `Destroy` |
 | Accessibility & Keyboard (`tests/a11y.rs`, `tests/appearance.rs`, `tests/desktop.test.tsx`) | Pass | Pass | Pass | Headless checks verify accessible roles/labels/keyboard navigation across Settings (all 6 sections + Escape/Arrow/Tab), Trash (`Empty trash`, `Restore`, confirmation Escape dismissal), Light/Dark `sidebar_bg`/`modal`/`foreground`/`badge`/`timestamp` resolution, and macOS host hover/modal Escape (`tests/desktop.test.tsx`) |
 
 ### Review on the macOS host — Post-Design-Review audit (`1440 × 900` Light/Dark and `720 × 520` Light)

@@ -229,7 +229,7 @@ pub fn button_border() -> AdaptiveColor {
     custom_color("button-border", |t| t.border)
 }
 
-/// Primary CTA border color.
+/// Border of a checked checkbox.
 pub fn primary_border() -> AdaptiveColor {
     custom_color("primary-border", |t| t.primary)
 }
@@ -778,7 +778,7 @@ pub fn editor_split_max_width() -> Points {
     px(4000.0)
 }
 
-/// Maximum width of the Notebook and Column reading columns (`708pt`).
+/// Maximum width of the Notebook reading column (`708pt`).
 pub fn reading_width() -> Points {
     reading_max_width()
 }

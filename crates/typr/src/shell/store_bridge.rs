@@ -20,7 +20,7 @@ use typr_core::time::{Clock, SystemClock};
 use crate::pages::diagnostics::SlowCommand;
 use crate::ui::toast::Toasts;
 
-/// How long a store command may take before the diagnostics screen lists it, in milliseconds.
+/// How long a store command may take before Settings lists it, in milliseconds.
 const SLOW_COMMAND_MS: u32 = 100;
 
 /// Bridges notifications from the background `"typr-store"` thread onto the NSH UI async executor.
@@ -491,7 +491,7 @@ fn drain_events(
     }
 }
 
-/// Exports the library to `target` and gives the line the diagnostics screen states.
+/// Exports the library to `target` and gives the line Settings states.
 pub fn export_to(db: &Db, target: &Path) -> String {
     export_line(
         db.apply(
@@ -511,7 +511,7 @@ fn export_line(result: Result<Outcome, StoreError>, target: &Path) -> String {
     }
 }
 
-/// Imports the Mochi archive at `archive` and gives the line the diagnostics screen states: what
+/// Imports the Mochi archive at `archive` and gives the line Settings states: what
 /// arrived, or why the file was refused.
 pub fn import_from(db: &Db, archive: &Path, attachments: &Path) -> String {
     let command = import_command(archive, attachments);

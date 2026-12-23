@@ -12,10 +12,6 @@ use crate::ui::{
 #[derive(Clone, Debug, Default, PartialEq, Eq, JsObject)]
 #[non_exhaustive]
 pub struct Record {
-    /// `learn` or `review`.
-    pub phase: SharedString,
-    /// The grade the user gave.
-    pub grade: SharedString,
     /// When the review happened, already formatted.
     pub at: SharedString,
     /// When the card is next due, already formatted.
@@ -27,16 +23,9 @@ pub struct Record {
 }
 
 impl Record {
-    /// A formatted history row built from its four display columns.
-    pub fn new(
-        phase: impl Into<SharedString>,
-        grade: impl Into<SharedString>,
-        at: impl Into<SharedString>,
-        due: impl Into<SharedString>,
-    ) -> Self {
+    /// A formatted history row for a review at `at`, next due at `due`.
+    pub fn new(at: impl Into<SharedString>, due: impl Into<SharedString>) -> Self {
         Self {
-            phase: phase.into(),
-            grade: grade.into(),
             at: at.into(),
             due: due.into(),
             key: SharedString::default(),

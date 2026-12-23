@@ -74,9 +74,7 @@ fn StudyScreen() -> impl IntoElement {
 #[component]
 fn HistoryScreen() -> impl IntoElement {
     typr::ui::tokens::install();
-    compact_history(vec![
-        Record::new("review", "good", "10:00", "tomorrow").keyed("Front", true),
-    ])
+    compact_history(vec![Record::new("10:00", "tomorrow").keyed("Front", true)])
 }
 
 #[component]

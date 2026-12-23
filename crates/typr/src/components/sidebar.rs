@@ -897,5 +897,3 @@ pub fn search_chord() -> String {
         .map(|chord| chord.to_string())
         .unwrap_or_default()
 }
-
-pub use typr_core::library::due_counts;

@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 use crate::keymap::{Command as Key, Surface, bindings_of};
 use nsh_core::prelude::*;
-use typr_core::library::{deck_contents, selection_after_deck_delete};
+use typr_core::library::{deck_contents, due_counts, selection_after_deck_delete};
 use typr_core::model::{
     Grade, Id, InterfaceStyle, SettingKey, SettingValue, Snapshot, Sort, Theme,
 };
@@ -30,7 +30,7 @@ use typr_core::store::{Command, Handle, Outcome, Store};
 use typr_core::time::{Clock, SystemClock, study_day};
 
 use crate::components::deck_header::HeaderAction;
-use crate::components::sidebar::{Action, Group, Naming, Sidebar, due_counts, items_from, sidebar};
+use crate::components::sidebar::{Action, Group, Naming, Sidebar, items_from, sidebar};
 use crate::pages::diagnostics::SlowCommand;
 use crate::pages::library::{spec_for_new_view, view_of, workspace_spec};
 use crate::pages::settings::LibraryInfo;
