@@ -8304,6 +8304,44 @@ fn the_save_shortcut_follows_the_inline_editor_to_another_card() -> Result<(), S
     Ok(())
 }
 
+#[test]
+fn a_refused_save_does_not_follow_the_inline_editor_to_another_card() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = column_on_disk("refused-save-moved");
+    refuse(&root, "UPDATE OF markdown ON card");
+    let mut app = edit_gato_in_the_notebook(&root)?;
+    app.type_text("label:Card source", "!")?;
+    app.wait_for("Unsaved")?;
+    app.press("role:button[Save]")?;
+    app.wait_for("text:/^Not saved: .*nope/")?;
+    app.press("role:button[Edit] >> nth=1")?;
+    app.settle();
+    app.wait_for("label:Card source")?;
+    assert_eq!(app.screen().count("text:/^Not saved/")?, 0);
+    Ok(())
+}
+
+#[test]
+fn a_late_refusal_is_told_by_toast_after_the_inline_editor_moved() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = column_on_disk("late-refusal-inline");
+    refuse(&root, "UPDATE OF markdown ON card");
+    let mut app = edit_gato_in_the_notebook(&root)?;
+    let held = hold_the_store(&root);
+    app.type_text("label:Card source", "!")?;
+    app.wait_for("Unsaved")?;
+    app.press("role:button[Save]")?;
+    app.press("role:button[Edit] >> nth=1")?;
+    drop(held);
+    app.wait_for("label:Card source")?;
+    told_once(&mut app, "Not saved")?;
+    // Typing clears the editor's own line, so what stays is the toast.
+    app.type_text("label:Card source", "?")?;
+    app.wait_for("Unsaved")?;
+    assert_eq!(app.screen().count("text:/^Not saved: .*nope/")?, 1);
+    Ok(())
+}
+
 /// Text left in an editor that is no longer on screen is not saved behind the user's back.
 #[test]
 fn the_save_shortcut_saves_nothing_once_the_notebook_is_gone() -> Result<(), String> {

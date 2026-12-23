@@ -521,15 +521,20 @@ impl EditorController {
 
     /// A card opens as a modal with no save carried over.
     fn reset_view(&self) {
-        self.save_error.set(None);
-        self.save_in_flight.set(false);
-        self.leave_after_save.set(false);
-        self.save_number.set(self.save_number.get() + 1);
+        self.forget_save();
         self.editor_modal_open.set(false);
         self.presentation.set(EditorPresentation::Modal);
         // The draft is now another card's, so the inline editor loads its own again.
         self.inline_asked.set(None);
         self.bridge.rearm_draft_notice();
+    }
+
+    /// The last save was another card's: its message goes, and a late answer is told by toast.
+    fn forget_save(&self) {
+        self.save_error.set(None);
+        self.save_in_flight.set(false);
+        self.leave_after_save.set(false);
+        self.save_number.set(self.save_number.get() + 1);
     }
 
     /// Asks the store for the card's review history; the drawer shows it when it arrives.
@@ -582,6 +587,7 @@ impl EditorController {
             }
             self.inline_asked.set(Some(id));
             self.inline_ready.set(None);
+            self.forget_save();
             self.bridge.rearm_draft_notice();
             self.load_history(id);
             let this = self.clone();
