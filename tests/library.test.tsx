@@ -1,6 +1,7 @@
 // The library as a `nsh test` run sees it. The first test is run with no data folder, so the sidebar
-// says the library is closed; the second with TYPR_DATA_DIR pointing at a fresh one. A Rust app's tests in TypeScript open the app's root with
-// `open("..")`, and the steps are the same as a TSX app's.
+// says the library is closed; the second with TYPR_DATA_DIR pointing at a fresh one. A Rust app's
+// tests in TypeScript open the app's root with `open("..")`, and the steps are the same as a TSX
+// app's.
 
 import { expect, open, test } from "nsh/test";
 

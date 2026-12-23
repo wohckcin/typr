@@ -2213,6 +2213,7 @@ fn escape_cancels_the_title_edit() -> Result<(), String> {
     // Back to the title, and still on the deck rather than Home.
     app.wait_for("role:button[Rename Spanish]")?;
     std::thread::sleep(std::time::Duration::from_millis(300));
+    app.settle();
     assert_eq!(decks_on_disk(&root)[0].name, "Spanish");
     assert!(app.screen().matches("role:button[Rename Spanish]")?);
     Ok(())
@@ -3243,6 +3244,7 @@ fn move_keys_do_nothing_under_another_sort() -> Result<(), String> {
     app.press_key("alt+up")?;
     app.press_key("o")?;
     std::thread::sleep(std::time::Duration::from_millis(500));
+    app.settle();
     assert_eq!(
         deck_order_on_disk(&root),
         ["gato\n---\ncat", "hola\n---\nhello"]
