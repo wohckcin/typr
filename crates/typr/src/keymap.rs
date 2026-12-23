@@ -564,6 +564,11 @@ const TABLE: &[Binding] = &[
     row(
         Surface::Editor,
         Command::ToggleHistory,
+        Chord::key(Key::Char('h')),
+    ),
+    row(
+        Surface::Editor,
+        Command::ToggleHistory,
         Chord::command(Key::Char('i')),
     ),
     row(
@@ -773,8 +778,8 @@ mod tests {
     use super::*;
 
     /// The chords the app answered before this table existed, transcribed from the three `match` arms in
-    /// `crates/typr/src/main.rs` and `crates/typr/src/study.rs`. The editor's save and history
-    /// chords have changed since: a bare letter there was typed text.
+    /// `crates/typr/src/main.rs` and `crates/typr/src/study.rs`. The editor's save chord has
+    /// changed since, from a bare `s` the library's `s` took first.
     const TODAY: &[(Surface, Chord, Command)] = &[
         (
             Surface::Library,
@@ -789,7 +794,7 @@ mod tests {
         (Surface::Editor, Chord::key(Key::Escape), Command::Leave),
         (
             Surface::Editor,
-            Chord::command(Key::Char('i')),
+            Chord::key(Key::Char('h')),
             Command::ToggleHistory,
         ),
         (

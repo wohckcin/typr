@@ -385,7 +385,8 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
             request_leave,
         );
     }
-    // The command-I chord shows or hides the card's info.
+    // h and the command-I chord show or hide the card's info. A plain letter is not heard while the
+    // source holds the keyboard, so typing an h there never opens it.
     for binding in bindings_of(Surface::Editor).filter(|b| b.command == Command::ToggleHistory) {
         on_key(&keystroke_of_chord(binding.chord), move |_| {
             if overlay_active() || asking.get_untracked() || resetting.get_untracked() {

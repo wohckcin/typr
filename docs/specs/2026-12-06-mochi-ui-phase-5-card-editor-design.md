@@ -62,7 +62,7 @@ Fix `DESIGN.md`'s recorded editor layout defects (unlabelled preview strip besid
 
 ### 2. Inspector Drawer & Embedded History (`pages/history.rs`)
 - Style `pages/history.rs` rows after `memo_views_molecules_review-history_*`: compact date/time, prompt key pill, grade badge (`Remembered` in `success_surface` / `Forgot` in `destructive_surface`), interval, and `Reset` action.
-- Toggled via the header `Info` button or `Command::ToggleHistory` (`⌘I`; a bare `h` was removed so that no letter is taken from the text). Save is `⌘S` (`Ctrl+S` elsewhere).
+- Toggled via the header `Info` button or `Command::ToggleHistory` (`h` when editor field isn't focused, or `⌘I`). Save is `⌘S` (`Ctrl+S` elsewhere).
 
 ## Verification & Motion Inventory
 

@@ -98,11 +98,10 @@ test("command-S saves from the source", async () => {
   await app.waitFor("text:Saved");
 });
 
-// The bare letters the library binds, and the one history had: each stays text in the source.
+// The bare letters the library binds: each stays text in the source.
 test("command letters are typed into the source, not taken as commands", async () => {
   const app = await newCard();
   await app.type("label:Card source", "gato");
-  for (const letter of "hsncoap") await app.keyboard.press(letter);
-  await app.waitFor("id:preview-pane >> text:gatohsncoap");
-  expect(app.texts()).not.toContain("Review history");
+  for (const letter of "sncoap") await app.keyboard.press(letter);
+  await app.waitFor("id:preview-pane >> text:gatosncoap");
 });

@@ -451,21 +451,29 @@ fn the_reveal_hint_is_the_tables_chord() -> Result<(), String> {
 }
 
 #[test]
-fn command_i_alone_toggles_history_in_the_editor() {
+fn command_i_toggles_history_in_the_editor() {
     use typr::keymap::{Chord, Key};
     let chords: Vec<Chord> = bindings_of(Surface::Editor)
         .filter(|binding| binding.command == Command::ToggleHistory)
         .map(|binding| binding.chord)
         .collect();
-    assert_eq!(chords, [Chord::command(Key::Char('i'))]);
+    assert!(
+        chords.contains(&Chord::command(Key::Char('i'))),
+        "{chords:?}"
+    );
+    assert!(chords.contains(&Chord::key(Key::Char('h'))), "{chords:?}");
 }
 
 /// The editor is mostly text fields, so a key there that types a character needs a reason.
 #[test]
 fn no_editor_key_takes_a_character_from_the_text() {
     use typr::keymap::{Chord, Key};
-    // `?` opens the shortcut help: a field with the keyboard takes it first.
-    const ALLOWED: &[(Command, Chord)] = &[(Command::ShowShortcuts, Chord::key(Key::Char('?')))];
+    // `h` shows the card's history and `?` the shortcut help. A focused text view gets the letter
+    // first: the menu only sees it when nothing takes it.
+    const ALLOWED: &[(Command, Chord)] = &[
+        (Command::ToggleHistory, Chord::key(Key::Char('h'))),
+        (Command::ShowShortcuts, Chord::key(Key::Char('?'))),
+    ];
     let bare: Vec<(Command, Chord)> = bindings_of(Surface::Editor)
         .filter(|binding| binding.chord.mods_of().is_none())
         .filter(|binding| matches!(binding.chord.key_of(), Key::Char(_) | Key::Space))

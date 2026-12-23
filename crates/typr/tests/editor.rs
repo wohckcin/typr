@@ -1352,15 +1352,9 @@ fn typing_h_in_the_source_does_not_open_the_inspector() -> Result<(), String> {
         !app.screen().shows("Review history"),
         "h typed in the source opened the drawer"
     );
-    // `h` is no command at all; the history chord is.
+    // With the keyboard outside the text, the same key opens it.
     app.press("role:button[Preview]")?;
     app.press_key("h")?;
-    app.settle();
-    assert!(
-        !app.screen().shows("Review history"),
-        "a bare h opened the drawer"
-    );
-    app.press_key("cmd+i")?;
     app.wait_for("text:/^Review history$/")?;
     Ok(())
 }

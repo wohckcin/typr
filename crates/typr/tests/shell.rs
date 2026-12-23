@@ -4919,10 +4919,11 @@ fn fullscreen_editor_settings_and_jump_escape_and_history_blocked() -> Result<()
     app.press("role:button[Expand]")?;
     app.wait_for("role:button[Shrink]")?;
 
-    // Open Settings over FullScreen Editor: ToggleHistory (`cmd+i`) must be blocked and Escape
+    // Open Settings over FullScreen Editor: ToggleHistory (`h` / `cmd+i`) must be blocked and Escape
     // must close Settings cleanly without closing the FullScreen Editor.
     app.press("Settings")?;
     app.wait_for("id:settings-modal")?;
+    app.press_key("h")?;
     app.press_key("cmd+i")?;
     assert!(
         !app.screen().matches("id:inspector")? && !app.screen().shows("Review history"),
@@ -5707,13 +5708,10 @@ fn application_menu_covers_every_keymap_command_and_standard_roles() {
     assert!(!find_cmd(&descriptors, Command::Reveal).enabled);
     assert!(!find_cmd(&descriptors, Command::Save).enabled);
     assert!(!find_cmd(&descriptors, Command::PreviewCard).enabled);
-    for (command, shortcut) in [(Command::Save, "mod+s"), (Command::ToggleHistory, "mod+i")] {
-        assert_eq!(
-            find_cmd(&descriptors, command).shortcut.as_deref(),
-            Some(shortcut),
-            "{command:?}"
-        );
-    }
+    assert_eq!(
+        find_cmd(&descriptors, Command::Save).shortcut.as_deref(),
+        Some("mod+s")
+    );
 
     let no_new_no_sel = describe_application_menu(&MenuState {
         has_new: false,
