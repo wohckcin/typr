@@ -11,5 +11,8 @@ mise.local.toml
 # Archify
 .archify/
 
+# The seed test run-typr writes and removes
+crates/typr/tests/zz_seed.rs
+
 # Local git worktrees
 .worktrees/

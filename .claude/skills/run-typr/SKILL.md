@@ -4,20 +4,22 @@ description: Run, launch, drive and screenshot the typr NSH desktop app (library
 ---
 
 typr is a Rust NSH app. The driver is `nsh test nsh.json --target macos` with steps on stdin; paths are
-relative to the repo root. Written on macOS with `nsh` at /opt/homebrew/bin/nsh.
+relative to the repo root. `nsh` comes from `mise.toml`.
 
 ## Run (agent path)
 
 ```sh
-sh .claude/skills/run-typr/shoot.sh /tmp/shots     # seeds a library, writes six PNGs
+sh .claude/skills/run-typr/shoot.sh /tmp/shots     # seeds a library, writes six PNGs: All cards, editor, settings, light and dark
 ```
 
 It opens a real window on the user's screen for a few seconds. Look at the PNGs; a blank frame is a failure.
 
-Before/after check: `git stash -u`, run it into another dir, `git stash pop`, then `cmp` the PNGs.
+Before/after check: run it in each of two worktrees, one per version, then compare the PNGs by eye.
+The window's size is not fixed, so `cmp` can differ with no UI change.
 
 To drive other flows, copy the `steps.js` the script writes and pipe your own:
-`TYPR_DATA_DIR=<lib> nsh test nsh.json --target macos < steps.js`. Calls that worked: `app.waitFor`,
+`TYPR_DATA_DIR=<lib> nsh test nsh.json --target macos < steps.js`. The app opens on Home, so go to a
+list first: `app.press("role:treeitem[All cards]")`. Calls that worked: `app.waitFor`,
 `app.press("role:button[gato]")`, `app.press("Settings")`, `app.keyboard.press("escape")`,
 `app.setColorScheme("dark")`, `app.screenshot(path)`.
 
@@ -30,7 +32,8 @@ To drive other flows, copy the `steps.js` the script writes and pipe your own:
 - Headless `nsh test nsh.json` refuses screenshots ("needs a real platform"): `--target macos` is required.
 - `nsh test .` runs the whole suite, not the steps; pass `nsh.json` as the path to use stdin steps.
 - Keys are `app.keyboard.press(..)`, not `app.pressKey`.
-- The window is phone-width, so the editor's preview and buttons clip; that is the viewport, not a bug.
+- The PNGs are as big as the window macOS gives the app, and one run can change size between shots.
+- Settings opens on General; press `role:button[Review & FSRS]` for the scheduling rows.
 - With `TYPR_DATA_DIR` exported, `library.test.tsx` "a library that cannot open" fails; set it per command only.
 - A library can only be written through `typr_core::store::Db`, so the seed is a temporary
   `crates/typr/tests/zz_seed.rs` that the script removes on exit.

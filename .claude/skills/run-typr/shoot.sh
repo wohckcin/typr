@@ -27,6 +27,7 @@ cargo test -p typr --test zz_seed >/dev/null
 cat > "$out/steps.js" <<JS
 for (const scheme of ["light", "dark"]) {
   await app.setColorScheme(scheme);
+  await app.press("role:treeitem[All cards]");
   await app.waitFor("role:button[gato]");
   await app.screenshot("$out/library-" + scheme + ".png");
   await app.press("role:button[gato]");
@@ -34,6 +35,7 @@ for (const scheme of ["light", "dark"]) {
   await app.screenshot("$out/editor-" + scheme + ".png");
   await app.keyboard.press("escape");
   await app.press("Settings");
+  await app.press("role:button[Review & FSRS]");
   await app.waitFor("New cards a day");
   await app.screenshot("$out/settings-" + scheme + ".png");
   await app.keyboard.press("escape");
