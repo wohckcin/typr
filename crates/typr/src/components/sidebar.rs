@@ -8,12 +8,13 @@ use std::collections::{HashMap, HashSet};
 
 use crate::keymap::{Command, Surface, chord_of};
 use nsh_core::prelude::*;
-use typr_core::library::{Inbox, Selection, deck_name, inbox_cards};
+use typr_core::library::{Inbox, deck_name, inbox_cards};
 use typr_core::model::{Id, Snapshot, TagBranch};
 
 use nsh_icon::Icon;
 use nsh_icon_lucide::Lucide;
 
+use crate::scope::key::{deck_of_key, view_of_key};
 use crate::ui::{
     button::{Variant, icon_button},
     glass,
@@ -904,37 +905,6 @@ pub fn search_chord() -> String {
     chord_of(Surface::Library, Command::FocusSearch)
         .map(|chord| chord.to_string())
         .unwrap_or_default()
-}
-
-/// The view a sidebar key `view:<id>` names, if it names one.
-pub fn view_of_key(key: &str) -> Option<Id> {
-    key.strip_prefix("view:")?.parse().ok()
-}
-
-/// The deck a sidebar key `deck:<id>` names, if it names one.
-pub fn deck_of_key(key: &str) -> Option<Id> {
-    key.strip_prefix("deck:")?.parse().ok()
-}
-
-/// Map a sidebar row key onto the backend's typed [`Selection`].
-pub fn selection_of_key(key: Option<&str>) -> Selection {
-    match key {
-        Some("inbox") => Selection::Inbox(Inbox::All),
-        Some("inbox:due") => Selection::Inbox(Inbox::Due),
-        Some("inbox:new") => Selection::Inbox(Inbox::New),
-        Some(other) => deck_of_key(other).map_or(Selection::All, Selection::Deck),
-        None => Selection::All,
-    }
-}
-
-/// Format a backend [`Selection`] back into a sidebar row key.
-pub fn key_of_selection(selection: Selection) -> String {
-    match selection {
-        Selection::Inbox(Inbox::All) | Selection::All => "all".to_owned(),
-        Selection::Inbox(Inbox::Due) => "inbox:due".to_owned(),
-        Selection::Inbox(Inbox::New) => "inbox:new".to_owned(),
-        Selection::Deck(id) => format!("deck:{id}"),
-    }
 }
 
 pub use typr_core::library::due_counts;

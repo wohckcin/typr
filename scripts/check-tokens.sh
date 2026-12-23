@@ -5,6 +5,9 @@
 # from the Tailwind scale), and with the app's own components, never with a `nsh_base` control or a
 # number of its own. The `ui` layer is where those values are named, so it is not checked here.
 #
+# It also refuses an import that points up: `shell` uses `pages`, `pages` uses `components`,
+# and all of them use `scope`, never the other way.
+#
 # Usage: scripts/check-tokens.sh [file...]
 #   No arguments checks the screens this change covers. A file named on the command line is
 #   checked in place, which is how the test proves the check refuses one.
@@ -49,8 +52,10 @@ screens=(
 
 # The styled layer: files whose path has `typr/src/ui/` declare no keys or roles; nsh_base owns them.
 renderer=()
+lower=()
 if [ "$#" -gt 0 ]; then
   screens=("$@")
+  lower=("$@")
   for file in "$@"; do
     case "$file" in
       */typr/src/ui/*) renderer+=("$file") ;;
@@ -58,6 +63,7 @@ if [ "$#" -gt 0 ]; then
   done
 else
   while IFS= read -r file; do renderer+=("$file"); done < <(find crates/typr/src/ui -name '*.rs' | sort)
+  while IFS= read -r file; do lower+=("$file"); done < <(find crates/typr/src/components crates/typr/src/scope -name '*.rs' | sort)
 fi
 
 # Any pixel length or colour constructor written directly in a screen (`px(..)`, `rgb(..)`, `hsla(..)`).
@@ -92,6 +98,20 @@ for file in "${renderer[@]}"; do
   [ -f "$file" ] || continue
   if hits=$(grep -nE "$bound" "$file"); then
     echo "check-tokens: $file handles keys or roles; leave them to the nsh_base control it wraps" >&2
+    printf '%s\n' "$hits" | sed "s|^|  $file:|" >&2
+    status=1
+  fi
+done
+
+# The layers above each file, which it must not import. A comment may still name one.
+for file in "${lower[@]}"; do
+  case "$file" in
+    */typr/src/components/*) above='pages|shell' ;;
+    */typr/src/scope/*) above='pages|components|shell' ;;
+    *) continue ;;
+  esac
+  if hits=$(grep -nE "\b($above)::|crate::($above)\b" "$file" | grep -vE '^[0-9]+:[[:space:]]*//'); then
+    echo "check-tokens: $file imports from a layer above it; move what they share down:" >&2
     printf '%s\n' "$hits" | sed "s|^|  $file:|" >&2
     status=1
   fi

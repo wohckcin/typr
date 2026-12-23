@@ -198,7 +198,7 @@ fn TableScreen() -> impl IntoElement {
             card.markdown = "Front".to_owned();
             vec![card]
         }),
-        signal(typr::pages::library::Filter::for_scope(
+        signal(typr::scope::filter::Filter::for_scope(
             &Snapshot::default(),
             None,
         )),
@@ -786,7 +786,7 @@ fn ChildDecksScreen() -> impl IntoElement {
     typr::ui::tokens::install();
     typr::components::child_decks::child_decks_strip(
         computed(|| {
-            vec![typr::pages::library::ChildDeck {
+            vec![typr::scope::counts::ChildDeck {
                 id: 2,
                 name: "Verbs".to_owned(),
                 cards: 3,
@@ -815,7 +815,7 @@ fn DeckHeaderScreen() -> impl IntoElement {
         computed(|| 0),
         signal(None),
         computed(|| Some(SharedString::from("deck:1"))),
-        signal(typr::pages::library::Filter::for_scope(
+        signal(typr::scope::filter::Filter::for_scope(
             &typr_core::model::Snapshot::default(),
             None,
         )),
@@ -843,7 +843,7 @@ fn FilterPopoverScreen() -> impl IntoElement {
     typr::components::filter_popover::filter_popover(
         snapshot,
         computed(|| None),
-        signal(typr::pages::library::Filter::for_scope(
+        signal(typr::scope::filter::Filter::for_scope(
             &typr_core::model::Snapshot::default(),
             None,
         )),

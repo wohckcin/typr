@@ -12,8 +12,11 @@ use typr_core::model::{Id, Snapshot, ViewMode};
 use typr_core::session::Queue;
 
 use crate::components::filter_popover::filter_popover;
-use crate::components::sidebar::{deck_of_key, search_chord, view_of_key};
-use crate::pages::library::{Crumb, Filter, crumbs, offers_new_card, review_counts, title_of};
+use crate::components::sidebar::search_chord;
+use crate::scope::counts::review_counts;
+use crate::scope::filter::{Filter, offers_new_card};
+use crate::scope::key::{deck_of_key, view_of_key};
+use crate::scope::{Crumb, crumbs, title_of};
 use crate::ui::{
     button::{Variant, button, crumb_button, icon_button},
     icons::{self, IconSize},

@@ -2237,7 +2237,7 @@ fn RefreshingHeader() -> impl IntoElement {
             computed(|| 0),
             signal(None),
             key,
-            signal(typr::pages::library::Filter::for_scope(
+            signal(typr::scope::filter::Filter::for_scope(
                 &fixture(),
                 Some("deck:1"),
             )),
@@ -3321,7 +3321,7 @@ fn alt_down_steps_one_place_in_deck_order_past_a_pinned_card() -> Result<(), Str
 /// and the card opened.
 #[component]
 fn TableProbe() -> impl IntoElement {
-    use typr::pages::library::Filter;
+    use typr::scope::filter::Filter;
     typr::ui::tokens::install();
     let filter = signal(Filter::for_scope(&Snapshot::default(), None));
     let chosen = signal(None::<i64>);
@@ -3700,7 +3700,7 @@ fn pin_turns_to_unpin_when_all_are_pinned() -> Result<(), String> {
 /// A table over two cards with the action bar, to see a Shift-press pick a row.
 #[component]
 fn PickTableProbe() -> impl IntoElement {
-    use typr::pages::library::Filter;
+    use typr::scope::filter::Filter;
     typr::ui::tokens::install();
     let filter = signal(Filter::for_scope(&Snapshot::default(), None));
     let chosen = signal(None::<i64>);
@@ -8097,7 +8097,7 @@ fn now() -> i64 {
 
 #[component]
 fn WideTagsProbe() -> impl IntoElement {
-    use typr::pages::library::Filter;
+    use typr::scope::filter::Filter;
     typr::ui::tokens::install();
     let filter = signal(Filter::for_scope(&Snapshot::default(), None));
     let chosen = signal(None::<i64>);

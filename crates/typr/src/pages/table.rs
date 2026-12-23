@@ -9,7 +9,7 @@ use typr_core::model::{CardSummary, Id, Sort};
 use typr_core::time::{Clock, SystemClock};
 
 use crate::pages::grid::{schedule_text, tile_of, toggle_picked};
-use crate::pages::library::Filter;
+use crate::scope::filter::Filter;
 use crate::ui::data_table::{Column, Sorted, data_table};
 use crate::ui::tokens;
 

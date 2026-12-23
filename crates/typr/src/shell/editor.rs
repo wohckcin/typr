@@ -455,7 +455,7 @@ impl EditorController {
             sidebar
                 .selected_key()
                 .as_deref()
-                .and_then(crate::components::sidebar::deck_of_key),
+                .and_then(crate::scope::key::deck_of_key),
         ) else {
             return;
         };

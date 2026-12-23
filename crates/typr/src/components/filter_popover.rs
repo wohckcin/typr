@@ -4,7 +4,7 @@
 use nsh_core::prelude::*;
 use typr_core::model::{CardMode, Snapshot, Sort, SortDir};
 
-use crate::pages::library::Filter;
+use crate::scope::filter::Filter;
 use nsh_icon_lucide::Lucide;
 
 use crate::ui::{

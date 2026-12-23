@@ -30,22 +30,22 @@ use typr_core::time::{Clock, SystemClock, study_day};
 use crate::components::child_decks::child_decks_strip;
 use crate::components::deck_header::{HeaderAction, deck_header};
 use crate::components::selection_bar::selection_bar;
-use crate::components::sidebar::{
-    Action, Group, Naming, Sidebar, deck_of_key, due_counts, items_from, key_of_selection, sidebar,
-    view_of_key,
-};
+use crate::components::sidebar::{Action, Group, Naming, Sidebar, due_counts, items_from, sidebar};
 use crate::pages::dashboard::DashboardAction;
 use crate::pages::diagnostics::SlowCommand;
 use crate::pages::editor::EditorPresentation;
 use crate::pages::grid::{Tile, both_ways, grid, tile_of};
 use crate::pages::library::{
-    Filter, child_decks, empty_message, offers_new_card, review_counts, spec_for_new_view, view_of,
-    workspace_cards, workspace_spec,
+    empty_message, spec_for_new_view, view_of, workspace_cards, workspace_spec,
 };
 use crate::pages::notebook::notebook;
 use crate::pages::settings::{LibraryInfo, SettingsContext, TransferAction, Values, settings};
 use crate::pages::study::ReviewAction;
 use crate::pages::table::table;
+use crate::scope::counts::{child_decks, review_counts};
+use crate::scope::filter::{Filter, offers_new_card};
+use crate::scope::key::{deck_of_key, key_of_selection, view_of_key};
+use crate::scope::title_of;
 use crate::ui::{
     button::{Variant, action, button},
     dialog, elevation, glass,
@@ -1730,7 +1730,7 @@ fn window_title_for(
             let key = deck_key
                 .as_deref()
                 .or_else(|| selected_key.filter(|k| *k != "home"));
-            let title = crate::pages::library::title_of(snapshot, key);
+            let title = title_of(snapshot, key);
             match key {
                 Some(k) if deck_of_key(k).is_some() && !title.is_empty() => {
                     format!("Reviewing {title}")
@@ -1747,7 +1747,7 @@ fn window_title_for(
             .filter(|preview| !preview.is_empty())
             .unwrap_or_else(|| "Edit card".to_owned()),
         Screen::Library => {
-            let title = crate::pages::library::title_of(snapshot, selected_key);
+            let title = title_of(snapshot, selected_key);
             if title.is_empty() {
                 "typr".to_owned()
             } else {

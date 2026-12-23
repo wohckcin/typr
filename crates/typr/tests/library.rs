@@ -3,11 +3,13 @@
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
-use typr::components::sidebar::key_of_selection;
 use typr::pages::library::{
-    Filter, child_decks, crumbs, deck_rank, empty_message, move_target, offers_new_card,
-    review_counts, spec_for_new_view, spec_of, title_of, view_of, workspace_cards,
+    deck_rank, empty_message, move_target, spec_for_new_view, view_of, workspace_cards,
 };
+use typr::scope::counts::{child_decks, review_counts};
+use typr::scope::filter::{Filter, offers_new_card, spec_of};
+use typr::scope::key::key_of_selection;
+use typr::scope::{crumbs, title_of};
 use typr_core::library::{Inbox, Selection};
 use typr_core::model::{CardSummary, Deck, Snapshot, Sort, SortDir, ViewMode};
 

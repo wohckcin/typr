@@ -79,7 +79,9 @@ binary, its screens and their screenshot tests remain a desktop concern.
 
 The desktop crate follows the NSH layers, each depending only on those below it: the app shell
 (`src/shell`), its pages (`src/pages`, one file per page), the app's own components (`src/components`,
-pieces several pages or the shell share) and the `ui` layer. The app's `ui` layer (`crates/typr/src/ui`) MUST only style the `nsh_base` controls it wraps. Its components
+pieces several pages or the shell share) and the `ui` layer. What a sidebar key names (its title, filter and
+counts) is in `src/scope`, which draws nothing: the shell, the pages and the components read it, and it MUST
+NOT import any of them. The app's `ui` layer (`crates/typr/src/ui`) MUST only style the `nsh_base` controls it wraps. Its components
 live in `ui/components`, one module per `nsh_base` element and named after it; the values they draw with
 (tokens, motion, sizes) live in `ui/foundation`. `ui` re-exports both, so a page imports `ui::button` and
 `ui::tokens`. Keys, focus, roles and state stay in
@@ -89,6 +91,12 @@ live in `ui/components`, one module per `nsh_base` element and named after it; t
 
 - **WHEN** `scripts/check-tokens.sh` runs over `crates/typr/src/ui`
 - **THEN** no file calls `on_key_with(` or `.role(`
+
+#### Scenario: An import points down
+
+- **WHEN** a file in `src/components` imports from `src/pages` or `src/shell`, or one in `src/scope`
+  imports from either or from `src/components`
+- **THEN** `scripts/check-tokens.sh` fails and names the line
 
 ### Requirement: A library written before the split opens unchanged
 

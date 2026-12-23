@@ -3,7 +3,7 @@
 use nsh_core::prelude::*;
 use typr_core::model::Id;
 
-use crate::pages::library::ChildDeck;
+use crate::scope::counts::ChildDeck;
 use crate::ui::{
     button::tile,
     icons::{self, IconSize, Lucide},

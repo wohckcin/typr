@@ -12,7 +12,8 @@ use typr_core::time::{Clock, SystemClock};
 
 use crate::components::selection_bar::BarAction;
 use crate::components::sidebar::Sidebar;
-use crate::pages::library::{Filter, move_target, view_of, workspace_cards};
+use crate::pages::library::{move_target, view_of, workspace_cards};
+use crate::scope::filter::Filter;
 
 use super::navigator::Navigator;
 use super::screen::Screen;

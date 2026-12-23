@@ -10,9 +10,9 @@ use typr_core::session::{Entry, Queue, Session, cram_entries};
 use typr_core::store::{Command, Outcome};
 use typr_core::time::{Clock, SystemClock, overdue_days};
 
-use crate::components::sidebar::{Sidebar, deck_of_key};
-use crate::pages::library::title_of;
+use crate::components::sidebar::Sidebar;
 use crate::pages::study::{Review, ReviewAction, entries_for, study_async};
+use crate::scope::{key::deck_of_key, title_of};
 use crate::ui::components::toast::Toasts;
 
 use super::navigator::Navigator;

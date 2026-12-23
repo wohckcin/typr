@@ -7,8 +7,8 @@ use nsh_core::platform::ColorScheme;
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
-use typr::pages::library::Filter;
 use typr::pages::table::table;
+use typr::scope::filter::Filter;
 use typr::ui::data_table::{Column, data_table};
 use typr_core::model::{CardSummary, Snapshot};
 

@@ -17,6 +17,7 @@ pub mod keymap;
 pub mod logging;
 pub mod pages;
 pub mod paths;
+pub mod scope;
 pub mod shell;
 pub mod ui;
 
