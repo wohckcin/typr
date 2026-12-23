@@ -131,18 +131,19 @@ jobs:
       - name: Test the app through the CLI
         run: nsh test tests/desktop.test.tsx --junit test-results.xml
 
-      # These two write, so each gets a library of its own under the runner's temp folder. The one
-      # test about a library that cannot open runs without it, which is why the file runs in two
-      # parts, picked by test name. Headless has no keyboard focus for the palette's search field, so
-      # `command.test.tsx` returns early here: it only proves the file still loads.
-      - name: Test the library and the command palette through the CLI
+      # The library's two tests need different libraries: a fresh one under the runner's temp folder,
+      # and none for the one about a library that cannot open. So the file runs in two parts, picked
+      # by test name. A filter that matches nothing passes, so each result has to hold one test.
+      # `command.test.tsx` needs a real window and runs in the macOS job.
+      - name: Test the library through the CLI
         run: |
           set -euo pipefail
           library=$(mktemp -d "$RUNNER_TEMP/typr.XXXXXX")
           TYPR_DATA_DIR="$library" nsh test tests/library.test.tsx --filter "an empty deck" --junit test-results-library.xml
           nsh test tests/library.test.tsx --filter "a library that cannot open" --junit test-results-closed.xml
-          palette=$(mktemp -d "$RUNNER_TEMP/typr.XXXXXX")
-          TYPR_DATA_DIR="$palette" nsh test tests/command.test.tsx --junit test-results-command.xml
+          for result in test-results-library.xml test-results-closed.xml; do
+            grep -q '<testsuites name="nsh test" tests="1"' "$result" || { echo "$result: expected one test" >&2; exit 1; }
+          done
 
       # The one artifact the workflow uploads, whatever the tests said, so a red run can be read.
       - name: Upload the test results
@@ -174,3 +175,11 @@ jobs:
 
       - name: Test
         run: cargo test --workspace --locked
+
+      # The palette in a real AppKit window, which `--headless` keeps off the screen. Its last test
+      # writes a card, so it gets a library of its own.
+      - name: Test the command palette on the macOS host
+        run: |
+          set -euo pipefail
+          library=$(mktemp -d "$RUNNER_TEMP/typr.XXXXXX")
+          TYPR_DATA_DIR="$library" nsh test tests/command.test.tsx --target macos --headless

@@ -6,7 +6,7 @@
 mise.local.toml
 
 # A local `nsh test --junit` report
-/test-results.xml
+/test-results*.xml
 
 # Archify
 .archify/
