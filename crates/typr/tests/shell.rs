@@ -5759,8 +5759,11 @@ fn application_menu_covers_every_keymap_command_and_standard_roles() {
     assert!(!find_cmd(&trash_state, Command::FocusSearch).enabled);
     assert!(!find_cmd(&trash_state, Command::SelectionNext).enabled);
 
+    // Save could otherwise run here, so its refusal is the overlay's doing.
     let overlay_state = describe_application_menu(&MenuState {
         overlay_open: true,
+        screen_is_editor: true,
+        editor_can_save: true,
         ..library_state.clone()
     });
     for &cmd in ALL {
@@ -8276,6 +8279,32 @@ fn the_save_shortcut_saves_the_notebooks_open_card() -> Result<(), String> {
     app.wait_for("text:/^Saved$/")?;
     drop(app);
     assert_eq!(meaning_on_disk(&root), ("cats".to_owned(), None));
+    Ok(())
+}
+
+#[test]
+fn the_save_shortcut_follows_the_inline_editor_to_another_card() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = column_on_disk("save-shortcut-moved");
+    let mut app = edit_gato_in_the_notebook(&root)?;
+    // Gato's editor is open: the first "Edit" is its mode toggle, the second opens alfa's note.
+    app.press("role:button[Edit] >> nth=1")?;
+    app.settle();
+    app.wait_for("label:Card source")?;
+    app.clear("label:Card source")?;
+    app.type_text("label:Card source", "delta\n---\ncuatro")?;
+    app.wait_for("Unsaved")?;
+    app.press_key("cmd+s")?;
+    app.wait_for("text:/^Saved$/")?;
+    drop(app);
+    assert_eq!(
+        deck_order_on_disk(&root),
+        [
+            "gato\n---\ncat",
+            "delta\n---\ncuatro",
+            "beta\n---\ndos"
+        ]
+    );
     Ok(())
 }
 
