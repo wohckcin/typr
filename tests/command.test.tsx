@@ -1,10 +1,22 @@
 // The command palette. CI runs these on the macOS host (`nsh test --target macos --headless`), in a
-// real AppKit window; they pass headless too. The last one writes a
-// card: run them with TYPR_DATA_DIR pointing at a fresh folder, or they write into your own library.
+// real AppKit window; they pass headless too. The later ones write
+// cards: run them with TYPR_DATA_DIR pointing at a fresh folder, or they write into your own library.
 
 import { expect, open, test } from "nsh/test";
 
 const ROW = "Edit the selected card";
+
+// Menu shortcuts (Save) need a desktop: headless is a phone unless told.
+const newCard = async () => {
+  const app = await open("..", { platform: "macos" });
+  await app.waitFor("text:All cards");
+  await app.keyboard.press("meta+k");
+  await app.waitFor(ROW);
+  await app.type("text:Jump to a deck, card, or command…", "new card");
+  await app.keyboard.press("enter");
+  await app.waitFor("text:Attach image…");
+  return app;
+};
 
 test("the palette opens on its chord and Escape closes it", async () => {
   const app = await open("..");
@@ -38,8 +50,8 @@ test("the shortcut panel lists the bindings and runs nothing", async () => {
   expect(app.texts()).toContain("Review cards that are due");
   await app.keyboard.press("enter");
   expect(app.texts()).toContain("Keyboard shortcuts");
-  // The panel's search field has the keyboard here, so a second `?` is typed into it: Escape closes.
-  await app.keyboard.press("escape");
+  // The panel's search field has the keyboard here: with nothing in it, `?` still closes.
+  await app.keyboard.press("shift+/");
   await app.waitFor("text:Keyboard shortcuts", { state: "gone" });
 });
 
@@ -75,4 +87,22 @@ test("a command that starts with the query comes first, and commands come before
   const texts = app.texts();
   expect(texts).toContain("Cards");
   expect(texts.indexOf("Commands") < texts.indexOf("Cards")).toBe(true);
+});
+
+// These two write a card as well.
+test("command-S saves from the source", async () => {
+  const app = await newCard();
+  await app.type("label:Card source", "sapo");
+  await app.waitFor("text:Unsaved");
+  await app.keyboard.press("meta+s");
+  await app.waitFor("text:Saved");
+});
+
+// The bare letters the library binds, and the one history had: each stays text in the source.
+test("command letters are typed into the source, not taken as commands", async () => {
+  const app = await newCard();
+  await app.type("label:Card source", "gato");
+  for (const letter of "hsncoap") await app.keyboard.press(letter);
+  await app.waitFor("id:preview-pane >> text:gatohsncoap");
+  expect(app.texts()).not.toContain("Review history");
 });

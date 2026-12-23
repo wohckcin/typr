@@ -184,6 +184,10 @@ fn panel_with_options(
     on_run: impl Fn(&SharedString) + Clone + 'static,
     on_cancel: impl Fn() + Clone + 'static,
 ) -> impl IntoElement {
+    // The shortcut panel, the one with its own heading, also closes on the `?` that opened it. The
+    // field has the keyboard, so that `?` arrives as its text.
+    let close_on_question_mark = show_header;
+    let close = on_cancel.clone();
     let mut palette = command()
         .items(items(surface))
         .auto_focus(true)
@@ -194,7 +198,12 @@ fn panel_with_options(
                 on_run(&action.value);
             }
         })
-        .on_cancel(on_cancel);
+        .on_cancel(on_cancel)
+        .on_query(move |query: &SharedString| {
+            if close_on_question_mark && query == "?" {
+                close();
+            }
+        });
     // The standalone panel needs its own heading because it opens without a modal section header;
     // embedded inside Settings -> Shortcuts, the pane header already reads "Shortcuts".
     if show_header {

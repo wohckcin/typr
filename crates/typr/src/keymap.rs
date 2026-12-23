@@ -556,11 +556,10 @@ const TABLE: &[Binding] = &[
         Chord::command(Key::Char('\\')),
     ),
     row(Surface::Editor, Command::Leave, Chord::key(Key::Escape)),
-    row(Surface::Editor, Command::Save, Chord::key(Key::Char('s'))),
     row(
         Surface::Editor,
-        Command::ToggleHistory,
-        Chord::key(Key::Char('h')),
+        Command::Save,
+        Chord::command(Key::Char('s')),
     ),
     row(
         Surface::Editor,
@@ -774,7 +773,8 @@ mod tests {
     use super::*;
 
     /// The chords the app answered before this table existed, transcribed from the three `match` arms in
-    /// `crates/typr/src/main.rs` and `crates/typr/src/study.rs`.
+    /// `crates/typr/src/main.rs` and `crates/typr/src/study.rs`. The editor's save and history
+    /// chords have changed since: a bare letter there was typed text.
     const TODAY: &[(Surface, Chord, Command)] = &[
         (
             Surface::Library,
@@ -789,10 +789,14 @@ mod tests {
         (Surface::Editor, Chord::key(Key::Escape), Command::Leave),
         (
             Surface::Editor,
-            Chord::key(Key::Char('h')),
+            Chord::command(Key::Char('i')),
             Command::ToggleHistory,
         ),
-        (Surface::Editor, Chord::key(Key::Char('s')), Command::Save),
+        (
+            Surface::Editor,
+            Chord::command(Key::Char('s')),
+            Command::Save,
+        ),
         (Surface::Session, Chord::key(Key::Space), Command::Reveal),
         (Surface::Session, Chord::key(Key::Enter), Command::Reveal),
         (

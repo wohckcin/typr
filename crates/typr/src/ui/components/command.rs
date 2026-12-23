@@ -20,6 +20,8 @@ pub struct CommandAction {
 pub enum CommandEvent {
     /// The user ran a command (pressed it, or pressed Return while highlighted).
     Action(CommandAction),
+    /// The search field's text changed.
+    Query(SharedString),
     /// Escape was pressed with an empty search field.
     Cancel,
 }
@@ -98,6 +100,7 @@ pub fn Command(props: CommandProps, cx: Scope<CommandEvent>) -> impl IntoElement
         .on_select(move |id: &SharedString| {
             cx.emit(CommandEvent::Action(CommandAction { value: id.clone() }));
         })
+        .on_query_change(move |query: &SharedString| cx.emit(CommandEvent::Query(query.clone())))
         .on_cancel(move || cx.emit(CommandEvent::Cancel))
         .flex_1()
 }

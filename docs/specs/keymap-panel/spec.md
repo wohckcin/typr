@@ -55,6 +55,11 @@ binding the current surface cannot run.
 - **WHEN** the shortcut key is pressed and then pressed again
 - **THEN** the panel opens and then closes
 
+#### Scenario: The shortcut key is typed into a filter that has text
+
+- **WHEN** the filter has text and the shortcut key is pressed
+- **THEN** the key is typed and the panel stays open
+
 #### Scenario: Filtering narrows the list
 
 - **WHEN** the user types a word into the panel's filter

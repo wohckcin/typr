@@ -4919,11 +4919,10 @@ fn fullscreen_editor_settings_and_jump_escape_and_history_blocked() -> Result<()
     app.press("role:button[Expand]")?;
     app.wait_for("role:button[Shrink]")?;
 
-    // Open Settings over FullScreen Editor: ToggleHistory (`h` / `cmd+i`) must be blocked and Escape
+    // Open Settings over FullScreen Editor: ToggleHistory (`cmd+i`) must be blocked and Escape
     // must close Settings cleanly without closing the FullScreen Editor.
     app.press("Settings")?;
     app.wait_for("id:settings-modal")?;
-    app.press_key("h")?;
     app.press_key("cmd+i")?;
     assert!(
         !app.screen().matches("id:inspector")? && !app.screen().shows("Review history"),
@@ -5708,6 +5707,13 @@ fn application_menu_covers_every_keymap_command_and_standard_roles() {
     assert!(!find_cmd(&descriptors, Command::Reveal).enabled);
     assert!(!find_cmd(&descriptors, Command::Save).enabled);
     assert!(!find_cmd(&descriptors, Command::PreviewCard).enabled);
+    for (command, shortcut) in [(Command::Save, "mod+s"), (Command::ToggleHistory, "mod+i")] {
+        assert_eq!(
+            find_cmd(&descriptors, command).shortcut.as_deref(),
+            Some(shortcut),
+            "{command:?}"
+        );
+    }
 
     let no_new_no_sel = describe_application_menu(&MenuState {
         has_new: false,
@@ -8160,5 +8166,80 @@ fn the_table_shows_short_tags_and_a_due_date_in_full() -> Result<(), String> {
             "{cell} has {shown}pt of the {needed}pt it needs"
         );
     }
+    Ok(())
+}
+
+/// Opens "gato" in the dialog the editor shows in, or full screen.
+fn open_gato_on_desktop(root: &std::path::Path, expanded: bool) -> Result<Headless, String> {
+    let mut app = open_desktop_library(root);
+    open_all_cards(&mut app)?;
+    app.wait_for("role:button[gato]")?;
+    app.press("role:button[gato]")?;
+    app.wait_for("label:Card source")?;
+    if expanded {
+        app.press("role:button[Expand]")?;
+        app.wait_for("role:button[Shrink]")?;
+    }
+    Ok(app)
+}
+
+#[test]
+fn the_save_shortcut_saves_a_text_card_from_its_source() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    for expanded in [false, true] {
+        let root = library_on_disk("save-shortcut-text");
+        let mut app = open_gato_on_desktop(&root, expanded)?;
+        // Nothing to save: nothing happens.
+        app.press_key("cmd+s")?;
+        app.wait_for("text:/^Saved$/")?;
+        app.clear("label:Card source")?;
+        app.type_text("label:Card source", "sapo\n---\ntoad")?;
+        app.wait_for("Unsaved")?;
+        app.press_key("cmd+s")?;
+        app.wait_for("text:/^Saved$/")?;
+        drop(app);
+        assert_eq!(text_on_disk(&root), ("sapo\n---\ntoad".to_owned(), None));
+    }
+    Ok(())
+}
+
+#[test]
+fn the_save_shortcut_saves_a_templated_card() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    for expanded in [false, true] {
+        let root = fields_on_disk("save-shortcut-fields");
+        let mut app = open_gato_on_desktop(&root, expanded)?;
+        app.type_text("label:Meaning", "s")?;
+        app.wait_for("Unsaved")?;
+        app.press_key("cmd+s")?;
+        app.wait_for("text:/^Saved$/")?;
+        drop(app);
+        assert_eq!(meaning_on_disk(&root), ("cats".to_owned(), None));
+    }
+    Ok(())
+}
+
+#[test]
+fn a_question_mark_closes_the_shortcut_panel_only_while_its_filter_is_empty() -> Result<(), String>
+{
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = library_on_disk("shortcut-panel-question-mark");
+    let mut app = open_desktop_library(&root);
+    open_all_cards(&mut app)?;
+    let filter = "text:Run a command";
+    app.press_key("shift+/")?;
+    app.wait_for(filter)?;
+    app.type_text(filter, "s?")?;
+    // Typed: the filter now matches nothing.
+    app.wait_for("No matching command")?;
+    app.press_key("escape")?;
+    app.press_key("escape")?;
+    app.wait_for_gone("Review cards that are due", FIVE)?;
+
+    app.press_key("shift+/")?;
+    app.wait_for(filter)?;
+    app.type_text(filter, "?")?;
+    // The panel's heading and its own row both go: it is shut, not filtered.
+    app.wait_for_gone("Keyboard shortcuts", FIVE)?;
     Ok(())
 }
