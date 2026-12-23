@@ -13,6 +13,7 @@ use crate::ui::tokens;
 use nsh_core::keymap::{Key as NshKey, Keystroke, Modifiers};
 use nsh_core::prelude::*;
 use std::borrow::Cow;
+use std::cell::RefCell;
 use std::rc::Rc;
 use typr_core::content::{embed, hidden, sides};
 use typr_core::model::{CardKind, CardSummary, Id, Snapshot, ViewSpec, folded};
@@ -146,9 +147,11 @@ fn panel_with_options(
     on_cancel: impl Fn() + Clone + 'static,
 ) -> impl IntoElement {
     // The shortcut panel, the one with its own heading, also closes on the `?` that opened it. The
-    // field has the keyboard, so that `?` arrives as its text.
+    // field has the keyboard, so that `?` arrives as its text. Only a `?` in an empty field counts,
+    // and the field reports its new text alone, so the last one is kept.
     let close_on_question_mark = show_header;
     let close = on_cancel.clone();
+    let last = Rc::new(RefCell::new(SharedString::default()));
     let mut palette = command()
         .items(items(surface))
         .auto_focus(true)
@@ -156,7 +159,8 @@ fn panel_with_options(
         .accessibility_label("Keyboard shortcuts")
         .on_cancel(on_cancel)
         .on_query(move |query: &SharedString| {
-            if close_on_question_mark && query == "?" {
+            let before = last.replace(query.clone());
+            if close_on_question_mark && before.is_empty() && query == "?" {
                 close();
             }
         });

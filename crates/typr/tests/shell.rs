@@ -8299,11 +8299,7 @@ fn the_save_shortcut_follows_the_inline_editor_to_another_card() -> Result<(), S
     drop(app);
     assert_eq!(
         deck_order_on_disk(&root),
-        [
-            "gato\n---\ncat",
-            "delta\n---\ncuatro",
-            "beta\n---\ndos"
-        ]
+        ["gato\n---\ncat", "delta\n---\ncuatro", "beta\n---\ndos"]
     );
     Ok(())
 }

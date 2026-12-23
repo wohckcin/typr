@@ -83,6 +83,50 @@ fn the_panel_lists_the_bindings() -> Result<(), String> {
     Ok(())
 }
 
+/// The filter field, by its name: its placeholder goes once something is typed.
+const FILTER: &str = "label:Keyboard shortcuts";
+
+/// The panel up, with `typed` in its filter.
+fn panel_filtered(typed: &str) -> Result<Headless, String> {
+    let shortcut = keystroke_of(Surface::Library, Command::ShowShortcuts).expect("the panel");
+    let mut app = start()?;
+    app.press_key(&shortcut)?;
+    app.wait_for("Keyboard shortcuts")?;
+    app.type_text(FILTER, typed)?;
+    Ok(app)
+}
+
+#[test]
+fn a_question_mark_typed_into_an_empty_filter_shuts_the_panel() -> Result<(), String> {
+    let mut app = panel_filtered("?")?;
+    app.wait_for_gone("Keyboard shortcuts", std::time::Duration::from_secs(5))?;
+    Ok(())
+}
+
+#[test]
+fn a_filter_that_only_shrinks_to_a_question_mark_keeps_the_panel() -> Result<(), String> {
+    // Pasted, because a typed `?` would shut the panel before anything could follow it.
+    let mut app = panel_filtered("")?;
+    let mut pasted = nsh_core::PasteEvent::default();
+    pasted.text = "?a".into();
+    app.paste(FILTER, &pasted)?;
+    app.press_key("backspace")?;
+    app.settle();
+    assert_eq!(app.screen().input_text(FILTER)?, Some("?"));
+    Ok(())
+}
+
+#[test]
+fn a_question_mark_over_selected_text_keeps_the_panel() -> Result<(), String> {
+    let mut app = panel_filtered("sett")?;
+    app.press_key("mod+a")?;
+    app.type_text(FILTER, "?")?;
+    app.settle();
+    assert_eq!(app.screen().input_text(FILTER)?, Some("?"));
+    assert!(app.screen().shows("Keyboard shortcuts"), "the panel shut");
+    Ok(())
+}
+
 #[test]
 fn typing_narrows_the_list_and_case_does_not_matter() -> Result<(), String> {
     let shortcut = keystroke_of(Surface::Library, Command::ShowShortcuts).expect("the panel");
