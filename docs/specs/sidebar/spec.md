@@ -132,10 +132,10 @@ Pressing `New Deck` SHALL turn the row into an inline name input creating a top-
 - **WHEN** the library is closed
 - **THEN** `New Deck` is disabled
 
-### Requirement: The utility rows open their surfaces
+### Requirement: The utility buttons open their surfaces
 
 `Archived` SHALL filter the workspace to archived cards and archived decks; `Settings` SHALL open the Settings modal; `Trash` SHALL open the Trash view.
 
 #### Scenario: Trash opens its screen
-- **WHEN** the `Trash` row is pressed
-- **THEN** the trash screen is shown and the `Trash` row is selected
+- **WHEN** the `Trash` button is pressed
+- **THEN** the trash screen is shown and the `Trash` button is selected
