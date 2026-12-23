@@ -7,9 +7,12 @@ use std::rc::Rc;
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
-use typr::pages::study::{Review, can_reveal, entry_for, study, study_with};
+use typr::pages::study::{Review, can_reveal, entry_for};
 use typr_core::model::MaskRect;
 use typr_core::session::{Entry, Queue, Session};
+
+mod common;
+use common::{study, study_with};
 
 #[component]
 fn Probe() -> impl IntoElement {

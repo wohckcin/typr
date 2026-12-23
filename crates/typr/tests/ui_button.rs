@@ -112,7 +112,7 @@ fn Probe() -> impl IntoElement {
         .flex_row()
         .child(
             button()
-                .variant(Variant::Primary)
+                .variant(Variant::Inverted)
                 .label("Add")
                 .on_press(move || count.update(|n| *n += 1)),
         )
@@ -120,7 +120,7 @@ fn Probe() -> impl IntoElement {
 }
 
 #[test]
-fn a_press_on_the_primary_button_runs_its_action() -> Result<(), String> {
+fn a_press_on_a_button_runs_its_action() -> Result<(), String> {
     let mut app = Headless::start(EngineConfig::new(Root::of::<Probe>())).unwrap();
     app.wait_for("pressed 0")?;
     app.press("role:button[Add]")?;

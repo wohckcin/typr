@@ -1,12 +1,12 @@
-//! The command list: every binding of a surface is one item, the palette runs the row it is on,
-//! and the shortcut panel lists the same bindings without running any.
+//! The command list: every binding of a surface is one item, the shortcut panel lists them without
+//! running any, and Jump to lists them with decks and cards.
 
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
 use typr::keymap::{Command, Surface, bindings_of};
 use typr::pages::keymap::{
-    Jump, Mode, items, jump_items, jump_of, jump_to_page, keystroke_of, keystroke_of_chord, panel,
+    Jump, items, jump_items, jump_of, jump_to_page, keystroke_of, keystroke_of_chord, panel,
 };
 use typr_core::model::{CardKind, CardSummary, Deck, Snapshot, folded};
 
@@ -49,66 +49,28 @@ fn every_command_is_one_item_and_nothing_else() {
 }
 
 #[component]
-fn PaletteProbe() -> impl IntoElement {
+fn PanelProbe() -> impl IntoElement {
     typr::ui::tokens::install();
-    let open = signal(false);
-    let ran = signal(String::from("nothing run"));
-    on_key("mod+k", move |_| open.update(|shown| *shown = !*shown));
     let shortcut = keystroke_of(Surface::Library, Command::ShowShortcuts).expect("the panel");
     let panel_open = signal(false);
     on_key(&shortcut, move |_| {
         panel_open.update(|shown| *shown = !*shown)
     });
-    view()
-        // The indicator comes first: a row list of cards after it is drawn into its own subtree.
-        .child(text(move || format!("ran={}", ran.get())))
-        .child(typr::ui::dialog::dialog(open, {
-            move || {
-                panel(
-                    Surface::Library,
-                    Mode::Palette,
-                    move |id: &SharedString| {
-                        ran.set(id.to_string());
-                        open.set(false);
-                    },
-                    move || open.set(false),
-                )
-            }
-        }))
-        .child(typr::ui::dialog::dialog(panel_open, move || {
-            panel(
-                Surface::Library,
-                Mode::Panel,
-                |_: &SharedString| {},
-                move || panel_open.set(false),
-            )
-        }))
+    view().child(typr::ui::dialog::dialog_dismissed(
+        panel_open,
+        move || panel_open.set(false),
+        move || panel(Surface::Library, move || panel_open.set(false)),
+    ))
 }
 
 fn start() -> Result<Headless, String> {
-    let mut app = Headless::start(EngineConfig::new(Root::of::<PaletteProbe>())).unwrap();
+    let mut app = Headless::start(EngineConfig::new(Root::of::<PanelProbe>())).unwrap();
     app.first_render()?;
     Ok(app)
 }
 
 #[test]
-fn the_palette_runs_the_row_that_is_pressed() -> Result<(), String> {
-    // A headless run gives the search field no keyboard focus, so the field's own key handling
-    // (Down, Return) cannot be driven here; the host test `tests/command.test.tsx` drives the keys. What
-    // this proves is the run path: the row the user presses is the command that runs.
-    let third = items(Surface::Library)[2].id.clone();
-    let mut app = start()?;
-    app.press_key("mod+k")?;
-    let label = items(Surface::Library)[2].label.clone();
-    app.wait_for(&label)?;
-    app.press(&label)?;
-    app.wait_for(&format!("ran={third}"))?;
-    assert!(!app.screen().shows(&label), "the palette closes");
-    Ok(())
-}
-
-#[test]
-fn the_panel_lists_the_bindings_and_runs_nothing() -> Result<(), String> {
+fn the_panel_lists_the_bindings() -> Result<(), String> {
     let shortcut = keystroke_of(Surface::Library, Command::ShowShortcuts).expect("the panel");
     let mut app = start()?;
     app.press_key(&shortcut)?;
@@ -116,17 +78,16 @@ fn the_panel_lists_the_bindings_and_runs_nothing() -> Result<(), String> {
     let first = items(Surface::Library)[0].label.clone();
     assert!(app.screen().shows(&first), "the panel lists the first row");
     app.press(&first)?;
-    assert!(
-        app.screen().shows("ran=nothing run"),
-        "the panel runs nothing"
-    );
+    // Nothing runs from here: the press leaves the panel as it was.
+    assert!(app.screen().shows(&first));
     Ok(())
 }
 
 #[test]
 fn typing_narrows_the_list_and_case_does_not_matter() -> Result<(), String> {
+    let shortcut = keystroke_of(Surface::Library, Command::ShowShortcuts).expect("the panel");
     let mut app = start()?;
-    app.press_key("mod+k")?;
+    app.press_key(&shortcut)?;
     app.wait_for("Edit the selected card")?;
     app.type_text("Run a command", "SETT")?;
     app.wait_for("Settings")?;

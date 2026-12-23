@@ -63,8 +63,6 @@
       "button-active": "#cdd1d7",
       "button-border": "#d1d2d5",
 
-      "primary-hover": "#085ec4",
-      "primary-active": "#064ea3",
       "primary-border": "#085ec4",
 
       "inverted": "#0969da",
@@ -197,8 +195,6 @@
       "button-active": "#222427",
       "button-border": "#424549",
 
-      "primary-hover": "#2a78eb",
-      "primary-active": "#165bc2",
       "primary-border": "#2f81f7",
 
       "inverted": "#1c6be0",

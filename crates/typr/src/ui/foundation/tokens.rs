@@ -229,16 +229,6 @@ pub fn button_border() -> AdaptiveColor {
     custom_color("button-border", |t| t.border)
 }
 
-/// Primary CTA hover fill.
-pub fn primary_hover() -> AdaptiveColor {
-    custom_color("primary-hover", |t| t.primary)
-}
-
-/// Primary CTA pressed fill.
-pub fn primary_active() -> AdaptiveColor {
-    custom_color("primary-active", |t| t.primary)
-}
-
 /// Primary CTA border color.
 pub fn primary_border() -> AdaptiveColor {
     custom_color("primary-border", |t| t.primary)
@@ -772,36 +762,10 @@ pub fn editor_source_min_height() -> Points {
     px(220.0)
 }
 
-/// The Column view's list pane at first (`280pt`).
-pub fn column_list_width() -> Points {
-    px(280.0)
-}
-
-/// Initial Column list width adapted for narrow (`< 900pt`) windows so the inline card editor
-/// keeps at least `260pt` at the `720×520` minimum window size instead of squeezing to `200pt`.
-pub fn column_list_width_for(viewport_width: Points) -> Points {
-    if viewport_width.0 < 900.0 {
-        column_list_min_width()
-    } else {
-        column_list_width()
-    }
-}
-
-/// Whether Column's reading pane scrolls the info bar with the card editor because the viewport
-/// height (`< 600pt`, including `720×520`) would otherwise crush the editor above a pinned bar.
-pub fn column_reading_scrolls_info(viewport_height: Points) -> bool {
-    viewport_height.0 < 600.0
-}
-
 /// The narrowest the toolbar's search field gets as it gives the row's width to its neighbours
 /// (`140pt`): keeps `"Search cards"` readable without mid-word truncation at `720×520`.
 pub fn search_min_width() -> Points {
     px(140.0)
-}
-
-/// The narrowest the Column view's list pane may be (`220pt`).
-pub fn column_list_min_width() -> Points {
-    px(220.0)
 }
 
 /// The narrowest the card editor's source or preview may be dragged to (`160pt`).
@@ -812,11 +776,6 @@ pub fn editor_split_min_width() -> Points {
 /// The widest the card editor's source may be dragged to (`4000pt`, effectively the body).
 pub fn editor_split_max_width() -> Points {
     px(4000.0)
-}
-
-/// The widest the Column view's list pane may be (`420pt`).
-pub fn column_list_max_width() -> Points {
-    px(420.0)
 }
 
 /// Maximum width of the Notebook and Column reading columns (`708pt`).
@@ -922,11 +881,6 @@ pub fn heatmap_month_height() -> Points {
 /// Horizontal offset in points for activity heatmap column `col` (`col * (cell_size + cell_gap)`).
 pub fn heatmap_column_offset(col: usize) -> Points {
     px(col as f32 * 14.0)
-}
-
-/// Minimum width of a deck progress card in the Dashboard grid (`280pt`).
-pub fn deck_card_min_width() -> Points {
-    px(280.0)
 }
 
 /// Number of equal-width columns for the Dashboard deck progress grid at `width` points.

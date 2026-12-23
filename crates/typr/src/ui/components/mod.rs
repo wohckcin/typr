@@ -19,8 +19,6 @@ pub mod separator;
 pub mod status;
 pub mod surface;
 pub mod switch;
-pub mod table;
-pub mod tabs;
 pub mod text_view;
 pub mod toast;
 pub mod toggle;

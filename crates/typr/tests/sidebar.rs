@@ -40,6 +40,12 @@ fn with_a_view() -> Vec<Item> {
 }
 
 /// The column over `fixture()`, the last action it reported and the row in force as text.
+fn selected_text(state: Sidebar) -> String {
+    state
+        .selected_key()
+        .map_or_else(|| "none".to_owned(), |key| key.to_string())
+}
+
 fn probe(open: bool) -> impl IntoElement {
     typr::ui::tokens::install();
     let state = Sidebar::new(fixture(), open);
@@ -58,7 +64,7 @@ fn probe(open: bool) -> impl IntoElement {
                     }
                 })),
         )
-        .child(text(move || format!("selected={}", state.selected_text())))
+        .child(text(move || format!("selected={}", selected_text(state))))
         .child(text(move || format!("last={}", last.get())))
         .child(
             typr::ui::button::button()
@@ -711,7 +717,7 @@ fn Layout() -> impl IntoElement {
                 }
             },
         )))
-        .child(text(move || format!("selected={}", state.selected_text())))
+        .child(text(move || format!("selected={}", selected_text(state))))
 }
 
 fn open_layout() -> Headless {

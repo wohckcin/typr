@@ -15,11 +15,14 @@ use nsh_testing::Headless;
 use typr::components::embed::embedded;
 use typr::pages::editor::{Diagram, EditorMode, Template, TemplateField, editor, image_reference};
 use typr::pages::notebook::sides_view;
-use typr::pages::study::{Review, entry_for, study_with};
+use typr::pages::study::{Review, entry_for};
 use typr::ui::text_view::extensions::{self, extensions};
 use typr::ui::text_view::pictures::document;
 use typr_core::model::{CardKind, CardSummary, MaskRect, MaskRow};
 use typr_core::session::{Entry, Queue, Session};
+
+mod common;
+use common::study_with;
 
 const NAME: &str = "my cell (1).png";
 

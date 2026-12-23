@@ -28,8 +28,6 @@ pub const PENDING_ANNOUNCE_DELAY: Duration = Duration::from_secs(1);
 /// What a button is for. The variant sets its colours.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PropEnum)]
 pub enum Variant {
-    /// The one commitment in a decision area.
-    Primary,
     /// An ordinary visible action.
     #[default]
     Default,
@@ -58,8 +56,6 @@ enum State {
 /// A fill by role, before the theme resolves it: what the control paints in a state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Fill {
-    /// Primary blue CTA fill across interaction states.
-    Primary(State),
     /// Elevated default button fill across interaction states.
     Button(State),
     /// High-contrast inverted CTA fill across interaction states.
@@ -79,9 +75,6 @@ enum Fill {
 /// A fill's colour in the theme.
 fn resolve(fill: Fill) -> AdaptiveColor {
     match fill {
-        Fill::Primary(State::Rest) => tokens::selection(),
-        Fill::Primary(State::Hover) => tokens::primary_hover(),
-        Fill::Primary(State::Press) => tokens::primary_active(),
         Fill::Button(State::Rest) => tokens::button_surface(),
         Fill::Button(State::Hover) => tokens::button_hover(),
         Fill::Button(State::Press) => tokens::button_active(),
@@ -122,7 +115,6 @@ impl Variant {
     /// The text and icon colour the variant draws with.
     fn text_color(self) -> AdaptiveColor {
         match self {
-            Variant::Primary => tokens::selection_foreground(),
             Variant::Default | Variant::Ghost => tokens::foreground(),
             Variant::Inverted | Variant::OnInverted => tokens::inverted_foreground(),
             Variant::QuietDestructive | Variant::Destructive => tokens::destructive(),
@@ -133,7 +125,6 @@ impl Variant {
     /// What the control paints in `state`: Nex's state token per variant.
     fn fill(self, state: State) -> Fill {
         match self {
-            Variant::Primary => Fill::Primary(state),
             Variant::Default => Fill::Button(state),
             Variant::Inverted => Fill::Inverted(state),
             Variant::OnInverted => Fill::OnInverted(state),
@@ -323,14 +314,6 @@ fn styled_button(
         .focus_visible(tokens::focus_ring);
 
     match variant {
-        Variant::Primary => styled.style_when(
-            move || !blocked.get(),
-            |style| {
-                elevation::inverted_button(style)
-                    .border_1()
-                    .border_color(tokens::primary_border)
-            },
-        ),
         Variant::Default => styled.style_when(move || !blocked.get(), elevation::button),
         Variant::Inverted | Variant::Danger => {
             styled.style_when(move || !blocked.get(), elevation::inverted_button)
@@ -381,10 +364,7 @@ pub fn Button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl IntoElement {
                 sized
                     .text(props.label)
                     .style_when(
-                        matches!(
-                            variant,
-                            Variant::Inverted | Variant::Primary | Variant::Danger
-                        ),
+                        matches!(variant, Variant::Inverted | Variant::Danger),
                         |s| s.font_weight(FontWeight::MEDIUM),
                     )
                     .text_color(move || {
@@ -593,8 +573,7 @@ pub fn crumb_button(
 mod tests {
     use super::*;
 
-    const ALL_VARIANTS: [Variant; 8] = [
-        Variant::Primary,
+    const ALL_VARIANTS: [Variant; 7] = [
         Variant::Default,
         Variant::Inverted,
         Variant::OnInverted,

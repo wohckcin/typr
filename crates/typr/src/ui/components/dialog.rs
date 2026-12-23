@@ -6,16 +6,8 @@ use nsh_core::prelude::*;
 
 use crate::ui::{glass, status::keycap, tokens};
 
-/// A focused decision: shown while `open`, cancelled by Escape or a backdrop press. Its content
-/// sits in a centered modal card with title-bar clearance and [`tokens::modal_max_width`].
-pub fn dialog<V: IntoElement + 'static>(
-    open: Signal<bool>,
-    content: impl Fn() -> V + 'static,
-) -> impl IntoElement {
-    dialog_sized(open, tokens::modal_max_width(), content)
-}
-
-/// [`dialog`] whose Escape and backdrop press call `on_dismiss` instead of closing it, so the caller
+/// A focused decision: shown while `open`, in a centered modal card with title-bar clearance and
+/// [`tokens::modal_max_width`]. Escape and a backdrop press call `on_dismiss`, so the caller
 /// decides what a cancel means.
 pub fn dialog_dismissed<V: IntoElement + 'static>(
     open: Signal<bool>,
@@ -34,27 +26,8 @@ pub fn dialog_dismissed<V: IntoElement + 'static>(
     )
 }
 
-/// A focused decision with an explicit `max_width`: shown while `open`, cancelled by Escape or a
-/// backdrop press.
-pub fn dialog_sized<V: IntoElement + 'static>(
-    open: Signal<bool>,
-    max_width: Points,
-    content: impl Fn() -> V + 'static,
-) -> impl IntoElement {
-    dialog_card(
-        open,
-        max_width,
-        None,
-        true,
-        true,
-        1.0,
-        move || open.set(false),
-        content,
-    )
-}
-
-/// [`dialog_sized`] with a card that has no padding and clips its content, for content that draws
-/// its own edge-to-edge sections (a command palette).
+/// A dialog `max_width` wide whose card has no padding and clips its content, for content that
+/// draws its own edge-to-edge sections (a command palette). Escape and a backdrop press close it.
 pub fn dialog_flush<V: IntoElement + 'static>(
     open: Signal<bool>,
     max_width: Points,

@@ -1,9 +1,9 @@
-//! The keymap panel: every binding of one surface, with its command's label and its chord.
+//! The keymap panel and Jump to: every binding of one surface, with its command's label and chord.
 //!
 //! NSH takes a key as a keystroke string (`"cmd+k"`, `"escape"`). [`keystroke`] turns a [`Chord`] of
 //! the bindings table into NSH's own [`Keystroke`], so `on_key` is registered from the one table.
-//! The panel opens and closes on the shortcut chord the table declares, filters as
-//! the user types, and the palette runs the first command a typed query narrows to.
+//! The panel opens and closes on the shortcut chord the table declares and filters as
+//! the user types.
 
 use crate::keymap::{Chord, Command, Key, Mods, Surface, bindings_of, chord_of};
 use crate::pages::editor::image_references;
@@ -18,16 +18,6 @@ use typr_core::content::{embed, hidden, sides};
 use typr_core::model::{CardKind, CardSummary, Id, Snapshot, ViewSpec, folded};
 
 pub use crate::ui::command::CommandItem;
-
-/// What the list is for: the palette runs the highlighted command, the shortcut panel only shows
-/// the bindings.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Mode {
-    /// A command palette: Return runs the highlighted item.
-    Palette,
-    /// The shortcut panel: the rows are the bindings, and nothing runs from here.
-    Panel,
-}
 
 /// The key a shifted character is typed on: NSH names `?` as `shift+/`, so a table chord that
 /// holds `?` must be written that way or `on_key` refuses it.
@@ -136,28 +126,9 @@ pub fn items(surface: Surface) -> Vec<CommandItem> {
     listed
 }
 
-/// The command list for `surface`: the palette runs the chosen command, the shortcut panel lists
-/// the same bindings without running any.
-pub fn panel(
-    surface: Surface,
-    mode: Mode,
-    on_run: impl Fn(&SharedString) + Clone + 'static,
-    on_cancel: impl Fn() + Clone + 'static,
-) -> impl IntoElement {
-    let runnable = mode == Mode::Palette;
-    let label = match mode {
-        Mode::Palette => "Commands",
-        Mode::Panel => "Keyboard shortcuts",
-    };
-    panel_with_options(
-        surface,
-        runnable,
-        mode == Mode::Panel,
-        "Run a command",
-        label,
-        on_run,
-        on_cancel,
-    )
+/// The shortcut panel: every binding of `surface`, under its own heading. Nothing runs from here.
+pub fn panel(surface: Surface, on_cancel: impl Fn() + Clone + 'static) -> impl IntoElement {
+    panel_with_options(surface, true, "Run a command", on_cancel)
 }
 
 /// Embedded read-only shortcuts list for Settings -> Shortcuts without a duplicate section heading.
@@ -165,24 +136,13 @@ pub fn shortcuts_panel(
     surface: Surface,
     on_cancel: impl Fn() + Clone + 'static,
 ) -> impl IntoElement {
-    panel_with_options(
-        surface,
-        false,
-        false,
-        "Filter shortcuts",
-        "Keyboard shortcuts",
-        |_| {},
-        on_cancel,
-    )
+    panel_with_options(surface, false, "Filter shortcuts", on_cancel)
 }
 
 fn panel_with_options(
     surface: Surface,
-    runnable: bool,
     show_header: bool,
     placeholder: &'static str,
-    label: &'static str,
-    on_run: impl Fn(&SharedString) + Clone + 'static,
     on_cancel: impl Fn() + Clone + 'static,
 ) -> impl IntoElement {
     // The shortcut panel, the one with its own heading, also closes on the `?` that opened it. The
@@ -193,12 +153,7 @@ fn panel_with_options(
         .items(items(surface))
         .auto_focus(true)
         .placeholder(placeholder)
-        .accessibility_label(label)
-        .on_action(move |action: &CommandAction| {
-            if runnable {
-                on_run(&action.value);
-            }
-        })
+        .accessibility_label("Keyboard shortcuts")
         .on_cancel(on_cancel)
         .on_query(move |query: &SharedString| {
             if close_on_question_mark && query == "?" {
@@ -218,6 +173,7 @@ fn panel_with_options(
     }
     palette
 }
+
 /// What a Jump-to row stands for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Jump {

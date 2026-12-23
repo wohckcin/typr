@@ -39,22 +39,6 @@ pub fn sidebar_split(
     )
 }
 
-/// The Column view's list beside the card, split by a draggable edge within the list's own range.
-pub fn column_split(
-    width: Signal<Points>,
-    side: impl IntoElement + 'static,
-    main: impl IntoElement + 'static,
-) -> impl IntoElement {
-    split(
-        "Resize list",
-        signal(true),
-        width,
-        tokens::column_list_min_width()..tokens::column_list_max_width(),
-        side,
-        main,
-    )
-}
-
 /// The card editor's source beside its preview, split by a draggable edge anywhere that leaves
 /// both a usable width.
 pub fn editor_split(

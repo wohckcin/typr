@@ -8,7 +8,7 @@ use typr_core::store::Command;
 
 use crate::keymap::Surface;
 use crate::pages::editor::{escape_suppressed_ms, monotonic_ms};
-use crate::pages::keymap::{Mode, panel};
+use crate::pages::keymap::panel;
 use crate::pages::settings::{SettingsContext, TransferAction, Values, settings};
 use crate::ui::{
     button::{Variant, action},
@@ -224,14 +224,8 @@ pub(super) fn reset_dialog(shell: &Shell) -> impl IntoElement + use<> {
 
 /// The keyboard shortcuts.
 pub(super) fn shortcuts_dialog(overlays: Overlays) -> impl IntoElement + use<> {
-    let close = overlays.close(overlays.shortcuts);
     let cancel = overlays.dismiss(overlays.shortcuts);
     dialog::dialog_dismissed(overlays.shortcuts, cancel, move || {
-        panel(
-            Surface::Library,
-            Mode::Panel,
-            move |_: &SharedString| close(),
-            cancel,
-        )
+        panel(Surface::Library, cancel)
     })
 }

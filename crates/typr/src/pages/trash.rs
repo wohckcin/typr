@@ -238,13 +238,3 @@ pub fn trash_with_dialog(
         .child(body)
         .child(confirm_dialog)
 }
-
-/// The trash over `snapshot`. `on_restore` brings one card back; `on_empty` destroys every trashed
-/// card, and runs only after the confirming press.
-pub fn trash(
-    snapshot: Signal<Snapshot>,
-    on_restore: impl Fn(Id) + Clone + 'static,
-    on_empty: impl Fn() + Clone + 'static,
-) -> impl IntoElement {
-    trash_with_dialog(snapshot, signal(false), || {}, on_restore, on_empty)
-}

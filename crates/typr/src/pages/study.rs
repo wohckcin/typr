@@ -146,50 +146,6 @@ pub fn can_reveal(session: &Session) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GradeRefused;
 
-/// The study screen over `session`, which the caller builds for the queue it wants (due, new,
-/// reverse or cram). `on_grade` writes each grade for its card; a refusal leaves the card answerable
-/// and says so in its error.
-pub fn study(
-    session: std::rc::Rc<std::cell::RefCell<Session>>,
-    on_grade: impl Fn(Id, String, Grade) -> Result<(), GradeRefused> + Clone + 'static,
-    on_leave: impl Fn() + Clone + 'static,
-    on_settings: impl Fn() + Clone + 'static,
-) -> impl IntoElement {
-    study_with(session, Review::default(), on_grade, on_leave, on_settings)
-}
-
-/// [`study`] with the header title, attachments directory and menu actions of `review`.
-pub fn study_with(
-    session: std::rc::Rc<std::cell::RefCell<Session>>,
-    review: Review,
-    on_grade: impl Fn(Id, String, Grade) -> Result<(), GradeRefused> + Clone + 'static,
-    on_leave: impl Fn() + Clone + 'static,
-    on_settings: impl Fn() + Clone + 'static,
-) -> impl IntoElement {
-    let version = signal(0_u32);
-    let refused = signal(false);
-    study_view(
-        session,
-        version,
-        refused,
-        review,
-        move |session_ref, id, key, grade| {
-            let taken = on_grade(id, key, grade).is_ok();
-            refused.set(!taken);
-            if taken {
-                session_ref.borrow_mut().sent(id as u64);
-                session_ref
-                    .borrow_mut()
-                    .acknowledge(id as u64, SystemClock.now_ms());
-            } else {
-                session_ref.borrow_mut().refuse(id as u64);
-            }
-        },
-        on_leave,
-        on_settings,
-    )
-}
-
 /// The study screen driven by an asynchronous store worker: `on_grade` submits the grade and
 /// returns the command id (`None` if the worker is closed), and the caller acknowledges or refuses
 /// that id on `session` when the worker answers and bumps `version`.

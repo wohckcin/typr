@@ -19,16 +19,17 @@ use typr_core::session::{Entry, Queue, Session};
 use typr::components::embed::embedded;
 use typr::components::sidebar::{Action, Group, Item, Sidebar, sidebar};
 use typr::pages::dashboard::dashboard;
-use typr::pages::diagnostics::{SlowCommand, diagnostics};
+use typr::pages::diagnostics::SlowCommand;
 use typr::pages::editor::editor;
 use typr::pages::grid::{Tile, grid};
-use typr::pages::history::{Record, history};
-use typr::pages::keymap::{Mode, jump_items, jump_to_page, panel};
+use typr::pages::history::Record;
+use typr::pages::keymap::{jump_items, jump_to_page, panel};
 use typr::pages::notebook::notebook;
-use typr::pages::settings::{LibraryInfo, SettingsContext, Values, settings};
-use typr::pages::study::study;
+use typr::pages::settings::{LibraryInfo, SettingsContext, SettingsSection, Values, settings};
 use typr::pages::table::table;
-use typr::ui::toast::Toasts;
+
+mod common;
+use common::study;
 
 /// The resolved style of the first text matching `selector`: font size in bits, weight, colour.
 fn resolved<C: Component>(scheme: ColorScheme, selector: &str) -> (u32, u16, u32)
@@ -251,12 +252,6 @@ fn StudyScreen() -> impl IntoElement {
 }
 
 #[component]
-fn HistoryScreen() -> impl IntoElement {
-    typr::ui::tokens::install();
-    history(vec![Record::new("review", "good", "09:00", "tomorrow")])
-}
-
-#[component]
 fn SettingsScreen() -> impl IntoElement {
     typr::ui::tokens::install();
     settings(
@@ -277,12 +272,7 @@ fn SettingsScreen() -> impl IntoElement {
 #[component]
 fn KeymapScreen() -> impl IntoElement {
     typr::ui::tokens::install();
-    panel(
-        Surface::Library,
-        Mode::Palette,
-        |_id: &nsh_core::element::SharedString| {},
-        || {},
-    )
+    panel(Surface::Library, || {})
 }
 
 #[component]
@@ -302,13 +292,10 @@ fn JumpToScreen() -> impl IntoElement {
 #[component]
 fn DiagnosticsScreen() -> impl IntoElement {
     typr::ui::tokens::install();
-    diagnostics(
-        signal(false),
-        vec![SlowCommand::new("load deck", 740)],
-        Toasts::new(),
-        || {},
-        || {},
-    )
+    let mut context = SettingsContext::new(LibraryInfo::default());
+    context.initial_section = SettingsSection::Library;
+    context.slow = signal(vec![SlowCommand::new("load deck", 740)]);
+    settings(Values::new(20), context, |_, _| {}, |_| {}, || {})
 }
 
 #[component]
@@ -585,9 +572,9 @@ fn appearance_study_prompt_and_answer_tokens() -> Result<(), String> {
 check!(
     appearance_history,
     "history",
-    HistoryScreen,
-    "text:/^review$/",
-    Token::Foreground
+    GradesScreen,
+    "text:/^09:00$/",
+    Token::MutedForeground
 );
 #[component]
 fn SidebarBgRef() -> impl IntoElement {
@@ -675,7 +662,7 @@ check!(
     "diagnostics",
     DiagnosticsScreen,
     "text:Slow commands",
-    Token::Tag
+    Token::Foreground
 );
 check!(
     appearance_embed,
@@ -749,7 +736,7 @@ fn TrashScreen() -> impl IntoElement {
     let mut snapshot = typr_core::model::Snapshot::default();
     snapshot.decks = vec![typr_core::model::Deck::new(1, "Spanish")];
     snapshot.cards = vec![card];
-    typr::pages::trash::trash(signal(snapshot), |_| {}, || {})
+    typr::pages::trash::trash_with_dialog(signal(snapshot), signal(false), || {}, |_| {}, || {})
 }
 
 check!(

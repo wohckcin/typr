@@ -269,60 +269,6 @@ fn the_review_card_tokens_hold_their_values() {
         typr::ui::tokens::review_top_buffer_for(nsh_core::prelude::px(640.0)).0,
         48.0
     );
-    assert_eq!(
-        typr::ui::tokens::column_list_width_for(nsh_core::prelude::px(720.0)).0,
-        220.0
-    );
-    assert_eq!(
-        typr::ui::tokens::column_list_width_for(nsh_core::prelude::px(960.0)).0,
-        280.0
-    );
-    assert!(typr::ui::tokens::column_reading_scrolls_info(
-        nsh_core::prelude::px(520.0)
-    ));
-    assert!(!typr::ui::tokens::column_reading_scrolls_info(
-        nsh_core::prelude::px(640.0)
-    ));
-}
-
-fn collect_rs_files(dir: &Path, files: &mut Vec<PathBuf>) {
-    let entries = std::fs::read_dir(dir).expect("read directory");
-    for entry in entries {
-        let path = entry.expect("dir entry").path();
-        if path.is_dir() {
-            collect_rs_files(&path, files);
-        } else if path.extension().and_then(|ext| ext.to_str()) == Some("rs") {
-            files.push(path);
-        }
-    }
-}
-
-#[test]
-fn no_screen_module_uses_variant_primary() {
-    let root = workspace();
-    let mut files = Vec::new();
-    for rel in [
-        "crates/typr/src/pages",
-        "crates/typr/src/components",
-        "crates/typr/src/shell",
-    ] {
-        collect_rs_files(&root.join(rel), &mut files);
-    }
-    files.sort();
-    assert!(!files.is_empty(), "expected screen files to scan");
-
-    let mut offenders = Vec::new();
-    for path in files {
-        let source = std::fs::read_to_string(&path).expect("read screen source");
-        if source.contains("Variant::Primary") {
-            offenders.push(path.display().to_string());
-        }
-    }
-    assert!(
-        offenders.is_empty(),
-        "screen modules must not use Variant::Primary:\n{}",
-        offenders.join("\n")
-    );
 }
 
 #[test]

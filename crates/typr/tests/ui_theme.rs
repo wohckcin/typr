@@ -131,8 +131,6 @@ fn MochiAccessorsProbe() -> impl IntoElement {
             ("button-hover", tokens::button_hover()),
             ("button-active", tokens::button_active()),
             ("button-border", tokens::button_border()),
-            ("primary-hover", tokens::primary_hover()),
-            ("primary-active", tokens::primary_active()),
             ("primary-border", tokens::primary_border()),
             ("inverted", tokens::inverted()),
             ("inverted-hover", tokens::inverted_hover()),

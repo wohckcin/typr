@@ -10,21 +10,18 @@ use nsh_testing::Headless;
 use typr::ui::{
     button::{ButtonState, Variant, button, icon_button},
     checkbox::checkbox,
-    dialog::{dialog, dialog_flush, dialog_guarded, dialog_sized},
+    dialog::{dialog_dismissed, dialog_flush, dialog_flush_dismissed, dialog_guarded},
     icons::Lucide,
     input::{InputValueChange, input},
     menu::menu,
     popover::popover,
     progress::{ProgressTone, progress},
-    rows::list_row,
     select::{SelectItem, select},
     separator::{Orientation, separator},
     size::Size,
     status::{badge, keycap},
     surface::{dashed_card, surface},
     switch::switch,
-    table::table,
-    tabs::{tab, tabs},
     toast::{Toasts, toast_stack},
     toggle::{ToggleVariant, toggle, toggle_group},
     tokens,
@@ -35,8 +32,6 @@ use typr::ui::{
 #[component]
 fn Gallery() -> impl IntoElement {
     typr::ui::tokens::install();
-    let section = signal(SharedString::from("notes"));
-    let row = signal(0_usize);
     let open = signal(false);
     let results = Toasts::new();
     let renamed = signal(false);
@@ -117,35 +112,6 @@ fn Gallery() -> impl IntoElement {
             )
         }))
         .child(
-            tabs()
-                .child(
-                    tab()
-                        .label("Notes")
-                        .selected(move || section.get() == "notes")
-                        .on_press(move || section.set("notes".into())),
-                )
-                .child(
-                    tab()
-                        .label("History")
-                        .selected(move || section.get() == "history")
-                        .on_press(move || section.set("history".into())),
-                ),
-        )
-        .child(text(move || format!("tab={}", section.get())))
-        .child(
-            list_row()
-                .title("First row")
-                .selected(move || row.get() == 0)
-                .on_press(move || row.set(0)),
-        )
-        .child(
-            list_row()
-                .title("Second row")
-                .selected(move || row.get() == 1)
-                .on_press(move || row.set(1)),
-        )
-        .child(text(move || format!("row={}", row.get())))
-        .child(
             view()
                 .flex_row()
                 .flex_wrap()
@@ -153,7 +119,7 @@ fn Gallery() -> impl IntoElement {
                 .gap_2()
                 .child(
                     button()
-                        .variant(Variant::Primary)
+                        .variant(Variant::Inverted)
                         .label("Open")
                         .on_press(move || open.set(true)),
                 )
@@ -200,7 +166,7 @@ fn Gallery() -> impl IntoElement {
                 )
                 .child(
                     button()
-                        .variant(Variant::Primary)
+                        .variant(Variant::Inverted)
                         .pending(saving)
                         .on_press(move || {
                             saving.set(true);
@@ -229,7 +195,7 @@ fn Gallery() -> impl IntoElement {
                         .tooltip(tooltip().label("Hint").chord("⌘K")),
                 ),
         )
-        .child(dialog(open, move || {
+        .child(dialog_dismissed(open, move || open.set(false), move || {
             view().gap_2().child(text("Confirm the change?")).child(
                 button()
                     .variant(Variant::Default)
@@ -337,25 +303,6 @@ fn Gallery() -> impl IntoElement {
 
 fn start() -> Headless {
     Headless::start(EngineConfig::new(Root::of::<Gallery>())).unwrap()
-}
-
-#[test]
-fn choosing_a_tab_selects_its_section() -> Result<(), String> {
-    let mut app = start();
-    app.wait_for("text:/tab=notes/")?;
-    app.press("role:tab[History]")?;
-    app.wait_for("text:/tab=history/")?;
-    Ok(())
-}
-
-#[test]
-fn pressing_a_row_selects_it() -> Result<(), String> {
-    let mut app = start();
-    app.wait_for("First row")?;
-    app.press("First row")?;
-    app.press("Second row")?;
-    app.wait_for("text:/row=1/")?;
-    Ok(())
 }
 
 #[test]
@@ -633,33 +580,37 @@ fn centered_dialog_closes_via_escape_and_backdrop() -> Result<(), String> {
     fn DialogProbe() -> impl IntoElement {
         typr::ui::tokens::install();
         let open = signal(false);
-        let sized_open = signal(false);
+        let flush_open = signal(false);
         view()
             .p_4()
             .gap_2()
             .child(
                 button()
-                    .variant(Variant::Primary)
+                    .variant(Variant::Inverted)
                     .label("OpenStandard")
                     .on_press(move || open.set(true)),
             )
             .child(
                 button()
                     .variant(Variant::Default)
-                    .label("OpenSized")
-                    .on_press(move || sized_open.set(true)),
+                    .label("OpenFlushDismissed")
+                    .on_press(move || flush_open.set(true)),
             )
-            .child(dialog(open, move || {
-                view().child(text("Standard modal")).child(
-                    button()
-                        .variant(Variant::Default)
-                        .label("Dismiss")
-                        .on_press(move || open.set(false)),
-                )
-            }))
-            .child(dialog_sized(
-                sized_open,
-                tokens::reading_max_width(),
+            .child(dialog_dismissed(
+                open,
+                move || open.set(false),
+                move || {
+                    view().child(text("Standard modal")).child(
+                        button()
+                            .variant(Variant::Default)
+                            .label("Dismiss")
+                            .on_press(move || open.set(false)),
+                    )
+                },
+            ))
+            .child(dialog_flush_dismissed(
+                flush_open,
+                move || flush_open.set(false),
                 move || text("Wide modal"),
             ))
     }
@@ -673,8 +624,8 @@ fn centered_dialog_closes_via_escape_and_backdrop() -> Result<(), String> {
     app.press_key("escape")?;
     app.wait_for_gone("Standard modal", std::time::Duration::from_secs(2))?;
 
-    // Open sized dialog and close via backdrop press.
-    app.press("role:button[OpenSized]")?;
+    // Open the unpadded dialog and close via backdrop press.
+    app.press("role:button[OpenFlushDismissed]")?;
     app.wait_for("Wide modal")?;
     app.press_at("id:dialog-backdrop", point(px(4.0), px(4.0)))?;
     app.wait_for_gone("Wide modal", std::time::Duration::from_secs(2))?;
@@ -691,7 +642,7 @@ fn a_flush_dialog_closes_on_escape() -> Result<(), String> {
             .p_4()
             .child(
                 button()
-                    .variant(Variant::Primary)
+                    .variant(Variant::Inverted)
                     .label("OpenFlush")
                     .on_press(move || open.set(true)),
             )
@@ -877,9 +828,9 @@ fn menu_highlights_focused_item_on_keyboard_navigation() -> Result<(), String> {
 }
 
 #[test]
-fn toast_under_reduced_motion_and_table_mochi_card_render_cleanly() -> Result<(), String> {
+fn a_toast_under_reduced_motion_renders_cleanly() -> Result<(), String> {
     #[component]
-    fn ToastAndTableProbe() -> impl IntoElement {
+    fn ToastProbe() -> impl IntoElement {
         typr::ui::tokens::install();
         let toasts = Toasts::new();
         view()
@@ -891,33 +842,13 @@ fn toast_under_reduced_motion_and_table_mochi_card_render_cleanly() -> Result<()
                     .label("ShowToast")
                     .on_press(move || toasts.push("Card saved".into())),
             )
-            .child(
-                table()
-                    .test_id("mochi-table")
-                    .headers(["Phase".into(), "Due".into()].to_vec())
-                    .rows(vec![
-                        vec!["learn".into(), "10m".into()],
-                        vec!["review".into(), "4d".into()],
-                    ])
-                    .accessibility_label("Review table"),
-            )
             .child(toast_stack(&toasts))
     }
 
-    let mut config = EngineConfig::new(Root::of::<ToastAndTableProbe>());
+    let mut config = EngineConfig::new(Root::of::<ToastProbe>());
     config.environment.reduce_motion = true;
     let mut app = Headless::start(config).unwrap();
-    app.wait_for("role:table[Review table]")?;
-    assert!(
-        app.screen()
-            .view_style("id:mochi-table")?
-            .and_then(|s| s.background_color)
-            .is_some(),
-        "table card wrapper should carry tokens::card background"
-    );
-    assert!(app.screen().shows("Phase"));
-    assert!(app.screen().shows("learn"));
-    assert!(app.screen().shows("4d"));
+    app.wait_for("role:button[ShowToast]")?;
     app.press("role:button[ShowToast]")?;
     app.wait_for("Card saved")?;
     Ok(())

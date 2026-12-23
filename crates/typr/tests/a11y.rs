@@ -10,15 +10,15 @@ use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
 use typr::pages::dashboard::dashboard;
-use typr::pages::diagnostics::{SlowCommand, diagnostics};
 use typr::pages::editor as card_editor;
-use typr::pages::history::{Record, history};
+use typr::pages::history::{Record, compact_history};
 use typr::pages::settings::{LibraryInfo, SettingsContext, Values, settings};
-use typr::pages::study::study;
-use typr::pages::trash::trash;
-use typr::ui::toast::Toasts;
+use typr::pages::trash::trash_with_dialog;
 use typr_core::model::{CardSummary, Deck, Snapshot};
 use typr_core::session::{Entry, Queue, Session};
+
+mod common;
+use common::study;
 
 fn library_info() -> LibraryInfo {
     let mut info = LibraryInfo::default();
@@ -74,7 +74,9 @@ fn StudyScreen() -> impl IntoElement {
 #[component]
 fn HistoryScreen() -> impl IntoElement {
     typr::ui::tokens::install();
-    history(vec![Record::new("review", "good", "10:00", "tomorrow")])
+    compact_history(vec![
+        Record::new("review", "good", "10:00", "tomorrow").keyed("Front", true),
+    ])
 }
 
 #[component]
@@ -85,18 +87,6 @@ fn SettingsScreen() -> impl IntoElement {
         SettingsContext::new(library_info()),
         |_, _| {},
         |_| {},
-        || {},
-    )
-}
-
-#[component]
-fn DiagnosticsScreen() -> impl IntoElement {
-    typr::ui::tokens::install();
-    diagnostics(
-        signal(false),
-        vec![SlowCommand::new("SaveCard", 240)],
-        Toasts::new(),
-        || {},
         || {},
     )
 }
@@ -132,7 +122,7 @@ fn TrashScreen() -> impl IntoElement {
     typr::ui::tokens::install();
     let mut snap = snapshot();
     snap.cards[0].trashed_at = Some(1);
-    trash(signal(snap), |_| {}, || {})
+    trash_with_dialog(signal(snap), signal(false), || {}, |_| {}, || {})
 }
 
 /// Moves the keyboard around a screen and confirms it still shows what it showed: a stop that
@@ -179,9 +169,8 @@ fn the_study_screen_names_its_controls_and_survives_the_keyboard() -> Result<(),
 #[test]
 fn the_history_screen_survives_the_keyboard() -> Result<(), String> {
     let mut app = Headless::start(EngineConfig::new(Root::of::<HistoryScreen>())).unwrap();
-    // A record is four cells now, so it is read across its columns rather than as one run.
-    app.wait_for("text:/^review$/")?;
-    keyboard_pass(&mut app, "review")
+    app.wait_for("text:/^Remembered$/")?;
+    keyboard_pass(&mut app, "Remembered")
 }
 
 #[test]
@@ -263,15 +252,6 @@ fn the_trash_screen_names_its_controls_and_survives_the_keyboard() -> Result<(),
         std::time::Duration::from_secs(5),
     )?;
     keyboard_pass(&mut app, "Trash")
-}
-
-#[test]
-fn the_diagnostics_screen_names_its_controls_and_survives_the_keyboard() -> Result<(), String> {
-    let mut app = Headless::start(EngineConfig::new(Root::of::<DiagnosticsScreen>())).unwrap();
-    app.wait_for("role:button[Import]")?;
-    app.wait_for("role:button[Export]")?;
-    app.wait_for("text:/SaveCard · 240 ms/")?;
-    keyboard_pass(&mut app, "Slow commands")
 }
 
 #[test]

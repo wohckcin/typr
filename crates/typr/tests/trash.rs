@@ -3,7 +3,7 @@
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
-use typr::pages::trash::{format_trashed_at, trash, trash_rows, trash_with_dialog};
+use typr::pages::trash::{format_trashed_at, trash_rows, trash_with_dialog};
 use typr_core::model::{CardSummary, Deck, Snapshot};
 
 fn trashed(id: i64, preview: &str, at: i64) -> CardSummary {
@@ -44,8 +44,10 @@ fn Probe() -> impl IntoElement {
     let log = signal(String::new());
     view()
         .flex_1()
-        .child(trash(
+        .child(trash_with_dialog(
             shown,
+            signal(false),
+            || {},
             move |id| {
                 log.update(|l| l.push_str(&format!("restored {id};")));
                 shown.update(|s| s.cards.retain(|c| c.id != id));
@@ -190,7 +192,13 @@ fn empty_trash_shares_content_spine_with_heading() -> Result<(), String> {
     fn EmptyProbe() -> impl IntoElement {
         typr::ui::tokens::install();
         let shown = signal(snapshot(vec![]));
-        view().flex_1().child(trash(shown, |_| {}, || {}))
+        view().flex_1().child(trash_with_dialog(
+            shown,
+            signal(false),
+            || {},
+            |_| {},
+            || {},
+        ))
     }
 
     let mut config = EngineConfig::new(Root::of::<EmptyProbe>());

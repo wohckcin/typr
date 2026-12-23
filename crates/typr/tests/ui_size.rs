@@ -22,14 +22,14 @@ fn Sizes() -> impl IntoElement {
         .p_4()
         .child(
             button()
-                .variant(Variant::Primary)
+                .variant(Variant::Inverted)
                 .label("Small")
                 .size(Size::Sm),
         )
-        .child(button().variant(Variant::Primary).label("Middle"))
+        .child(button().variant(Variant::Inverted).label("Middle"))
         .child(
             button()
-                .variant(Variant::Primary)
+                .variant(Variant::Inverted)
                 .label("Large")
                 .size(Size::Lg),
         )
@@ -40,7 +40,7 @@ fn RaisingText() -> impl IntoElement {
     typr::ui::tokens::install();
     view()
         .p_4()
-        .child(button().variant(Variant::Primary).label("Save"))
+        .child(button().variant(Variant::Inverted).label("Save"))
 }
 
 fn height_of(app: &Headless, selector: &str) -> Result<f32, String> {
@@ -231,9 +231,6 @@ fn the_workspace_geometry_is_mochis() {
     assert_eq!(tokens::child_deck_min_width(), tokens::points(180.0));
     assert_eq!(tokens::tile_preview_max_height(), tokens::points(140.0));
     assert_eq!(tokens::list_row_min_height(), tokens::points(44.0));
-    assert_eq!(tokens::column_list_width(), tokens::points(280.0));
-    assert_eq!(tokens::column_list_min_width(), tokens::points(220.0));
-    assert_eq!(tokens::column_list_max_width(), tokens::points(420.0));
     assert_eq!(tokens::reading_width(), tokens::points(708.0));
 }
 
@@ -258,7 +255,6 @@ fn dashboard_geometry_tokens_hold_their_values() {
     assert_eq!(tokens::heatmap_weekday_width(), tokens::points(28.0));
     assert_eq!(tokens::heatmap_month_height(), tokens::points(16.0));
     assert_eq!(tokens::heatmap_column_offset(5), tokens::points(70.0));
-    assert_eq!(tokens::deck_card_min_width(), tokens::points(280.0));
 }
 
 #[test]
