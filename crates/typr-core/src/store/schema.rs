@@ -36,7 +36,7 @@ const FOLDED_NAMES: usize = 14;
 /// `card.typed` says the text was written by the user and not by a template, which is what keeps it
 /// when a template comes into force. An older file wrote every templated card's text itself.
 const V15: &str = r#"
-UPDATE view SET deck = 0 WHERE deck NOT IN (SELECT id FROM deck);
+UPDATE view SET deck = 0 WHERE deck IS NOT NULL AND deck NOT IN (SELECT id FROM deck);
 ALTER TABLE card ADD COLUMN typed INTEGER NOT NULL DEFAULT 0;
 WITH RECURSIVE templated(id) AS (
     SELECT id FROM deck WHERE template IS NOT NULL

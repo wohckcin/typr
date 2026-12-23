@@ -1132,6 +1132,35 @@ fn the_default_weights_are_what_the_migration_wrote() {
 }
 
 #[test]
+fn an_upgrade_marks_only_a_view_whose_deck_is_gone() {
+    // The view's deck before the upgrade, and after it. 999 is a deck that is not there.
+    for (before, after) in [("NULL", None), ("999", Some(0)), ("live", Some(1))] {
+        let dir = TempDir::new().expect("temp dir");
+        let path = dir.path().join("typr.sqlite3");
+        let mut db = Db::open(&path).expect("open");
+        let live = (before == "live").then(|| deck(&mut db, "Spanish"));
+        let spec = ViewSpec {
+            deck: live,
+            ..ViewSpec::default()
+        };
+        let name = "Saved".to_string();
+        db.apply(&Command::CreateView { spec, name }, 0)
+            .expect("view");
+        if before == "999" {
+            db.connection_for_test()
+                .execute("UPDATE view SET deck = 999", [])
+                .expect("an older build left the id");
+        }
+        rewind_for_test(db.connection_for_test(), 14);
+        drop(db);
+
+        let db = Db::open(&path).expect("upgrade");
+        let views = db.snapshot().expect("snapshot").views;
+        assert_eq!(views[0].spec.deck, after, "{before}");
+    }
+}
+
+#[test]
 fn an_upgrade_tells_typed_text_from_rendered_text() {
     let dir = TempDir::new().expect("temp dir");
     let path = dir.path().join("typr.sqlite3");
