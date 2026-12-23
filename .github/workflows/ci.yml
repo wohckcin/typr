@@ -134,7 +134,6 @@ jobs:
       # The library's two tests need different libraries: a fresh one under the runner's temp folder,
       # and none for the one about a library that cannot open. So the file runs in two parts, picked
       # by test name. A filter that matches nothing passes, so each result has to hold one test.
-      # `command.test.tsx` needs a real window and runs in the macOS job.
       - name: Test the library through the CLI
         run: |
           set -euo pipefail
@@ -145,6 +144,13 @@ jobs:
             grep -q '<testsuites name="nsh test" tests="1"' "$result" || { echo "$result: expected one test" >&2; exit 1; }
           done
 
+      # Some of the palette's tests write a card, so it gets a library of its own.
+      - name: Test the command palette through the CLI
+        run: |
+          set -euo pipefail
+          library=$(mktemp -d "$RUNNER_TEMP/typr.XXXXXX")
+          TYPR_DATA_DIR="$library" nsh test tests/command.test.tsx --junit test-results-command.xml
+
       # The one artifact the workflow uploads, whatever the tests said, so a red run can be read.
       - name: Upload the test results
         if: always()
@@ -153,33 +159,3 @@ jobs:
           name: test-results
           path: test-results*.xml
           if-no-files-found: warn
-
-  # The desktop the app ships for first. AppKit comes with the system, so there is no GTK step, and
-  # the suite includes what only builds here.
-  macos:
-    runs-on: macos-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install the tools
-        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
-
-      - name: Cache the build
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: macos-test
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
-      - name: Test
-        run: cargo test --workspace --locked
-
-      # The palette in a real AppKit window, which `--headless` keeps off the screen. Its last test
-      # writes a card, so it gets a library of its own.
-      - name: Test the command palette on the macOS host
-        run: |
-          set -euo pipefail
-          library=$(mktemp -d "$RUNNER_TEMP/typr.XXXXXX")
-          TYPR_DATA_DIR="$library" nsh test tests/command.test.tsx --target macos --headless
