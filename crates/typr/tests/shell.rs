@@ -8227,7 +8227,7 @@ fn a_question_mark_closes_the_shortcut_panel_only_while_its_filter_is_empty() ->
     let root = library_on_disk("shortcut-panel-question-mark");
     let mut app = open_desktop_library(&root);
     open_all_cards(&mut app)?;
-    let filter = "text:Run a command";
+    let filter = "text:Find a shortcut";
     app.press_key("shift+/")?;
     app.wait_for(filter)?;
     app.type_text(filter, "s?")?;

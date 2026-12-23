@@ -133,7 +133,7 @@ fn typing_narrows_the_list_and_case_does_not_matter() -> Result<(), String> {
     let mut app = start()?;
     app.press_key(&shortcut)?;
     app.wait_for("Edit the selected card")?;
-    app.type_text("Run a command", "SETT")?;
+    app.type_text("Find a shortcut", "SETT")?;
     app.wait_for("Settings")?;
     assert!(
         !app.screen().shows("New card"),

@@ -129,7 +129,7 @@ pub fn items(surface: Surface) -> Vec<CommandItem> {
 
 /// The shortcut panel: every binding of `surface`, under its own heading. Nothing runs from here.
 pub fn panel(surface: Surface, on_cancel: impl Fn() + Clone + 'static) -> impl IntoElement {
-    panel_with_options(surface, true, "Run a command", on_cancel)
+    panel_with_options(surface, true, "Find a shortcut", on_cancel)
 }
 
 /// Embedded read-only shortcuts list for Settings -> Shortcuts without a duplicate section heading.
