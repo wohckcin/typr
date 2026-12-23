@@ -1,5 +1,5 @@
-// The command palette. CI runs these on the macOS host (`nsh test --target macos --headless`), in a
-// real AppKit window; they pass headless too. The later ones write
+// The command palette. CI runs these headless on Linux; `nsh test --target macos` runs them in a real
+// AppKit window. The later ones write
 // cards: run them with TYPR_DATA_DIR pointing at a fresh folder, or they write into your own library.
 
 import { expect, open, test } from "nsh/test";

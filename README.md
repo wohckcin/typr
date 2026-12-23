@@ -99,8 +99,8 @@ reachable and the chord works, not what the field then holds.
 `nsh test` runs the app crate's Rust tests and then the TSX files, but not `typr-core`'s. Those need
 `cargo test --workspace`, and `nsh test --target` runs the TSX files only, so neither replaces it.
 
-CI runs the workspace tests on Linux and on macOS. The command tests in `tests/command.test.tsx` need a
-real window and run in the macOS job.
+CI runs on Linux only: the workspace tests, and the TSX files headless. Code that builds only on macOS is
+checked by building and testing on a Mac.
 
 Appearance is checked by the styles a screen resolves to, not by pictures: `tests/appearance.rs`
 renders every screen in light and dark and asserts that the same text keeps its size and weight and
