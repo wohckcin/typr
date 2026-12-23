@@ -5,9 +5,15 @@ use std::rc::Rc;
 use nsh_core::desktop::MenuRole;
 use nsh_core::element::desktop::MenuItem;
 use nsh_core::keymap::{Modifiers, When};
+use nsh_core::prelude::{computed, effect};
 
 use crate::keymap::{Chord, Command, Surface, chord_of};
 use crate::pages::keymap::keystroke;
+use crate::scope::counts::review_counts;
+
+use super::navigation::Workspace;
+use super::screen::Screen;
+use super::{Shell, can_cram};
 
 /// Reactive shell state driving which application menu items are enabled or checked.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -349,4 +355,55 @@ pub fn build_application_menu(state: &MenuState, dispatch: Rc<dyn Fn(Command)>) 
             MenuItem::submenu(submenu.title, children)
         })
         .collect()
+}
+
+/// Keeps the application menu in step with the shell; `run` runs what is chosen from it.
+pub(super) fn bind_application_menu(shell: Rc<Shell>, run: Rc<dyn Fn(Command)>) {
+    let Workspace {
+        snapshot,
+        sidebar,
+        selection,
+        ..
+    } = shell.workspace;
+    let listing = shell.listing;
+    let menu_state = computed(move || {
+        let current_screen = shell.screen.get();
+        let selected_key = sidebar.selected_key();
+        let (now, allowance) = (listing.now.get(), listing.new_available.get());
+        let (due, new, editor_can_save) = snapshot.with(|snapshot| {
+            let (due, new) = review_counts(snapshot, selected_key.as_deref(), now, allowance);
+            (due, new, shell.editor.can_save(snapshot))
+        });
+        let screen_is_library = matches!(current_screen, Screen::Library);
+        let screen_is_dashboard = matches!(current_screen, Screen::Dashboard);
+        let screen_is_study = matches!(current_screen, Screen::Study(_));
+        let (study_in_session, study_can_reveal, study_can_grade) = shell.study.menu_phase();
+        let screen_is_editor = matches!(current_screen, Screen::Editor(_));
+        MenuState {
+            overlay_open: shell.overlays.open.get(),
+            screen_is_library,
+            screen_is_dashboard,
+            screen_is_study,
+            study_in_session,
+            study_can_reveal,
+            study_can_grade,
+            screen_is_editor,
+            editor_can_save,
+            has_selection: screen_is_library && selection.get().is_some(),
+            has_due: (screen_is_library || screen_is_dashboard) && due > 0,
+            has_new: (screen_is_library || screen_is_dashboard) && new > 0,
+            can_cram: screen_is_library
+                && can_cram(selected_key.as_deref())
+                && !listing.tiles_empty.get(),
+            library_open: !shell.stopped.get(),
+            sidebar_open: shell.sidebar_open.get(),
+        }
+    });
+    effect(move || {
+        let current = menu_state.get();
+        nsh_core::element::desktop::set_application_menu(build_application_menu(
+            &current,
+            run.clone(),
+        ));
+    });
 }

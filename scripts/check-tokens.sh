@@ -17,7 +17,9 @@ screens=(
   crates/typr/src/shell/mod.rs
   crates/typr/src/shell/dashboard.rs
   crates/typr/src/shell/dialogs.rs
+  crates/typr/src/shell/palette.rs
   crates/typr/src/shell/screen.rs
+  crates/typr/src/shell/screens.rs
   crates/typr/src/shell/store_bridge.rs
   crates/typr/src/shell/navigation.rs
   crates/typr/src/shell/navigator.rs
