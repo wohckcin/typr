@@ -5,8 +5,8 @@
 # from the Tailwind scale), and with the app's own components, never with a `nsh_base` control or a
 # number of its own. The `ui` layer is where those values are named, so it is not checked here.
 #
-# It also refuses an import that points up: `shell` uses `pages`, `pages` uses `components`,
-# and all of them use `scope`, never the other way.
+# It also refuses an import that points up out of `components` (to `pages` or `shell`) or out of
+# `scope` (to `components`, `pages` or `shell`).
 #
 # Usage: scripts/check-tokens.sh [file...]
 #   No arguments checks the screens this change covers. A file named on the command line is
@@ -106,14 +106,29 @@ for file in "${renderer[@]}"; do
   fi
 done
 
-# The layers above each file, which it must not import. A comment may still name one.
+# Prints each import of a layer in `above`: the layer's name as a word in a `use`, which may run over
+# several lines, or `layer::` anywhere else. A `//` comment may name one.
+imports='
+  { sub(/(^|[[:space:]])\/\/.*/, "") }
+  !joined && /^[[:space:]]*(pub(\([^)]*\))?[[:space:]]+)?use[[:space:]]/ { joined = 1; first = NR; text = "" }
+  joined {
+    text = text " " $0
+    if (!/;/) next
+    joined = 0
+    if (text ~ "[^A-Za-z0-9_](" above ")[^A-Za-z0-9_]") print first ":" text
+    next
+  }
+  (" " $0) ~ "[^A-Za-z0-9_](" above ")::" { print NR ":" $0 }
+'
 for file in "${lower[@]}"; do
   case "$file" in
     */typr/src/components/*) above='pages|shell' ;;
     */typr/src/scope/*) above='pages|components|shell' ;;
     *) continue ;;
   esac
-  if hits=$(grep -nE "\b($above)::|crate::($above)\b" "$file" | grep -vE '^[0-9]+:[[:space:]]*//'); then
+  [ -f "$file" ] || continue
+  hits=$(awk -v above="$above" "$imports" "$file") || status=1
+  if [ -n "$hits" ]; then
     echo "check-tokens: $file imports from a layer above it; move what they share down:" >&2
     printf '%s\n' "$hits" | sed "s|^|  $file:|" >&2
     status=1

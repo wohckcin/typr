@@ -39,9 +39,13 @@ fn planted(source: &str) -> (tempfile::TempDir, PathBuf) {
 }
 
 fn planted_renderer(source: &str) -> (tempfile::TempDir, PathBuf) {
+    planted_in("ui", source)
+}
+
+fn planted_in(layer: &str, source: &str) -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let src = dir.path().join("typr/src/ui");
-    std::fs::create_dir_all(&src).expect("the renderer dir");
+    let src = dir.path().join("typr/src").join(layer);
+    std::fs::create_dir_all(&src).expect("the layer's dir");
     let file = src.join("widget.rs");
     std::fs::write(&file, source).expect("the widget");
     (dir, file)
@@ -164,6 +168,85 @@ fn a_component_setting_a_role_is_refused() {
         planted_renderer("fn view() {\n    el.role(|| AccessibilityRole::Switch);\n}\n");
     let result = check(&[&file]);
     assert!(!result.ok, "the check let a role through");
+}
+
+#[test]
+fn an_import_from_a_layer_above_is_refused() {
+    let passed: Vec<_> = [
+        ("components", "use crate::pages::library::view_of;"),
+        ("components", "use crate::{shell, ui};"),
+        ("components", "use crate::{pages as p, ui::tokens};"),
+        ("components", "use super::super::pages;"),
+        ("components", "use super::super::{pages as p};"),
+        (
+            "components",
+            "use crate::{
+    // the page
+    pages as p,
+    ui,
+};",
+        ),
+        ("components", "pub(crate) use crate::{ui, shell as s};"),
+        (
+            "components",
+            "fn f() {
+    crate::pages::library::view_of();
+}",
+        ),
+        ("scope", "use crate::{components as c};"),
+        (
+            "scope",
+            "use crate::
+    pages as p;",
+        ),
+    ]
+    .into_iter()
+    .filter(|(layer, source)| {
+        let (_dir, file) = planted_in(layer, source);
+        let result = check(&[&file]);
+        result.ok || !result.report.contains("imports from a layer above it")
+    })
+    .collect();
+    assert!(
+        passed.is_empty(),
+        "the check let these through: {passed:#?}"
+    );
+}
+
+#[test]
+fn a_name_that_only_looks_like_a_layer_above_is_allowed() {
+    for (layer, source) in [
+        (
+            "components",
+            "use crate::ui::pages_list;
+use crate::scope::key;",
+        ),
+        (
+            "components",
+            "//! As [crate::pages::NAMES].
+use crate::ui; // not crate::shell::App",
+        ),
+        (
+            "components",
+            "fn f() {
+    let shell = 1;
+    let pages = shell;
+}",
+        ),
+        ("components", "use crate::components::sidebar;"),
+        (
+            "scope",
+            "use crate::{
+    // not pages
+    keymap,
+};
+fn f(shell: u8) {}",
+        ),
+    ] {
+        let (_dir, file) = planted_in(layer, source);
+        let result = check(&[&file]);
+        assert!(result.ok, "the check refused {source}: {}", result.report);
+    }
 }
 
 #[test]

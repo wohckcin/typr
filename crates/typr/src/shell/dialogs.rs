@@ -224,13 +224,13 @@ pub(super) fn reset_dialog(shell: &Shell) -> impl IntoElement + use<> {
 
 /// The keyboard shortcuts.
 pub(super) fn shortcuts_dialog(overlays: Overlays) -> impl IntoElement + use<> {
-    let dismiss = overlays.close(overlays.shortcuts);
+    let close = overlays.close(overlays.shortcuts);
     let cancel = overlays.dismiss(overlays.shortcuts);
     dialog::dialog_dismissed(overlays.shortcuts, cancel, move || {
         panel(
             Surface::Library,
             Mode::Panel,
-            move |_: &SharedString| dismiss(),
+            move |_: &SharedString| close(),
             cancel,
         )
     })
