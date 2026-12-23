@@ -214,7 +214,7 @@ fn menu_specs(state: &MenuState) -> Vec<SubmenuSpec> {
                 command_item(
                     Surface::Editor,
                     Command::Save,
-                    state.library_open && on_editor && state.editor_can_save,
+                    state.library_open && unobstructed && state.editor_can_save,
                 ),
                 command_item(Surface::Library, Command::DeleteCard, can_act_on_card),
                 SpecItem::Separator,

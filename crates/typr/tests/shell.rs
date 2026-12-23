@@ -8241,3 +8241,57 @@ fn a_question_mark_closes_the_shortcut_panel_only_while_its_filter_is_empty() ->
     app.wait_for_gone("Keyboard shortcuts", FIVE)?;
     Ok(())
 }
+
+/// Opens Spanish in the notebook and edits its "gato" in place.
+fn edit_gato_in_the_notebook(root: &std::path::Path) -> Result<Headless, String> {
+    let mut app = open_desktop_library(root);
+    app.wait_for("role:treeitem[Spanish]")?;
+    app.press("role:treeitem[Spanish]")?;
+    app.wait_for("role:button[Notebook]")?;
+    app.press("role:button[Notebook]")?;
+    app.wait_for("role:button[Edit] >> nth=0")?;
+    app.press("role:button[Edit] >> nth=0")?;
+    app.wait_for("label:Card source")?;
+    Ok(app)
+}
+
+#[test]
+fn the_save_shortcut_saves_the_notebooks_open_card() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = library_on_disk("save-shortcut-inline");
+    let mut app = edit_gato_in_the_notebook(&root)?;
+    app.clear("label:Card source")?;
+    app.type_text("label:Card source", "sapo\n---\ntoad")?;
+    app.wait_for("Unsaved")?;
+    app.press_key("cmd+s")?;
+    app.wait_for("text:/^Saved$/")?;
+    drop(app);
+    assert_eq!(text_on_disk(&root), ("sapo\n---\ntoad".to_owned(), None));
+
+    let root = fields_on_disk("save-shortcut-inline-fields");
+    let mut app = edit_gato_in_the_notebook(&root)?;
+    app.type_text("label:Meaning", "s")?;
+    app.wait_for("Unsaved")?;
+    app.press_key("cmd+s")?;
+    app.wait_for("text:/^Saved$/")?;
+    drop(app);
+    assert_eq!(meaning_on_disk(&root), ("cats".to_owned(), None));
+    Ok(())
+}
+
+/// Text left in an editor that is no longer on screen is not saved behind the user's back.
+#[test]
+fn the_save_shortcut_saves_nothing_once_the_notebook_is_gone() -> Result<(), String> {
+    let _turn = ENV.lock().unwrap_or_else(|poison| poison.into_inner());
+    let root = library_on_disk("save-shortcut-inline-gone");
+    let mut app = edit_gato_in_the_notebook(&root)?;
+    app.type_text("label:Card source", "!")?;
+    app.wait_for("Unsaved")?;
+    app.press("role:button[Grid]")?;
+    app.wait_for_gone("label:Card source", FIVE)?;
+    app.press_key("cmd+s")?;
+    app.settle();
+    drop(app);
+    assert_eq!(text_on_disk(&root).0, "gato\n---\ncat");
+    Ok(())
+}

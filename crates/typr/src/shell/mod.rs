@@ -1236,7 +1236,7 @@ fn command_runner(
             Key::SelectionPrevious if library_open && in_library => nav.step(-1),
             Key::SelectionFirst if library_open && in_library => nav.select_end(true),
             Key::SelectionLast if library_open && in_library => nav.select_end(false),
-            Key::Save if library_open && in_editor => editor.save_active(),
+            Key::Save if library_open => editor.save_active(),
             Key::ToggleHistory if in_editor => editor.toggle_info(),
             Key::Reveal if in_study => study.reveal(),
             Key::GradeRemembered if in_study => study.grade_active(Grade::Remembered),

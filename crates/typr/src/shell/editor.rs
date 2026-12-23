@@ -150,6 +150,8 @@ pub(super) struct EditorController {
     inline_asked: Rc<Cell<Option<Id>>>,
     /// The card whose stored draft has arrived for the inline editor.
     inline_ready: Signal<Option<Id>>,
+    /// The card whose inline editor is on screen.
+    inline_shown: Signal<Option<Id>>,
     /// Whether a shell modal overlay is currently open above the editor.
     overlay_open: Memo<bool>,
     /// Whether an editor-local confirmation dialog is currently open.
@@ -177,24 +179,31 @@ impl EditorController {
         self.info_open.update(|open| *open = !*open);
     }
 
-    /// Returns whether the open `Screen::Editor` currently has valid, unsaved edits ready to save.
+    /// The card Save acts on: the open editor's, else the one edited in place in the library.
+    fn editing(&self) -> Option<Id> {
+        match self.screen.get() {
+            Screen::Editor(id) => Some(id),
+            Screen::Library => self.inline_shown.get(),
+            _ => None,
+        }
+    }
+
+    /// Returns whether the card being edited has valid, unsaved edits ready to save.
     pub(super) fn can_save(&self, snapshot: &Snapshot) -> bool {
         self.draft_version.get();
         if self.save_in_flight.get() {
             return false;
         }
-        let Screen::Editor(id) = self.screen.get() else {
-            return false;
-        };
-        self.pending_save(id, snapshot).is_some()
+        self.editing()
+            .is_some_and(|id| self.pending_save(id, snapshot).is_some())
     }
 
-    /// Saves any pending valid draft or field edits on the card currently open in `Screen::Editor`.
+    /// Saves any pending valid draft or field edits on the card being edited.
     pub(super) fn save_active(&self) {
         if self.save_in_flight.get_untracked() {
             return;
         }
-        let Screen::Editor(id) = self.screen.get_untracked() else {
+        let Some(id) = untracked(|| self.editing()) else {
             return;
         };
         let Some(command) = self
@@ -284,6 +293,7 @@ impl EditorController {
             fields,
             inline_asked: Rc::new(Cell::new(None)),
             inline_ready: signal(None),
+            inline_shown: signal(None),
             overlay_open,
             editor_modal_open,
             overlay_dismissed_ms,
@@ -650,9 +660,15 @@ impl EditorController {
         let answers = self.mask_answers;
         // A mask moved by a key still down when the editor goes away, however it goes.
         let held = Rc::new(Cell::new(None::<editor::MaskMoved>));
+        if inline {
+            self.inline_shown.set(Some(id));
+        }
         cleanup({
             let (held, this) = (Rc::clone(&held), self.clone());
             move || {
+                if inline && this.inline_shown.get_untracked() == Some(id) {
+                    this.inline_shown.set(None);
+                }
                 if let Some(moved) = held.take() {
                     this.move_mask(id, moved);
                 }
