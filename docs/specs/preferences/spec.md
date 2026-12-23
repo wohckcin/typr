@@ -153,11 +153,10 @@ row is left.
 - **WHEN** the field is emptied
 - **THEN** every row is drawn again
 
-### Requirement: Diagnostics is reachable from Settings
+### Requirement: Diagnostics is part of Settings
 
-The settings screen SHALL offer a row that opens the diagnostics screen, because the sidebar no
-longer has a Diagnostics row.
+Settings SHALL show the library's health and the slow commands in its Library & Diagnostics section.
 
 #### Scenario: Opening diagnostics from settings
-- **WHEN** the user opens Settings and presses the Diagnostics row's control
-- **THEN** the diagnostics screen is shown
+- **WHEN** the user opens Settings and presses Library & Diagnostics
+- **THEN** the store's health and the slow commands are shown

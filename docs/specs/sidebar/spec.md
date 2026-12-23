@@ -84,7 +84,7 @@ The selected sidebar row SHALL carry a filled selection background and full-cont
 
 ### Requirement: The search trigger opens Jump-to and shows its chord
 
-The top search trigger SHALL read its chord from the keymap table (`⌘K`) and display it as a keycap. Pressing it SHALL open the centered Jump-to modal searching commands, decks, and cards.
+The top search trigger SHALL read its chord from the keymap table (`⌘K`) and display it as a keycap. Pressing it SHALL open the centered Jump-to modal, which lists decks, then commands, then cards, and searches the whole of each card.
 
 #### Scenario: The trigger shows what to press
 - **WHEN** the sidebar is drawn and the keymap binds the palette to `⌘K`

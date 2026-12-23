@@ -4,6 +4,8 @@
 
 Text can embed another card, so one note can show another's content where it is written, without copying it and without letting the two drift.
 
+No screen draws embeds yet.
+
 ## Requirements
 
 ### Requirement: A card can show another card's content

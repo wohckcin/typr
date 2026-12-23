@@ -57,7 +57,7 @@ binding the current surface cannot run.
 
 #### Scenario: The shortcut key is typed into a filter that has text
 
-- **WHEN** the filter has text and the shortcut key is pressed
+- **WHEN** the filter has text and the shortcut key is pressed, or replaces that text
 - **THEN** the key is typed and the panel stays open
 
 #### Scenario: Filtering narrows the list
@@ -77,17 +77,28 @@ the controls that trigger it, so the keyboard model is visible without opening t
 - **THEN** the reveal action shows the key that reveals
 
 
-### Requirement: The command palette runs the commands of the current surface
+### Requirement: Jump to opens decks, commands and cards
 
-The system SHALL open a palette on the palette chord, SHALL list the commands valid on the current surface,
-SHALL narrow that list as the user types, and SHALL run the chosen command on Enter.
+The system SHALL open Jump to on the palette chord, SHALL list the live decks, then the library's commands that
+can run, then every live card, SHALL narrow that list as the user types, matching a card on all of its text,
+and SHALL run or open the chosen row on Enter.
 
 #### Scenario: Typing narrows and Enter runs
 
-- **WHEN** the palette is open and the user types enough of a command's name to select it and presses Enter
-- **THEN** that command runs and the palette closes
+- **WHEN** Jump to is open and the user types enough of a command's name to select it and presses Enter
+- **THEN** that command runs and Jump to closes
+
+#### Scenario: A command is not buried under cards
+
+- **WHEN** the typed words are in a command's name and in a card's text
+- **THEN** the command is listed before the card
+
+#### Scenario: A card is found by a later side
+
+- **WHEN** the user types words that only a card's second side holds
+- **THEN** the card is listed
 
 #### Scenario: An unavailable command is not offered
 
-- **WHEN** the palette is opened on the library surface
+- **WHEN** Jump to is opened
 - **THEN** session-only commands are not listed

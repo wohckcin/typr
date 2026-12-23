@@ -261,7 +261,7 @@ visible strip.
 ### Requirement: Sidebar rows and utility actions share one alignment spine
 
 `Local Library`, `Archived`, `Settings`, and `Trash` in the sidebar footer SHALL share one vertical
-icon-center lane, one label-start x-coordinate, one row height, and consistent `list_row()` hover and
+icon-center lane, one label-start x-coordinate, one row height, and consistent row hover and
 press behavior (with no press-scale jump on `Local Library`), and trailing badges (`Local` and any non-zero
 `Trash` count) SHALL render inside each row's full-width press target and hover/selection fill. Inside
 `Tree`, sibling folder and leaf deck rows at the same depth SHALL reserve a consistent disclosure lane so
@@ -275,7 +275,7 @@ parent decks do not shift `24pt` right of leaf siblings.
 #### Scenario: Footer badges sit inside the row target
 
 - **WHEN** `Trash` shows a non-zero count badge
-- **THEN** the badge renders inside the `list_row` press target and selection/hover fill rather than beside it
+- **THEN** the badge renders inside the row's press target and selection/hover fill rather than beside it
 
 #### Scenario: Sibling folder and leaf decks align
 
@@ -393,7 +393,7 @@ Each requirement names its check, and no requirement is done until its check run
 - disabled, selected segment, primary fill, control size, icon centering — `crates/typr/tests/ui_gallery.rs` renders every variant, size and state (including `Button`, `Toggle`, `Switch`, and icon-only `Toggle` centering) and the assertions read resolved styles
 - titlebar-less full-height chrome, sidebar footer spine & tree alignment, editor split gutter & toolbar alignment, review bands, progress column, empty-state spines, search keycap, breadcrumb, and `720 × 520` framing — `crates/typr/tests/appearance.rs` and layout/shell tests for resolved styles (`y = 0` fill, `title_bar().left` inset, shared footer x-offsets) plus captured frames at `1440 × 900` light and dark and `720 × 520` light
 - the application menu — wired via `nsh_core::element::desktop::set_application_menu`, read from the macOS host while the app is focused, and asserted so every keymap command has a menu item with its shortcut and enabled state
-- one primary fill — a test asserts no screen module names `Variant::Primary`, `components/selection_bar.rs` uses on-inverted quiet actions, and `tests/ui_gallery.rs` shows `Inverted` as the gallery's primary
+- one primary fill — `ui::button` has no `Variant::Primary`, `components/selection_bar.rs` uses on-inverted quiet actions, and `tests/ui_gallery.rs` shows `Inverted` as the strongest action
 - token hygiene — `scripts/check-tokens.sh` continues to refuse literals, including in any new `ui` code
 
 ## Known limits

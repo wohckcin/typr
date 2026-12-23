@@ -118,7 +118,7 @@ When the application quits, a background library worker that ended by failing SH
 
 ### Requirement: A transfer result is stated, then leaves
 
-The diagnostics screen SHALL state what an import or an export came to as a notification, and the notification
+The app SHALL state what an import or an export came to as a notification, and the notification
 SHALL leave on its own after a reading timeout, without a press.
 
 #### Scenario: An export result leaves

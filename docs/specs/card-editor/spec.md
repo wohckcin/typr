@@ -79,6 +79,12 @@ The system SHALL present the card's markdown source in an editable text area and
 
 The system SHALL require a deliberate save action to commit an edit, SHALL show when a card has unsaved changes, SHALL warn before abandoning an editor with unsaved changes, and SHALL preserve the in-progress text across a restart until it is saved or discarded.
 
+#### Scenario: The save chord saves
+
+- **WHEN** a card has unsaved changes, in the editor or in its note in the notebook, and the save chord
+  (`⌘S` on macOS) is pressed
+- **THEN** that card is saved and no other card changes
+
 #### Scenario: Warning on abandoning unsaved work
 
 - **WHEN** the user navigates away from a card with unsaved changes

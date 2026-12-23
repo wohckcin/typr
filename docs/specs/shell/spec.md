@@ -61,4 +61,4 @@ and flags a stoppage when the store refuses it.
 #### Scenario: A slow grade is recorded
 
 - **WHEN** a grade takes longer than the slow-command threshold
-- **THEN** the diagnostics screen lists it, as it lists a slow save
+- **THEN** Settings' Library & Diagnostics section lists it, as it lists a slow save

@@ -20,7 +20,7 @@ NOT reimplement that element's row drawing, keyboard movement or accessibility s
 #### Scenario: The review history
 
 - **WHEN** a card with reviews opens its history
-- **THEN** each record is one row whose phase, grade, when and due are separate cells
+- **THEN** each record is one block of when, prompt, grade and due date, newest first
 
 #### Scenario: The deck tree
 
@@ -46,7 +46,7 @@ element SHALL be built from that element.
 
 #### Scenario: The result line
 
-- **WHEN** the diagnostics screen states what an import or an export came to
+- **WHEN** Settings states what an import or an export came to
 - **THEN** the line is a `nsh/base` toast in a toast stack, as `DESIGN.md` says
 
 ### Requirement: A label is not a status chip

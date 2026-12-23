@@ -58,7 +58,7 @@ The agent checks for relevant skills before any task. Mandatory workflows, not s
 
   ```sh
   mise install     # Rust and nsh, at the versions mise.toml pins
-  mise exec -- nsh test desktop.test.tsx   # or activate mise in the shell and drop `mise exec --`
+  mise exec -- nsh test tests/desktop.test.tsx   # or activate mise in the shell and drop `mise exec --`
   ```
 
   `rust-toolchain.toml` carries the same Rust pin for a machine without mise.
@@ -79,26 +79,28 @@ the run path, and it still panics on a library with no cards.
 ## Tests
 
 Behaviour is tested headlessly: each test opens the app on the real engine, presses, types and reads
-what is on screen. There are no screenshots and no scene files.
+what is on screen. No test compares a picture with a stored one, and there are no scene files.
 
 ```sh
 cargo test --workspace                  # the whole workspace, headless
 cargo test -p typr appearance           # one test binary
-nsh test desktop.test.tsx               # the app driven through its own screens, headless
+nsh test tests/desktop.test.tsx         # the app driven through its own screens, headless
 nsh test                                # the app crate's Rust tests, then the TSX files
-nsh test --target macos desktop.test.tsx # the same steps in an AppKit window
+nsh test --target macos tests/desktop.test.tsx # the same steps in an AppKit window
 nsh check                               # type checks plus `cargo check --all-targets`
 ```
 
-`desktop.test.tsx` reads the app rather than writing to it: the real host opens the library in your
+`tests/desktop.test.tsx` reads the app rather than writing to it: the real host opens the library in your
 data folder, so its tests only press keys and assert what is on screen. A headless run has no data
-folder, and the shell states that ("Library closed") while still showing the library's grid. The
+folder, and the shell states that ("Library closed") while still showing the app. The
 field's contents cannot be read back on the macOS host, so the test proves the search field is
 reachable and the chord works, not what the field then holds.
 
-`nsh test` runs the app crate's Rust tests (154) and then the TSX files, but not `typr-core`'s: the
-workspace's 483 tests are `cargo test --workspace`'s job, and `nsh test --target` runs the TSX files
-only, so neither substitutes for it.
+`nsh test` runs the app crate's Rust tests and then the TSX files, but not `typr-core`'s. Those need
+`cargo test --workspace`, and `nsh test --target` runs the TSX files only, so neither replaces it.
+
+CI runs the workspace tests on Linux and on macOS. The command tests in `tests/command.test.tsx` need a
+real window and run in the macOS job.
 
 Appearance is checked by the styles a screen resolves to, not by pictures: `tests/appearance.rs`
 renders every screen in light and dark and asserts that the same text keeps its size and weight and
@@ -193,4 +195,4 @@ The app's data folder comes from Native Shell; `TYPR_DATA_DIR` overrides it. Ins
 |---|---|
 | `typr.sqlite3` | the library: decks, cards, tags, settings and review history |
 | `attachments/` | the pictures a card's markdown references |
-| `logs/` | reserved for the app's log; nothing writes it yet |
+| `logs/` | the app's log, one file a day, the last seven kept; `TYPR_LOG` sets what is logged |

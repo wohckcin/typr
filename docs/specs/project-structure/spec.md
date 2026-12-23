@@ -112,7 +112,8 @@ working.
 ### Requirement: The workspace builds and tests with one command
 
 The whole workspace MUST build and test under one locked command, so a change that breaks one crate
-cannot be merged while the other passes.
+cannot be merged while the other passes. CI runs that command on Linux and on macOS, and runs the command tests
+on the macOS host, where they have a real window.
 
 #### Scenario: One command covers both crates
 
