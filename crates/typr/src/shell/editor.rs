@@ -18,6 +18,7 @@ use crate::pages::grid::both_ways;
 use crate::pages::history::{Record, when};
 use crate::pages::library::deck_rank;
 
+use super::dialogs::Overlays;
 use super::navigator::{Navigator, Ticket};
 use super::screen::{Screen, screen_for_key};
 use super::store_bridge::StoreBridge;
@@ -247,17 +248,15 @@ impl EditorController {
             .then_some(Command::SaveCard { id, markdown })
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn new(
         bridge: StoreBridge,
         snapshot_signal: Signal<Snapshot>,
         screen: Signal<Screen>,
         sidebar: Sidebar,
         attachments: PathBuf,
-        overlay_open: Memo<bool>,
-        editor_modal_open: Signal<bool>,
-        overlay_dismissed_ms: Signal<Option<i64>>,
+        overlays: Overlays,
     ) -> Self {
+        let editor_modal_open = overlays.editor;
         let draft: Rc<RefCell<Option<(Id, String)>>> = Rc::new(RefCell::new(None));
         let fields: Rc<RefCell<Option<(Id, FieldRows)>>> = Rc::new(RefCell::new(None));
         let navigator = Navigator::new(screen, {
@@ -294,9 +293,9 @@ impl EditorController {
             inline_asked: Rc::new(Cell::new(None)),
             inline_ready: signal(None),
             inline_shown: signal(None),
-            overlay_open,
+            overlay_open: overlays.outer_open,
             editor_modal_open,
-            overlay_dismissed_ms,
+            overlay_dismissed_ms: overlays.dismissed_ms,
         };
         // Leaving or switching screens/presentations always closes any editor-local confirmation dialog.
         effect(move || {

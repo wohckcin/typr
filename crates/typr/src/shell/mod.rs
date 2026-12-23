@@ -4,6 +4,7 @@
 //! a floating modal overlay, other sidebar selections open the library, and Escape returns to Home.
 
 mod dashboard;
+mod dialogs;
 mod editor;
 pub mod menu;
 mod navigation;
@@ -49,7 +50,6 @@ use crate::scope::title_of;
 use crate::ui::{
     button::{Variant, action, button},
     dialog, elevation, glass,
-    input::Input,
     resizable::sidebar_split,
     status::{self, EmptyAlign},
     toast::Toasts,
@@ -60,8 +60,9 @@ pub use store_bridge::{WakeSignal, export_to, import_from};
 pub use study::wake_session;
 
 use self::dashboard::DashboardController;
+use self::dialogs::Overlays;
 use self::editor::EditorController;
-use self::navigation::LibraryNav;
+use self::navigation::{LibraryNav, Workspace};
 use self::navigator::Navigator;
 use self::screen::{Screen, screen_for, screen_for_key};
 use self::store_bridge::StoreBridge;
@@ -124,64 +125,18 @@ pub fn shell_over(
         state.note(notice);
     }
 
-    // The narrowing the user has applied to the scope on screen, and the layout of every scope that
-    // is not a deck (a deck's own layout is stored).
-    let filter = signal(Filter::for_scope(
-        &snapshot_signal.get_untracked(),
-        state.selected_key().as_deref(),
-    ));
-    let scope_view = signal(ViewMode::Grid);
-    // A new scope opens with its own default filter, and the search text goes with it.
-    // A title being renamed belongs to the scope it was started in.
-    let title_edit = signal(false);
-    effect(move || {
-        let key = state.selected_key();
-        title_edit.set(false);
-        filter.set(snapshot_signal.with_untracked(|s| Filter::for_scope(s, key.as_deref())));
-    });
-    let search_handle = component_ref::<Input>();
-    let selection = signal(None::<Id>);
-    // The cards ticked for a batch action; the grid, list and table draw them, the bar acts on them.
-    let picked = signal(BTreeSet::<Id>::new());
-
-    let settings_open = signal(false);
-    let palette_open = signal(false);
-    let panel_open = signal(false);
-    let reset_open = signal(false);
-    let trash_confirm_open = signal(false);
-    let editor_modal_open = signal(false);
-    let overlay_dismissed_ms: Signal<Option<i64>> = signal(None);
-    // Shell-owned overlays (outside Editor) also suppress Editor's own Escape/history handlers.
-    let outer_overlay_open = computed(move || {
-        settings_open.get()
-            || palette_open.get()
-            || panel_open.get()
-            || reset_open.get()
-            || trash_confirm_open.get()
-    });
-    let overlay_open = computed(move || outer_overlay_open.get() || editor_modal_open.get());
-    let is_overlay_active: Rc<dyn Fn() -> bool> = Rc::new(move || {
-        overlay_open.get_untracked()
-            || crate::pages::editor::escape_suppressed_ms(
-                overlay_dismissed_ms.get_untracked(),
-                crate::pages::editor::monotonic_ms(),
-            )
-    });
-    let record_dismissal = move || {
-        overlay_dismissed_ms.set(Some(crate::pages::editor::monotonic_ms()));
-    };
-    let dismiss_overlay = |target: Signal<bool>| {
-        move || {
-            target.set(false);
-            record_dismissal();
-        }
-    };
-    let close_overlay = |target: Signal<bool>| {
-        move || {
-            target.set(false);
-            overlay_dismissed_ms.set(None);
-        }
-    };
+    let workspace = Workspace::new(snapshot_signal, state);
+    let Workspace {
+        filter,
+        scope_view,
+        title_edit,
+        search: search_handle,
+        selection,
+        picked,
+        ..
+    } = workspace;
+    let overlays = Overlays::new();
+    let is_overlay_active = overlays.blocker();
 
     let editor_ctl = EditorController::new(
         bridge.clone(),
@@ -189,21 +144,12 @@ pub fn shell_over(
         screen,
         state,
         library.attachments.clone(),
-        outer_overlay_open,
-        editor_modal_open,
-        overlay_dismissed_ms,
+        overlays,
     );
     let navigator = editor_ctl.navigator();
     let nav = LibraryNav::new(
-        snapshot_signal,
-        state,
-        filter,
-        scope_view,
-        selection,
-        picked,
+        workspace,
         navigator.clone(),
-        search_handle,
-        title_edit,
         bridge.clone(),
         Rc::clone(&is_overlay_active),
     );
@@ -224,7 +170,7 @@ pub fn shell_over(
         state,
         library.attachments.clone(),
         sidebar_open,
-        settings_open,
+        overlays.settings,
         Rc::clone(&is_overlay_active),
         now,
         results,
@@ -326,9 +272,9 @@ pub fn shell_over(
         stopped,
         Rc::clone(&is_overlay_active),
         selection,
-        settings_open,
-        palette_open,
-        panel_open,
+        overlays.settings,
+        overlays.palette,
+        overlays.shortcuts,
         sidebar_open,
         cram.clone(),
         insert_card.clone(),
@@ -341,8 +287,8 @@ pub fn shell_over(
         navigator.clone(),
         snapshot_signal,
         filter,
-        settings_open,
-        palette_open,
+        overlays.settings,
+        overlays.palette,
     );
 
     let key_memo = computed(move || state.selected_key());
@@ -429,7 +375,7 @@ pub fn shell_over(
             let (study_in_session, study_can_reveal, study_can_grade) = menu_study.menu_phase();
             let screen_is_editor = matches!(current_screen, Screen::Editor(_));
             self::menu::MenuState {
-                overlay_open: overlay_open.get(),
+                overlay_open: overlays.open.get(),
                 screen_is_library,
                 screen_is_dashboard,
                 screen_is_study,
@@ -693,10 +639,7 @@ pub fn shell_over(
         }
     };
     let editor_jump = editor_ctl.clone();
-    // The card whose history `Reset history` is asking about.
-    let reset_pending: Signal<Option<(Id, String)>> = signal(None);
     let reset_bridge = bridge.clone();
-    let trash_cancel = record_dismissal;
     let screens_bridge = bridge.clone();
     let title_study = study_ctl.clone();
     let screens = dynamic(move || {
@@ -713,8 +656,8 @@ pub fn shell_over(
                         editor.open(card);
                     }
                     ReviewAction::ResetHistory(card, key) => {
-                        reset_pending.set(Some((card, key)));
-                        reset_open.set(true);
+                        overlays.reset_prompt.set(Some((card, key)));
+                        overlays.reset.set(true);
                     }
                     ReviewAction::Cram => cram(),
                     ReviewAction::SaveView(name) => {
@@ -753,14 +696,14 @@ pub fn shell_over(
             Screen::Trash => {
                 let restore = screens_bridge.clone();
                 let empty = screens_bridge.clone();
-                let on_cancel_dialog = trash_cancel;
+                let on_cancel_dialog = move || overlays.record_dismissal();
                 view()
                     .flex_1()
                     .min_w_0()
                     .min_h_0()
                     .child(crate::pages::trash::trash_with_dialog(
                         snapshot_signal,
-                        trash_confirm_open,
+                        overlays.empty_trash,
                         on_cancel_dialog,
                         move |id: Id| restore.apply(Command::RestoreCard { id }),
                         move || empty.apply(Command::EmptyTrash),
@@ -890,15 +833,15 @@ pub fn shell_over(
             chrome_hovered,
         ))
         .child(dialog::dialog_modal(
-            settings_open,
+            overlays.settings,
             tokens::settings_modal_width(),
             tokens::settings_modal_min_height(),
-            dismiss_overlay(settings_open),
+            overlays.dismiss(overlays.settings),
             {
                 let bridge = bridge.clone();
                 let library = library.clone();
-                let on_close = close_overlay(settings_open);
-                let on_cancel: Rc<dyn Fn()> = Rc::new(dismiss_overlay(settings_open));
+                let on_close = overlays.close(overlays.settings);
+                let on_cancel: Rc<dyn Fn()> = Rc::new(overlays.dismiss(overlays.settings));
                 move || {
                     let current_settings = snapshot_signal.with_untracked(|s| s.settings.clone());
                     let mut values = Values::from_settings(&current_settings);
@@ -955,13 +898,13 @@ pub fn shell_over(
             },
         ))
         .child(dialog::dialog_guarded(
-            palette_open,
+            overlays.palette,
             tokens::jump_to_max_width(),
-            dismiss_overlay(palette_open),
+            overlays.dismiss(overlays.palette),
             {
                 let run = run.clone();
-                let close_palette = close_overlay(palette_open);
-                let cancel_palette = dismiss_overlay(palette_open);
+                let close_palette = overlays.close(overlays.palette);
+                let cancel_palette = overlays.dismiss(overlays.palette);
                 move || {
                     use crate::pages::keymap::{Jump, jump_items, jump_of, jump_to_page};
                     let run = run.clone();
@@ -1012,10 +955,10 @@ pub fn shell_over(
             },
         ))
         .child(dialog::dialog_flush_dismissed(
-            reset_open,
-            dismiss_overlay(reset_open),
+            overlays.reset,
+            overlays.dismiss(overlays.reset),
             {
-                let close_reset = close_overlay(reset_open);
+                let close_reset = overlays.close(overlays.reset);
                 move || {
                     let bridge = reset_bridge.clone();
                     let confirm_close = close_reset;
@@ -1042,7 +985,8 @@ pub fn shell_over(
                                 )
                                 .child(action(Variant::Danger, "Reset", move || {
                                     confirm_close();
-                                    let Some((card, key)) = reset_pending.get_untracked() else {
+                                    let Some((card, key)) = overlays.reset_prompt.get_untracked()
+                                    else {
                                         return;
                                     };
                                     let command = Command::ResetHistory { card, key };
@@ -1061,11 +1005,11 @@ pub fn shell_over(
             },
         ))
         .child(dialog::dialog_dismissed(
-            panel_open,
-            dismiss_overlay(panel_open),
+            overlays.shortcuts,
+            overlays.dismiss(overlays.shortcuts),
             {
-                let close_panel = close_overlay(panel_open);
-                let cancel_panel = dismiss_overlay(panel_open);
+                let close_panel = overlays.close(overlays.shortcuts);
+                let cancel_panel = overlays.dismiss(overlays.shortcuts);
                 move || {
                     let dismiss = close_panel;
                     let cancel = cancel_panel;

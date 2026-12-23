@@ -16,6 +16,7 @@ set -uo pipefail
 screens=(
   crates/typr/src/shell/mod.rs
   crates/typr/src/shell/dashboard.rs
+  crates/typr/src/shell/dialogs.rs
   crates/typr/src/shell/screen.rs
   crates/typr/src/shell/store_bridge.rs
   crates/typr/src/shell/navigation.rs
