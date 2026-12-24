@@ -324,6 +324,10 @@ fn left_rail_switches_all_six_sections_and_close_button_fires() -> Result<(), St
         "expected 214pt rail, got {:?}",
         rail.bounds
     );
+    let modal = app
+        .screen()
+        .layout("id:settings-modal")?
+        .ok_or("missing settings-modal")?;
     let content = app
         .screen()
         .layout("id:settings-content")?
@@ -332,6 +336,14 @@ fn left_rail_switches_all_six_sections_and_close_button_fires() -> Result<(), St
         content.bounds.size.width.0 <= 560.0 + 1.0,
         "content width exceeded 560pt: {:?}",
         content.bounds
+    );
+    let rail_right = rail.bounds.origin.x.0 + rail.bounds.size.width.0;
+    let modal_right = modal.bounds.origin.x.0 + modal.bounds.size.width.0;
+    let left_margin = content.bounds.origin.x.0 - rail_right;
+    let right_margin = modal_right - (content.bounds.origin.x.0 + content.bounds.size.width.0);
+    assert!(
+        (left_margin - right_margin).abs() < 1.5,
+        "settings body margins should be symmetric: left={left_margin}, right={right_margin}"
     );
 
     app.press("role:button[Account]")?;

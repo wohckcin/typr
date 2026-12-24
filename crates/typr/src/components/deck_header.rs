@@ -335,7 +335,7 @@ pub fn deck_header(
             icon_button()
                 .icon(Lucide::Ellipsis)
                 .accessible("Deck menu")
-                .variant(Variant::Ghost)
+                .variant(Variant::Default)
                 .tooltip(tooltip().label("Deck menu"))
                 .on_press(|| {}),
             entries,

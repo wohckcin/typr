@@ -36,7 +36,7 @@ pub fn filter_popover(
     let trigger = icon_button()
         .icon(Lucide::ListFilter)
         .accessible("Filter & Sort")
-        .variant(Variant::Ghost)
+        .variant(Variant::Default)
         .tooltip(tooltip().label("Filter & sort"))
         .on_press(|| {});
     let dot = changed_dot(move || changed.get());

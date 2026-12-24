@@ -109,7 +109,6 @@ pub fn Input(props: InputProps, cx: Scope<InputEvent>) -> impl IntoElement {
             invalid: props.invalid.get(),
             ..AccessibilityState::default()
         })
-        .focus_visible(tokens::focus_ring)
         .on_focus(move || focused.set(true))
         .on_blur(move || {
             focused.set(false);
@@ -170,6 +169,7 @@ pub fn Input(props: InputProps, cx: Scope<InputEvent>) -> impl IntoElement {
                 tokens::control_border()
             }
         })
+        .focus_within(tokens::focus_ring)
         .transition_colors()
         .duration(motion::INSTANT)
         .child(field)

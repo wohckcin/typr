@@ -530,31 +530,36 @@ pub fn settings(
     let body = scroll().flex_1().min_w_0().child(
         view()
             .w_full()
-            .max_w(tokens::settings_content_max_width())
+            .items_center()
             .p_6()
-            .gap_6()
-            .test_id("settings-content")
-            .child(dynamic(move || match active_section.get() {
-                SettingsSection::Account => account_section().into_element(),
-                SettingsSection::General => {
-                    general_section(values, on_setting.clone()).into_element()
-                }
-                SettingsSection::Review => {
-                    review_section(values, on_setting.clone()).into_element()
-                }
-                SettingsSection::Shortcuts => {
-                    let cancel = on_cancel.clone();
-                    shortcuts_section(move || cancel()).into_element()
-                }
-                SettingsSection::ImportExport => import_export_section(
-                    ctx.decks,
-                    selected_deck,
-                    effective_deck,
-                    on_transfer.clone(),
-                )
-                .into_element(),
-                SettingsSection::Library => library_section(&ctx).into_element(),
-            })),
+            .child(
+                view()
+                    .w_full()
+                    .max_w(tokens::settings_content_max_width())
+                    .gap_6()
+                    .test_id("settings-content")
+                    .child(dynamic(move || match active_section.get() {
+                        SettingsSection::Account => account_section().into_element(),
+                        SettingsSection::General => {
+                            general_section(values, on_setting.clone()).into_element()
+                        }
+                        SettingsSection::Review => {
+                            review_section(values, on_setting.clone()).into_element()
+                        }
+                        SettingsSection::Shortcuts => {
+                            let cancel = on_cancel.clone();
+                            shortcuts_section(move || cancel()).into_element()
+                        }
+                        SettingsSection::ImportExport => import_export_section(
+                            ctx.decks,
+                            selected_deck,
+                            effective_deck,
+                            on_transfer.clone(),
+                        )
+                        .into_element(),
+                        SettingsSection::Library => library_section(&ctx).into_element(),
+                    })),
+            ),
     );
 
     let right_pane = view()
