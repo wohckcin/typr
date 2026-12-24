@@ -91,7 +91,7 @@
 
       "success": "#116329",
       "success-surface": "rgba(17, 99, 41, 0.14)",
-      "accent-badge-surface": "rgba(9, 105, 218, 0.10)",
+      "accent-badge-surface": "rgba(9, 105, 218, 0.08)",
       "link": "#0969da",
 
       "tag-surface": "#e5e6e9",

@@ -65,7 +65,7 @@ pub fn editor_with_min_height(
         .rounded(tokens::radius_field)
         .overflow_hidden()
         .border_1()
-        .border_color(tokens::card_border)
+        .border_color(tokens::control_border)
         .focus_within(|s| s.border_color(tokens::input_border_active));
     match handle {
         Some(handle) => source.component_ref(handle).into_element(),
