@@ -10,7 +10,6 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker as TaskWaker};
 
-use nsh_core::file_dialog::{OpenDialog, SaveDialog};
 use nsh_core::prelude::*;
 use typr_core::error::StoreError;
 use typr_core::model::{Id, Snapshot};
@@ -290,7 +289,11 @@ impl StoreBridge {
     pub(super) fn spawn_export(&self, results: Toasts) {
         let bridge = self.clone();
         spawn(async move {
-            match pick_save_path(SaveDialog::new().file_name("typr-library.sqlite3")).await {
+            match file_dialog()
+                .file_name("typr-library.sqlite3")
+                .save_file()
+                .await
+            {
                 Ok(Some(path)) => {
                     let target = path.clone();
                     bridge.submit(
@@ -318,7 +321,7 @@ impl StoreBridge {
         let bridge = self.clone();
         spawn(async move {
             let file = format!("{name}.{}", if markdown { "md" } else { "csv" });
-            match pick_save_path(SaveDialog::new().file_name(file)).await {
+            match file_dialog().file_name(file).save_file().await {
                 Ok(Some(target)) => {
                     let shown = target.clone();
                     let command = if markdown {
@@ -344,11 +347,8 @@ impl StoreBridge {
     pub(super) fn spawn_deck_import(&self, deck: Id, markdown: bool, results: Toasts) {
         let bridge = self.clone();
         spawn(async move {
-            match pick_paths(OpenDialog::files()).await {
-                Ok(Some(paths)) => {
-                    let Some(source) = paths.into_iter().next() else {
-                        return;
-                    };
+            match file_dialog().open_file().await {
+                Ok(Some(source)) => {
                     let shown = source.clone();
                     let command = if markdown {
                         Command::ImportMarkdown { deck, source }
@@ -373,11 +373,8 @@ impl StoreBridge {
     pub(super) fn spawn_import(&self, attachments: PathBuf, results: Toasts) {
         let bridge = self.clone();
         spawn(async move {
-            match pick_paths(OpenDialog::files()).await {
-                Ok(Some(paths)) => {
-                    let Some(archive) = paths.into_iter().next() else {
-                        return;
-                    };
+            match file_dialog().open_file().await {
+                Ok(Some(archive)) => {
                     let label_path = archive.clone();
                     // Through the one store worker: a stoppage is flagged and the snapshot re-read.
                     bridge.submit(

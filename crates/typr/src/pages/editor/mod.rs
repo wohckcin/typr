@@ -5,7 +5,6 @@
 
 use std::path::{Path, PathBuf};
 
-use nsh_core::file_dialog::OpenDialog;
 use nsh_core::prelude::*;
 
 use crate::components::card_text::card_text;
@@ -442,7 +441,7 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
                 small("Attach image…", move || {
                     let root = attach_root.clone();
                     spawn(async move {
-                        let answer = pick_paths(OpenDialog::files().multiple(true)).await;
+                        let answer = file_dialog().open_files().await;
                         let path = match first_picked(answer) {
                             Ok(Some(path)) => path,
                             Ok(None) => return,
@@ -486,12 +485,12 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
                     small("Make it a diagram…", move || {
                         let root = pressed_root.clone();
                         spawn(async move {
-                            let answer = pick_paths(OpenDialog::files().multiple(false)).await;
-                            let path = match first_picked(answer) {
+                            let path = match file_dialog().open_file().await {
                                 Ok(Some(path)) => path,
                                 Ok(None) => return,
                                 Err(why) => {
-                                    attach_error.set(Some(why.into()));
+                                    attach_error
+                                        .set(Some(format!("The file picker failed: {why}").into()));
                                     return;
                                 }
                             };
@@ -1012,10 +1011,10 @@ fn small(label: &'static str, on_press: impl Fn() + 'static) -> impl IntoElement
 
 /// The first picture a dialog returned. A cancelled dialog is no error; a failed one says why.
 fn first_picked<E: std::fmt::Display>(
-    answer: Result<Option<Vec<PathBuf>>, E>,
+    answer: Result<Vec<PathBuf>, E>,
 ) -> Result<Option<PathBuf>, String> {
     match answer {
-        Ok(paths) => Ok(paths.and_then(|paths| paths.into_iter().next())),
+        Ok(paths) => Ok(paths.into_iter().next()),
         Err(error) => Err(format!("The file picker failed: {error}")),
     }
 }
@@ -1026,8 +1025,7 @@ mod tests {
 
     #[test]
     fn a_cancelled_dialog_is_not_an_error() {
-        assert_eq!(first_picked::<String>(Ok(None)), Ok(None));
-        assert_eq!(first_picked::<String>(Ok(Some(vec![]))), Ok(None));
+        assert_eq!(first_picked::<String>(Ok(vec![])), Ok(None));
     }
 
     #[test]

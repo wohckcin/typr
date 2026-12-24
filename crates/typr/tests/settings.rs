@@ -684,7 +684,7 @@ fn importing_archive_while_settings_is_open_refreshes_target_deck_live() -> Resu
     unsafe { std::env::set_var("TYPR_DATA_DIR", &root) };
     let mut app = Headless::start(EngineConfig::new(Root::of::<typr::shell::App>())).unwrap();
     app.set_viewport(typr::ui::tokens::window_size())?;
-    app.on_pick_paths(vec![
+    app.on_open_dialog(vec![
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/mochi-import.mochi"),
     ])?;
 

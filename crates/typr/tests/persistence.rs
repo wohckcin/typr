@@ -63,7 +63,7 @@ fn an_imported_archive_shows_in_the_sidebar_without_a_restart() -> Result<(), St
     let root = library("import");
     let mut app = start(&root);
     app.set_viewport(typr::ui::tokens::window_size())?;
-    app.on_pick_paths(vec![
+    app.on_open_dialog(vec![
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/mochi-import.mochi"),
     ])?;
     // Import lives in Settings -> Import & Export.
@@ -356,13 +356,13 @@ fn csv_import_and_export_work_from_settings_import_export() -> Result<(), String
     app.press("role:button[Import & Export]")?;
     app.wait_for("role:button[Export CSV]")?;
 
-    app.on_pick_save_path(Some(export_path.clone()))?;
+    app.on_save_dialog(Some(export_path.clone()))?;
     app.press("role:button[Export CSV]")?;
     app.wait_for("text:/Exported to/")?;
     let exported = std::fs::read_to_string(&export_path).map_err(|e| format!("{e}"))?;
     assert!(exported.contains("gato"), "{exported}");
 
-    app.on_pick_paths(vec![import_path])?;
+    app.on_open_dialog(vec![import_path])?;
     app.press("role:button[Import CSV]")?;
     app.wait_for("text:/Imported 0 decks, 1 cards/")?;
 
