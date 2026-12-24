@@ -111,10 +111,12 @@ pub fn JumpTo(props: JumpToProps, cx: Scope<CommandEvent>) -> impl IntoElement {
         .render_group(|group: &CommandGroup| {
             view()
                 .px_2()
-                .py_1()
+                .pt_3()
+                .pb_1()
                 .child(
                     text(group.heading.clone())
                         .text_xs()
+                        .font_weight(FontWeight::MEDIUM)
                         .text_color(tokens::muted_foreground),
                 )
                 .into_element()

@@ -22,6 +22,8 @@ pub enum BadgeTone {
     /// A plain count or state.
     #[default]
     Neutral,
+    /// A highlighted count such as due cards.
+    Accent,
     /// Something that went well.
     Success,
     /// Something that went wrong.
@@ -38,6 +40,7 @@ pub fn Badge(props: BadgeProps) -> impl IntoElement {
         .rounded_full()
         .bg(move || match tone.get() {
             BadgeTone::Neutral => tokens::tag_surface(),
+            BadgeTone::Accent => tokens::accent_badge_surface(),
             BadgeTone::Success => tokens::success_surface(),
             BadgeTone::Destructive => tokens::destructive_surface(),
         })
@@ -46,6 +49,7 @@ pub fn Badge(props: BadgeProps) -> impl IntoElement {
                 .text_xs()
                 .text_color(move || match tone.get() {
                     BadgeTone::Neutral => tokens::tag_foreground(),
+                    BadgeTone::Accent => tokens::link(),
                     BadgeTone::Success => tokens::foreground(),
                     BadgeTone::Destructive => tokens::destructive(),
                 }),

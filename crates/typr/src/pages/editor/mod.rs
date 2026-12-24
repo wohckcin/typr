@@ -473,7 +473,7 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
                 .flex_row()
                 .flex_wrap()
                 .items_center()
-                .gap_2()
+                .gap_1()
                 // Nothing here types into a templated card's read-only source.
                 .child(templated.then(source_from))
                 .child((!templated).then(|| small("+ Add side", move || insert("\n---\n"))))
@@ -644,14 +644,25 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
                     chosen => chosen,
                 };
                 let mut column = view().gap_3();
-                for side in sides_of {
-                    let drawn = preview_of(&side);
+                let all_empty = sides_of.iter().all(|side| side.trim().is_empty());
+                if all_empty {
                     column = column.child(
                         surface().test_id("preview-side").child(
-                            card_text(&root, move || SharedString::from(drawn.clone()))
-                                .text_size(tokens::points(size as f32)),
+                            text("Start typing to preview…")
+                                .text_sm()
+                                .text_color(tokens::muted_foreground),
                         ),
                     );
+                } else {
+                    for side in sides_of {
+                        let drawn = preview_of(&side);
+                        column = column.child(
+                            surface().test_id("preview-side").child(
+                                card_text(&root, move || SharedString::from(drawn.clone()))
+                                    .text_size(tokens::points(size as f32)),
+                            ),
+                        );
+                    }
                 }
                 column.into_element()
             }))

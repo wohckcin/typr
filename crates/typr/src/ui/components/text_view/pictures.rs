@@ -12,12 +12,18 @@ use super::extensions;
 const REFUSED: &str = "cid:refused";
 
 /// `markdown` as the text view would read it, each picture's source pointing where it may load from:
-/// an http(s) address as written, a file under `root`, or nowhere.
+/// an http(s) address as written, a file under `root`, or nowhere. When `compact` is true, H1 and
+/// H2 headings are clamped to H3 so tile previews stay subordinate to the page title.
 pub fn document(markdown: &str, root: &Path) -> Document {
+    document_with_options(markdown, root, false)
+}
+
+/// [`document`] with optional compact heading clamping for card grid tiles.
+pub fn document_with_options(markdown: &str, root: &Path, compact: bool) -> Document {
     let mut document = TextView::parse(markdown.to_owned(), None, Some(extensions::extensions()));
-    blocks(&mut document.blocks, root);
+    blocks(&mut document.blocks, root, compact);
     for footnote in &mut document.footnotes {
-        blocks(&mut footnote.children, root);
+        blocks(&mut footnote.children, root, compact);
     }
     document
 }
@@ -50,33 +56,37 @@ fn picture(image: &mut Image, root: &Path) {
     .unwrap_or_else(|| REFUSED.to_owned());
 }
 
-fn blocks(list: &mut [Block], root: &Path) {
+fn blocks(list: &mut [Block], root: &Path, compact: bool) {
     for block in list {
         match block {
-            Block::Paragraph { content, .. } | Block::Heading { content, .. } => {
-                inlines(content, root)
+            Block::Paragraph { content, .. } => inlines(content, root, compact),
+            Block::Heading { level, content, .. } => {
+                if compact && *level < 3 {
+                    *level = 3;
+                }
+                inlines(content, root, compact);
             }
-            Block::Blockquote { children, .. } => blocks(children, root),
+            Block::Blockquote { children, .. } => blocks(children, root, compact),
             Block::List { items, .. } => {
                 for item in items {
-                    blocks(&mut item.children, root);
+                    blocks(&mut item.children, root, compact);
                 }
             }
-            Block::CodeBlock(code) => inlines(&mut code.content, root),
+            Block::CodeBlock(code) => inlines(&mut code.content, root, compact),
             Block::Table(table) => {
                 for cell in table.head.iter_mut().chain(table.rows.iter_mut().flatten()) {
-                    inlines(&mut cell.content, root);
+                    inlines(&mut cell.content, root, compact);
                 }
             }
             Block::Details {
                 summary, children, ..
             } => {
-                inlines(summary, root);
-                blocks(children, root);
+                inlines(summary, root, compact);
+                blocks(children, root, compact);
             }
             Block::Custom(node) => {
-                inlines(&mut node.content, root);
-                blocks(&mut node.children, root);
+                inlines(&mut node.content, root, compact);
+                blocks(&mut node.children, root, compact);
             }
             Block::Math { .. } | Block::Rule => {}
             // An nsh upgrade: a new Block lands here and draws as plain text; give it an arm that
@@ -86,7 +96,7 @@ fn blocks(list: &mut [Block], root: &Path) {
     }
 }
 
-fn inlines(list: &mut [Inline], root: &Path) {
+fn inlines(list: &mut [Inline], root: &Path, compact: bool) {
     for inline in list {
         match inline {
             Inline::Image(image) => picture(image, root),
@@ -100,10 +110,10 @@ fn inlines(list: &mut [Inline], root: &Path) {
             | Inline::Superscript { content }
             | Inline::Small { content }
             | Inline::Subscript { content }
-            | Inline::Link { content, .. } => inlines(content, root),
+            | Inline::Link { content, .. } => inlines(content, root, compact),
             Inline::Custom(node) => {
-                inlines(&mut node.content, root);
-                blocks(&mut node.children, root);
+                inlines(&mut node.content, root, compact);
+                blocks(&mut node.children, root, compact);
             }
             Inline::Text { .. }
             | Inline::Code { .. }

@@ -9,9 +9,23 @@ use crate::ui::{motion, tokens};
 
 /// The sidebar's hairline: transparent at rest so the `8pt` chrome gutter separates sidebar and
 /// inset pane cleanly, lighting up with the focus ring color under the pointer and while dragged.
-fn handle_line(line: StyleRefinement) -> StyleRefinement {
+fn sidebar_handle_line(line: StyleRefinement) -> StyleRefinement {
     let line = line
         .bg(AdaptiveColor::TRANSPARENT)
+        .group_hover(|s| s.bg(|| tokens::ring().opacity(0.35)))
+        .group_active(|s| s.bg(|| tokens::ring().opacity(0.55)));
+    if reduce_motion() {
+        line
+    } else {
+        line.transition_colors().duration(motion::INSTANT)
+    }
+}
+
+/// The editor split's hairline: a quiet `border` seam at rest so source and preview separate
+/// cleanly, lighting up with the focus ring color under the pointer and while dragged.
+fn editor_handle_line(line: StyleRefinement) -> StyleRefinement {
+    let line = line
+        .bg(tokens::border)
         .group_hover(|s| s.bg(|| tokens::ring().opacity(0.35)))
         .group_active(|s| s.bg(|| tokens::ring().opacity(0.55)));
     if reduce_motion() {
@@ -34,6 +48,7 @@ pub fn sidebar_split(
         open,
         width,
         tokens::sidebar_min_width()..tokens::sidebar_max_width(),
+        sidebar_handle_line,
         side,
         main,
     )
@@ -51,6 +66,7 @@ pub fn editor_split(
         signal(true),
         width,
         tokens::editor_split_min_width()..tokens::editor_split_max_width(),
+        editor_handle_line,
         side,
         main,
     )
@@ -61,12 +77,13 @@ fn split(
     open: Signal<bool>,
     width: Signal<Points>,
     range: std::ops::Range<Points>,
+    handle: fn(StyleRefinement) -> StyleRefinement,
     side: impl IntoElement + 'static,
     main: impl IntoElement + 'static,
 ) -> impl IntoElement {
     h_resizable()
         .handle_accessibility_label(Some(label.into()))
-        .handle_style(handle_line)
+        .handle_style(handle)
         .child(
             resizable_panel()
                 .size(move || Some(width.get()))

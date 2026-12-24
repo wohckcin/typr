@@ -3933,9 +3933,10 @@ fn a_tile_opens_the_card_in_a_modal_over_the_grid() -> Result<(), String> {
         .layout("role:combobox[Deck]")?
         .ok_or("no Deck")?;
     let header = close.bounds.origin.x.0 + close.bounds.size.width.0 - deck.bounds.origin.x.0;
+    let max_width = typr::ui::tokens::editor_modal_width().0;
     assert!(
-        header <= 780.0,
-        "the header is {header} wide, so the modal is wider than 780"
+        header <= max_width,
+        "the header is {header} wide, so the modal is wider than {max_width}"
     );
     Ok(())
 }

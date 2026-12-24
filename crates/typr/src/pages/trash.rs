@@ -34,9 +34,14 @@ pub fn trash_rows(snapshot: &Snapshot) -> Vec<TrashRow> {
         .iter()
         .filter_map(|card| {
             let trashed_at = card.trashed_at?;
+            let preview = if card.name.trim().is_empty() {
+                card.preview.clone()
+            } else {
+                card.name.clone()
+            };
             Some(TrashRow {
                 id: card.id,
-                preview: card.preview.clone(),
+                preview,
                 deck: snapshot
                     .decks
                     .iter()
@@ -168,7 +173,7 @@ pub fn trash_with_dialog(
                                 )
                                 .child(
                                     button()
-                                        .variant(Variant::Ghost)
+                                        .variant(Variant::Default)
                                         .size(Size::Sm)
                                         .label("Restore")
                                         .on_press(move || restore(id)),

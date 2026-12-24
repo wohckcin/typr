@@ -289,8 +289,7 @@ fn slot(
             let new = handlers.new.clone();
             view()
                 .w_full()
-                .h_full()
-                .min_h(tokens::tile_min_height())
+                .h(tokens::tile_height())
                 .child(
                     dashed_card()
                         .label("New card")
@@ -401,7 +400,17 @@ fn tile_cell(
         .max_h(tokens::tile_preview_max_height())
         .overflow_hidden()
         // Not card_text: a tile is a short text preview of fixed height, so a picture shows its alt.
-        .child(text_view().source(preview))
+        .child(dynamic(move || {
+            let source = preview();
+            if source.trim().is_empty() {
+                text("Untitled card")
+                    .text_sm()
+                    .text_color(tokens::muted_foreground)
+                    .into_element()
+            } else {
+                text_view().source(source).compact(true).into_element()
+            }
+        }))
         .child(dynamic(move || {
             fades().then(|| {
                 let surface_fill = if hovered.get() {
@@ -529,8 +538,7 @@ fn tile_cell(
         .child(
             surface::interactive_card(is_chosen, move || hovered.get())
                 .p_3()
-                .h_full()
-                .min_h(tokens::tile_min_height())
+                .h(tokens::tile_height())
                 .justify_between()
                 .gap_2()
                 .child(

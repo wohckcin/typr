@@ -257,7 +257,7 @@ fn styled_button(
     // visually, matching ui-sdk.
     let natively_disabled =
         move || disabled.get() && !focusable_when_disabled.is_some_and(|focusable| focusable.get());
-    let blocked = computed(move || disabled.get() || pending.get());
+    let blocked = move || disabled.get() || pending.get();
 
     let styled = base_button()
         .disabled(natively_disabled)
@@ -272,14 +272,14 @@ fn styled_button(
         .justify_center()
         .rounded_full()
         .bg(move || {
-            if blocked.get() {
+            if blocked() {
                 variant.disabled_fill()
             } else {
                 resolve(variant.fill(State::Rest))
             }
         })
         .text_color(move || {
-            if blocked.get() {
+            if blocked() {
                 tokens::disabled_foreground()
             } else {
                 variant.text_color()
@@ -290,7 +290,7 @@ fn styled_button(
         .duration(motion::INSTANT)
         .hover(move |style| {
             style.bg(move || {
-                if blocked.get() {
+                if blocked() {
                     variant.disabled_fill()
                 } else {
                     resolve(variant.fill(State::Hover))
@@ -299,7 +299,7 @@ fn styled_button(
         })
         .active(move |style| {
             let style = style.bg(move || {
-                if blocked.get() {
+                if blocked() {
                     variant.disabled_fill()
                 } else {
                     resolve(variant.fill(State::Press))
@@ -308,19 +308,19 @@ fn styled_button(
             if reduce_motion() {
                 style
             } else {
-                style.scale(move || if blocked.get() { 1.0 } else { press_scale })
+                style.scale(move || if blocked() { 1.0 } else { press_scale })
             }
         })
         .focus_visible(tokens::focus_ring);
 
     match variant {
-        Variant::Default => styled.style_when(move || !blocked.get(), elevation::button),
+        Variant::Default => styled.style_when(move || !blocked(), elevation::button),
         Variant::Inverted | Variant::Danger => {
-            styled.style_when(move || !blocked.get(), elevation::inverted_button)
+            styled.style_when(move || !blocked(), elevation::inverted_button)
         }
-        Variant::QuietDestructive => styled.style_when(move || !blocked.get(), elevation::button),
+        Variant::QuietDestructive => styled.style_when(move || !blocked(), elevation::button),
         Variant::Destructive => styled.style_when(
-            move || !blocked.get(),
+            move || !blocked(),
             |style| style.border_1().border_color(tokens::destructive_border),
         ),
         Variant::Ghost | Variant::OnInverted => styled,

@@ -159,6 +159,11 @@ pub fn success_surface() -> AdaptiveColor {
     custom_color("success-surface", |_| success().opacity(0.2))
 }
 
+/// Soft accent-tinted surface for due/info badges.
+pub fn accent_badge_surface() -> AdaptiveColor {
+    custom_color("accent-badge-surface", |_| link().opacity(0.12))
+}
+
 /// The canvas a review is read on: the page dimmed a step, so the card sits above it.
 pub fn review_backdrop() -> AdaptiveColor {
     custom_color("review-backdrop", |t| t.background)
@@ -570,9 +575,9 @@ pub fn modal_max_width() -> Points {
     px(540.0)
 }
 
-/// Width of the card editor as a floating modal (`780pt`).
+/// Width of the card editor as a floating modal (`880pt`).
 pub fn editor_modal_width() -> Points {
-    px(780.0)
+    px(880.0)
 }
 
 /// Width of the card editor's info drawer (`280pt`).
@@ -719,9 +724,15 @@ pub fn child_deck_min_width() -> Points {
     px(180.0)
 }
 
-/// Where a card tile's preview is clipped (`140pt`).
+/// Where a card tile's preview is clipped (`104pt`).
 pub fn tile_preview_max_height() -> Points {
-    px(140.0)
+    px(104.0)
+}
+
+/// Fixed uniform height of a card tile and the trailing `+ New card` slot (`204pt`), keeping
+/// every grid row aligned to the rendered pixel with a shared footer baseline.
+pub fn tile_height() -> Points {
+    px(204.0)
 }
 
 /// Minimum height of a card tile and the trailing `+ New card` slot (`164pt`), keeping grid rows

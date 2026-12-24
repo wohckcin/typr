@@ -15,10 +15,10 @@ use crate::pages::study::hint_label;
 use crate::ui::{
     button::{Variant, button, tile},
     motion,
-    progress::{ProgressTone, progress},
+    progress::{ProgressTone, empty_progress_track, progress},
     select::{SelectItem, select},
     size::Size,
-    status::{badge, empty},
+    status::{BadgeTone, badge, empty},
     surface::{interactive_card, surface},
     tokens,
     tooltip::tooltip,
@@ -1125,10 +1125,9 @@ fn deck_card(
         let mut badges = view().flex_row().flex_wrap().items_center().gap_2();
         if deck.due > 0 {
             badges = badges.child(
-                text(format!("{} due", deck.due))
-                    .text_xs()
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(tokens::link),
+                badge()
+                    .tone(BadgeTone::Accent)
+                    .label(format!("{} due", deck.due)),
             );
         }
         if new_cards > 0 {
@@ -1167,6 +1166,8 @@ fn deck_card(
         };
         view()
             .w_full()
+            .gap_2()
+            .child(empty_progress_track())
             .child(text(caption).text_xs().text_color(tokens::muted_foreground))
     };
 

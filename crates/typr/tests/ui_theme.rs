@@ -143,6 +143,7 @@ fn MochiAccessorsProbe() -> impl IntoElement {
             ("destructive-active", tokens::destructive_active()),
             ("destructive-border", tokens::destructive_border()),
             ("success-surface", tokens::success_surface()),
+            ("accent-badge-surface", tokens::accent_badge_surface()),
             ("link", tokens::link()),
             ("tag-surface", tokens::tag_surface()),
             ("tag-hover", tokens::tag_hover()),
@@ -394,6 +395,8 @@ fn check_theme_contrast(json: &str) -> Result<(), String> {
     let destructive_hover = get_token("destructive-hover")?;
     let tag_surface = get_token("tag-surface")?;
     let tag_foreground = get_token("tag-foreground")?;
+    let accent_badge_surface = get_token("accent-badge-surface")?;
+    let link = get_token("link")?;
     let kbd_surface = get_token("kbd-surface")?;
     let kbd_foreground = get_token("kbd-foreground")?;
     let card_dashed_foreground = get_token("card-dashed-foreground")?;
@@ -530,6 +533,14 @@ fn check_theme_contrast(json: &str) -> Result<(), String> {
             base: Base::Sidebar,
             overlay: Some(tag_surface),
             fg: tag_foreground,
+            floor: 4.5,
+        },
+        ContrastCheck {
+            role: "link",
+            surface_name: "accent-badge-surface on background",
+            base: Base::Background,
+            overlay: Some(accent_badge_surface),
+            fg: link,
             floor: 4.5,
         },
         ContrastCheck {

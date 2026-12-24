@@ -20,14 +20,22 @@ pub struct TextViewProps {
     /// Where its pictures' files are; with none, only web addresses load.
     #[prop(default)]
     pub root: Prop<SharedString>,
+    /// Clamps top-level headings (`H1`–`H2` → `H3`) for compact card tile previews.
+    #[prop(default)]
+    pub compact: Prop<bool>,
 }
 
 /// The markdown `source` drawn as prose, in the foreground colour, at the body size.
 #[component]
 pub fn TextView(props: TextViewProps) -> impl IntoElement {
-    // Read again only when the text or the folder changes.
-    let document =
-        computed(move || pictures::document(&props.source.get(), Path::new(&*props.root.get())));
+    // Read again only when the text, folder, or compact flag changes.
+    let document = computed(move || {
+        pictures::document_with_options(
+            &props.source.get(),
+            Path::new(&*props.root.get()),
+            props.compact.get(),
+        )
+    });
     base_text_view()
         .document(move || Some(document.get()))
         .extensions(extensions::extensions())

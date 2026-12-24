@@ -73,3 +73,13 @@ pub fn Progress(props: ProgressProps) -> impl IntoElement {
             }
         })
 }
+
+/// Decorative `6pt` empty track matching [`Progress`] geometry without exposing a progressbar role,
+/// used to keep non-studyable deck cards aligned with studyable peers in the same row.
+pub fn empty_progress_track() -> impl IntoElement {
+    view()
+        .w_full()
+        .h(px(6.0))
+        .rounded_full()
+        .bg(tokens::progress_track)
+}
