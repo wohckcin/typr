@@ -553,12 +553,15 @@ fn every_kind_of_block_is_read_as_the_view_reads_it() {
 /// The view as it was, reading the text itself.
 #[component]
 fn FromText() -> impl IntoElement {
+    use typr::ui::typography::TypographyExt;
+
     typr::ui::tokens::install();
     text_view()
         .markdown(Some(SharedString::from(EVERY_KIND)))
         .extensions(extensions())
         .render_custom(extensions::render)
         .text_sm()
+        .role_prose()
         .text_color(typr::ui::tokens::foreground)
 }
 
