@@ -29,6 +29,7 @@ use crate::ui::{
     surface::surface,
     toggle::{ToggleVariant, toggle, toggle_group},
     tokens,
+    typography::TypographyExt,
 };
 
 mod diagram;
@@ -418,7 +419,7 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
     let refused = move || {
         dynamic(move || match save_error.get() {
             Some(reason) => text(reason)
-                .text_xs()
+                .role_meta()
                 .text_color(tokens::destructive)
                 .into_element(),
             None => view().into_element(),
@@ -429,7 +430,7 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
             true => "Changing a field replaces this text.",
             false => "This text comes from the fields above.",
         })
-        .text_xs()
+        .role_meta()
         .text_color(tokens::muted_foreground)
     };
     let toolbar = {
@@ -510,7 +511,7 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
                 .child((!templated).then(attach))
                 .child(dynamic(move || match attach_error.get() {
                     Some(reason) => text(reason)
-                        .text_xs()
+                        .role_meta()
                         .text_color(tokens::destructive)
                         .into_element(),
                     None => view().into_element(),
@@ -615,7 +616,7 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
             };
             pane.child(
                 text("Preview")
-                    .text_xs()
+                    .role_eyebrow()
                     .text_color(tokens::muted_foreground),
             )
             .child(dynamic(move || {
@@ -648,7 +649,7 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
                     column = column.child(
                         surface().test_id("preview-side").child(
                             text("Start typing to preview…")
-                                .text_sm()
+                                .role_body_pretty()
                                 .text_color(tokens::muted_foreground),
                         ),
                     );
@@ -658,6 +659,7 @@ pub fn Editor(props: EditorProps, cx: Scope<EditorEvent>) -> impl IntoElement {
                         column = column.child(
                             surface().test_id("preview-side").child(
                                 card_text(&root, move || SharedString::from(drawn.clone()))
+                                    .role_prose()
                                     .text_size(tokens::points(size as f32)),
                             ),
                         );

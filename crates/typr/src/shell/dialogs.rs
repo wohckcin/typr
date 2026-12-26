@@ -13,6 +13,7 @@ use crate::pages::settings::{SettingsContext, TransferAction, Values, settings};
 use crate::ui::{
     button::{Variant, action},
     dialog, tokens,
+    typography::TypographyExt,
 };
 
 use super::{LiveSettings, Shell, deck_name};
@@ -184,8 +185,7 @@ pub(super) fn reset_dialog(shell: &Shell) -> impl IntoElement + use<> {
             view()
                 .child(dialog::confirm_body(
                     text("Reset this card's history?")
-                        .text_sm()
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .role_subsection_title()
                         .text_color(tokens::foreground),
                 ))
                 .child(dialog::dialog_footer(

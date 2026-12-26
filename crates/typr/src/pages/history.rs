@@ -6,6 +6,7 @@ use nsh_core::prelude::*;
 use crate::ui::{
     status::{BadgeTone, badge},
     tokens,
+    typography::TypographyExt,
 };
 
 /// One review record as the screen shows it.
@@ -50,7 +51,7 @@ pub fn compact_history(records: Vec<Record>) -> impl IntoElement {
         return view()
             .child(
                 text("No reviews yet")
-                    .text_sm()
+                    .role_body_pretty()
                     .text_color(tokens::muted_foreground),
             )
             .into_element();
@@ -67,7 +68,8 @@ pub fn compact_history(records: Vec<Record>) -> impl IntoElement {
                 .gap_1()
                 .child(
                     text(record.at)
-                        .text_xs()
+                        .role_meta()
+                        .role_numeric()
                         .text_color(tokens::muted_foreground),
                 )
                 .child(
@@ -80,7 +82,8 @@ pub fn compact_history(records: Vec<Record>) -> impl IntoElement {
                         .child(badge().label(grade).tone(tone))
                         .child(
                             text(format!("due {}", record.due))
-                                .text_xs()
+                                .role_meta()
+                                .role_numeric()
                                 .text_color(tokens::muted_foreground),
                         ),
                 ),

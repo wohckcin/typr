@@ -17,6 +17,7 @@ use crate::ui::{
     status::badge,
     switch::switch,
     tokens,
+    typography::TypographyExt,
 };
 
 /// A card another card links to, or is linked from.
@@ -59,11 +60,15 @@ pub(super) fn drawer(
 }
 
 fn heading(label: &'static str) -> impl IntoElement {
-    text(label).text_sm().text_color(tokens::foreground)
+    text(label)
+        .role_subsection_title()
+        .text_color(tokens::foreground)
 }
 
 fn caption(label: &'static str) -> impl IntoElement {
-    text(label).text_xs().text_color(tokens::muted_foreground)
+    text(label)
+        .role_eyebrow()
+        .text_color(tokens::muted_foreground)
 }
 
 fn panel(
@@ -199,7 +204,11 @@ fn links(
 ) -> impl IntoElement {
     let mut column = view().gap_1().child(caption(label));
     if cards.is_empty() {
-        column = column.child(caption("None"));
+        column = column.child(
+            text("None")
+                .role_meta()
+                .text_color(tokens::muted_foreground),
+        );
     }
     for card in cards {
         let id = card.id;
@@ -225,8 +234,7 @@ fn reset_question(
         view()
             .child(confirm_body(
                 text("Reset this card's history?")
-                    .text_sm()
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .role_subsection_title()
                     .text_color(tokens::foreground),
             ))
             .child(dialog_footer(

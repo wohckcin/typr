@@ -1,15 +1,22 @@
+use std::cell::RefCell;
+use std::path::PathBuf;
+use std::rc::Rc;
+
 use nsh_core::FontVariant;
 use nsh_core::platform::ColorScheme;
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
 use typr::pages::dashboard::dashboard;
+use typr::pages::settings::{LibraryInfo, SettingsContext, Values, settings};
+use typr::pages::study::{Review, study_async};
 use typr::pages::trash::trash_with_dialog;
 use typr::ui::data_table::{Column, data_table};
 use typr::ui::rows::inline_heading_button;
 use typr::ui::status::{badge, empty, keycap};
 use typr::ui::typography::{self, TypographyExt};
-use typr_core::model::{CardSummary, DayActivity, Deck, Snapshot};
+use typr_core::model::{CardSummary, DayActivity, Deck, Settings, Snapshot};
+use typr_core::session::{Entry, Queue, Session};
 use typr_core::time::DAY_MS;
 
 #[component]
@@ -256,4 +263,115 @@ fn dashboard_and_trash_use_spec_typography() {
     assert_eq!(trash_title.font_size.0, 28.0);
     assert_eq!(trash_title.font_weight, FontWeight::BOLD.0);
     assert!((trash_title.letter_spacing.0 - (-0.6)).abs() < 1e-3);
+}
+
+#[component]
+fn SettingsProbe() -> impl IntoElement {
+    typr::ui::tokens::install();
+    let mut custom = Settings::default();
+    custom.preview_font_size = 20;
+    let values = Values::from_settings(&custom);
+    let mut info = LibraryInfo::default();
+    info.database = PathBuf::from("/tmp/typr/typr.sqlite3");
+    info.schema = 12;
+    info.bytes = 4096;
+    info.attachments = PathBuf::from("/tmp/typr/attachments");
+    info.logs = PathBuf::from("/tmp/typr/logs");
+    let ctx = SettingsContext::new(info);
+    view()
+        .flex_1()
+        .child(settings(values, ctx, |_, _| {}, |_| {}, || {}))
+}
+
+#[component]
+fn StudyProbe() -> impl IntoElement {
+    typr::ui::tokens::install();
+    let session = Rc::new(RefCell::new(Session::new(
+        Queue::Due,
+        vec![Entry::sides(1, ["PromptText", "AnswerText"], 0)],
+    )));
+    let review = Review {
+        preview_font_size: Rc::new(|| 24),
+        ..Review::default()
+    };
+    view().flex_1().child(study_async(
+        session,
+        signal(0),
+        signal(false),
+        review,
+        |_, _, _| Some(1),
+        || {},
+        || {},
+    ))
+}
+
+#[test]
+fn settings_and_study_use_spec_typography() {
+    let mut settings_config = EngineConfig::new(Root::of::<SettingsProbe>());
+    settings_config.environment.color_scheme = ColorScheme::Light;
+    settings_config.viewport = Size::new(px(960.0), px(640.0));
+    let mut settings_app = Headless::start(settings_config).expect("settings starts");
+    settings_app
+        .wait_for("id:font-size-preview")
+        .expect("General renders");
+
+    let section_title = settings_app
+        .screen()
+        .span_style("text:General >> nth=1")
+        .unwrap();
+    assert_eq!(section_title.font_weight, FontWeight::SEMIBOLD.0);
+    assert!((section_title.letter_spacing.0 - (-0.2)).abs() < 1e-3);
+
+    let preview = settings_app
+        .screen()
+        .span_style("id:font-size-preview >> text:/The quick brown fox/")
+        .unwrap();
+    assert!((preview.font_size.0 - 20.0).abs() < 1e-3);
+    assert!((preview.line_height_multiple - 1.6).abs() < 1e-3);
+
+    settings_app
+        .clear("label:Preview font size")
+        .expect("clear font size");
+    settings_app
+        .type_text("label:Preview font size", "22")
+        .expect("type font size");
+    settings_app
+        .press("role:button[Apply preview font size]")
+        .expect("apply font size");
+    settings_app
+        .wait_for("id:font-size-preview >> text:/22 pt/")
+        .expect("badge updates");
+    let updated_preview = settings_app
+        .screen()
+        .span_style("id:font-size-preview >> text:/The quick brown fox/")
+        .unwrap();
+    assert!((updated_preview.font_size.0 - 22.0).abs() < 1e-3);
+    assert!((updated_preview.line_height_multiple - 1.6).abs() < 1e-3);
+
+    settings_app
+        .press("role:button[Library & Diagnostics]")
+        .expect("switch to Library & Diagnostics");
+    settings_app
+        .wait_for("text:/^\\/tmp\\/typr\\/typr\\.sqlite3$/")
+        .expect("database path renders");
+    let path_style = settings_app
+        .screen()
+        .span_style("text:/^\\/tmp\\/typr\\/typr\\.sqlite3$/")
+        .unwrap();
+    assert!(path_style.font_family.is_some());
+    assert!(path_style.font_variant.has(FontVariant::TABULAR_NUMS));
+
+    let mut study_config = EngineConfig::new(Root::of::<StudyProbe>());
+    study_config.environment.color_scheme = ColorScheme::Light;
+    study_config.viewport = Size::new(px(960.0), px(640.0));
+    let mut study_app = Headless::start(study_config).expect("study starts");
+    study_app
+        .wait_for("id:prompt-band >> text:PromptText")
+        .expect("study prompt renders");
+    let prompt = study_app
+        .screen()
+        .span_style("id:prompt-band >> text:PromptText")
+        .unwrap();
+    assert!((prompt.font_size.0 - 24.0).abs() < 1e-3);
+    assert!((prompt.line_height_multiple - 1.6).abs() < 1e-3);
 }

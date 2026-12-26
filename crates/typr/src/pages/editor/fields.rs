@@ -7,6 +7,7 @@ use crate::ui::{
     input::{InputValueChange, input},
     status::badge,
     tokens,
+    typography::TypographyExt,
 };
 
 /// One row of a card's field table: the name a template uses, the value typed for it, and whether
@@ -56,10 +57,15 @@ pub fn field_table(
                     .gap_2()
                     .child(
                         text(row.name)
-                            .text_xs()
+                            .role_eyebrow()
                             .text_color(tokens::muted_foreground),
                     )
-                    .child(text(row.value).text_sm().text_color(tokens::foreground))
+                    .child(
+                        text(row.value)
+                            .role_body()
+                            .role_numeric()
+                            .text_color(tokens::foreground),
+                    )
                     .child(badge().label("computed")),
             );
         } else {
@@ -70,7 +76,7 @@ pub fn field_table(
                     .gap_1()
                     .child(
                         text(name.clone())
-                            .text_xs()
+                            .role_eyebrow()
                             .text_color(tokens::muted_foreground),
                     )
                     .child(

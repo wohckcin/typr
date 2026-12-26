@@ -7,6 +7,7 @@ use crate::ui::{
     button::{Variant, action},
     dialog::{cancel_keycap, confirm_body, dialog_flush, dialog_flush_dismissed, dialog_footer},
     tokens,
+    typography::TypographyExt,
 };
 
 /// How long after the ask's own cancel an Escape still counts as the same key press.
@@ -88,15 +89,15 @@ pub fn clear_question(
                     .gap_2()
                     .child(
                         text("Clear this diagram?")
-                            .text_sm()
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .role_subsection_title()
                             .text_color(tokens::foreground),
                     )
                     .child(
                         text(
                             "Its picture and every rectangle go; it is edited as text afterwards.",
                         )
-                        .text_xs()
+                        .role_meta()
+                        .text_pretty()
                         .text_color(tokens::muted_foreground),
                     ),
             ))
@@ -146,8 +147,7 @@ pub fn leave_decision_with_cancel(
         view()
             .child(confirm_body(
                 text("Save this card before leaving?")
-                    .text_sm()
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .role_subsection_title()
                     .text_color(tokens::foreground),
             ))
             .child(dialog_footer(

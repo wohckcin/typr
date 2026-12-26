@@ -34,6 +34,7 @@ use crate::ui::{
     surface::surface,
     toggle::{ToggleVariant, toggle, toggle_group},
     tokens,
+    typography::TypographyExt,
 };
 
 /// Which section of the two-pane Settings modal is shown.
@@ -483,8 +484,7 @@ pub fn settings(
         .child(
             view().px_2().pt_1().child(
                 text("Settings")
-                    .text_xs()
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .role_eyebrow()
                     .text_color(tokens::muted_foreground),
             ),
         )
@@ -509,8 +509,7 @@ pub fn settings(
         .justify_between()
         .child(
             text(move || active_section.get().label())
-                .text_base()
-                .font_weight(FontWeight::BOLD)
+                .role_section_title()
                 .text_color(tokens::foreground),
         )
         .child(
@@ -576,7 +575,10 @@ pub fn settings(
 }
 
 fn desc(copy: impl IntoReactive<SharedString>) -> Text {
-    text(copy).text_xs().text_color(tokens::muted_foreground)
+    text(copy)
+        .role_meta()
+        .text_pretty()
+        .text_color(tokens::muted_foreground)
 }
 
 fn inline_error(error: Signal<Option<SharedString>>) -> impl IntoElement {
@@ -587,7 +589,8 @@ fn inline_error(error: Signal<Option<SharedString>>) -> impl IntoElement {
             .child(
                 text(reason)
                     .w_full()
-                    .text_xs()
+                    .role_meta()
+                    .text_pretty()
                     .text_color(tokens::destructive),
             )
             .into_element(),
@@ -764,6 +767,7 @@ fn general_section(
             )
             .child(
                 text("The quick brown fox jumps over a flashcard prompt.")
+                    .role_prose()
                     .text_size(move || tokens::points(values.preview_font_size.get() as f32))
                     .text_color(tokens::foreground),
             ),
@@ -1189,6 +1193,7 @@ fn path_row(
                 text(shown)
                     .w_full()
                     .text_sm()
+                    .role_mono()
                     .text_color(tokens::muted_foreground),
             )
             .child(
@@ -1221,7 +1226,7 @@ fn library_section(ctx: &SettingsContext) -> impl IntoElement {
         let items = slow.get();
         if items.is_empty() {
             return text("No slow commands recorded")
-                .text_sm()
+                .role_body_pretty()
                 .text_color(tokens::muted_foreground)
                 .into_element();
         }
@@ -1231,6 +1236,7 @@ fn library_section(ctx: &SettingsContext) -> impl IntoElement {
                 surface().child(
                     text(format!("{} · {} ms", cmd.name, cmd.millis))
                         .text_sm()
+                        .role_mono()
                         .text_color(tokens::foreground),
                 ),
             );
@@ -1291,7 +1297,8 @@ fn library_section(ctx: &SettingsContext) -> impl IntoElement {
                         "Store health",
                         dynamic(move || match stoppage_message(stopped.get()) {
                             Some(message) => text(message)
-                                .text_xs()
+                                .role_meta()
+                                .text_pretty()
                                 .text_color(tokens::destructive)
                                 .into_element(),
                             None => {

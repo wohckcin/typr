@@ -26,6 +26,7 @@ use crate::ui::{
     surface::surface,
     tokens,
     tooltip::tooltip,
+    typography::TypographyExt,
 };
 
 /// The line a refused grade leaves on screen, so a failed write is visible.
@@ -103,7 +104,7 @@ fn save_as_view(
     dynamic(move || {
         if let Some(name) = saved.get() {
             return text(format!("Saved as {name}"))
-                .text_sm()
+                .role_body()
                 .text_color(tokens::muted_foreground)
                 .into_element();
         }
@@ -218,7 +219,11 @@ fn diagram_face(
     });
     let mut face = view().w_full().gap_2().child(frame.child(covers));
     if let Some(caption) = caption {
-        face = face.child(text(caption).text_sm().text_color(tokens::muted_foreground));
+        face = face.child(
+            text(caption)
+                .role_body()
+                .text_color(tokens::muted_foreground),
+        );
     }
     face
 }
@@ -428,7 +433,8 @@ fn study_view(
             )
             .child(
                 text(format!("{done} / {total}"))
-                    .text_xs()
+                    .role_meta()
+                    .role_numeric()
                     .text_color(tokens::muted_foreground)
                     .test_id("review-counter"),
             )
@@ -462,7 +468,7 @@ fn study_view(
                 )
                 .child(
                     text(review.title.clone())
-                        .text_sm()
+                        .role_body()
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(tokens::muted_foreground),
                 ),
@@ -586,11 +592,15 @@ fn study_view(
                     .child(medallion)
                     .child(
                         text("You're done!")
-                            .text_xl()
-                            .font_weight(FontWeight::BOLD)
+                            .role_hero_title()
                             .text_color(tokens::foreground),
                     )
-                    .child(text(stats).text_sm().text_color(tokens::muted_foreground))
+                    .child(
+                        text(stats)
+                            .role_body_pretty()
+                            .role_numeric()
+                            .text_color(tokens::muted_foreground),
+                    )
                     .child(buttons);
                 if cram {
                     card = card.child(save_as_view(
@@ -652,13 +662,15 @@ fn study_view(
                     })
                 };
                 prompt_band =
-                    prompt_band.child(card_text(&attachments, line).text_size(move || {
-                        let size = match (preview_font_size)() {
-                            0 => Settings::DEFAULT_PREVIEW_FONT_SIZE,
-                            chosen => chosen,
-                        };
-                        tokens::points(size as f32)
-                    }));
+                    prompt_band.child(card_text(&attachments, line).role_prose().text_size(
+                        move || {
+                            let size = match (preview_font_size)() {
+                                0 => Settings::DEFAULT_PREVIEW_FONT_SIZE,
+                                chosen => chosen,
+                            };
+                            tokens::points(size as f32)
+                        },
+                    ));
             }
 
             let divider = view()
@@ -719,6 +731,7 @@ fn study_view(
                         let preview_font_size = answer_preview_font.clone();
                         revealed = revealed.child(
                             card_text(&line_root, move || SharedString::from(line.clone()))
+                                .role_prose()
                                 .text_size(move || {
                                     let size = match (preview_font_size)() {
                                         0 => Settings::DEFAULT_PREVIEW_FONT_SIZE,
@@ -790,7 +803,7 @@ fn study_view(
                 .child(dynamic(move || {
                     if refused.get() {
                         text(REFUSED)
-                            .text_sm()
+                            .role_body_pretty()
                             .text_color(tokens::destructive)
                             .into_element()
                     } else {
@@ -833,7 +846,7 @@ fn study_view(
                     continue;
                 };
                 if !first {
-                    row = row.child(text("·").text_xs().text_color(tokens::muted_foreground));
+                    row = row.child(text("·").role_meta().text_color(tokens::muted_foreground));
                 }
                 first = false;
                 row = row.child(
@@ -842,7 +855,7 @@ fn study_view(
                         .items_center()
                         .gap_1()
                         .child(keycap().chord(chord))
-                        .child(text(label).text_xs().text_color(tokens::muted_foreground)),
+                        .child(text(label).role_meta().text_color(tokens::muted_foreground)),
                 );
             }
             row.into_element()
