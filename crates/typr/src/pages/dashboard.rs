@@ -22,6 +22,7 @@ use crate::ui::{
     surface::{interactive_card, surface},
     tokens,
     tooltip::tooltip,
+    typography::TypographyExt,
 };
 
 /// Summary metrics shown in Today's stats strip.
@@ -529,8 +530,7 @@ pub fn dashboard(
             .gap_2()
             .child(
                 text("Home")
-                    .text_size(tokens::deck_title_size())
-                    .font_weight(FontWeight::BOLD)
+                    .role_page_title()
                     .text_color(tokens::foreground),
             )
             .child(
@@ -540,7 +540,8 @@ pub fn dashboard(
                     .gap_3()
                     .child(
                         text(header_date)
-                            .text_sm()
+                            .role_body()
+                            .role_numeric()
                             .text_color(tokens::muted_foreground),
                     )
                     .child(
@@ -667,7 +668,8 @@ fn stats_strip(
             "Reviewed today",
             stats.reviewed_today.to_string(),
             text(recall_label)
-                .text_xs()
+                .role_meta()
+                .role_numeric()
                 .text_color(tokens::muted_foreground),
         ))
         .child(stat_card(
@@ -708,7 +710,8 @@ fn stats_strip(
             "Current streak",
             streak_value,
             text(reviews_30d)
-                .text_xs()
+                .role_meta()
+                .role_numeric()
                 .text_color(tokens::muted_foreground),
         ))
 }
@@ -722,13 +725,12 @@ fn stat_card(header: &'static str, value: String, footer: impl IntoElement) -> i
             .child(
                 view()
                     .gap_1()
-                    .child(text(header).text_sm().text_color(tokens::muted_foreground))
                     .child(
-                        text(value)
-                            .text_size(tokens::big_number_size())
-                            .font_weight(FontWeight::BOLD)
-                            .text_color(tokens::foreground),
-                    ),
+                        text(header)
+                            .role_body()
+                            .text_color(tokens::muted_foreground),
+                    )
+                    .child(text(value).role_big_number().text_color(tokens::foreground)),
             )
             .child(
                 view()
@@ -800,11 +802,15 @@ fn heatmap_section(
                 .min_w_0()
                 .child(
                     text("Activity")
-                        .text_base()
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .role_section_title()
                         .text_color(tokens::foreground),
                 )
-                .child(text(summary).text_sm().text_color(tokens::muted_foreground)),
+                .child(
+                    text(summary)
+                        .role_body()
+                        .role_numeric()
+                        .text_color(tokens::muted_foreground),
+                ),
         )
         .child(
             select()
@@ -831,7 +837,7 @@ fn heatmap_section(
             .h(move || tokens::points(metrics.get().0))
             .justify_center();
         if let Some(day) = label {
-            slot = slot.child(text(day).text_xs().text_color(tokens::muted_foreground));
+            slot = slot.child(text(day).role_meta().text_color(tokens::muted_foreground));
         }
         weekday_rows = weekday_rows.child(slot);
     }
@@ -884,7 +890,7 @@ fn heatmap_section(
                 })
                 .child(
                     text(marker.label)
-                        .text_xs()
+                        .role_meta()
                         .text_color(tokens::muted_foreground),
                 ),
         );
@@ -1003,10 +1009,11 @@ fn heatmap_section(
             "{active_days} active {}",
             plural(active_days, "day", "days")
         ))
-        .text_xs()
+        .role_meta()
+        .role_numeric()
         .text_color(tokens::muted_foreground)
     } else {
-        text("").text_xs().text_color(tokens::muted_foreground)
+        text("").role_meta().text_color(tokens::muted_foreground)
     };
     let footer = view()
         .flex_row()
@@ -1020,9 +1027,17 @@ fn heatmap_section(
                 .flex_row()
                 .items_center()
                 .gap_2()
-                .child(text("Less").text_xs().text_color(tokens::muted_foreground))
+                .child(
+                    text("Less")
+                        .role_meta()
+                        .text_color(tokens::muted_foreground),
+                )
                 .child(swatches)
-                .child(text("More").text_xs().text_color(tokens::muted_foreground)),
+                .child(
+                    text("More")
+                        .role_meta()
+                        .text_color(tokens::muted_foreground),
+                ),
         );
 
     surface()
@@ -1043,8 +1058,7 @@ fn deck_progress_section(
 ) -> impl IntoElement {
     let section = view().w_full().gap_3().test_id("deck-progress-grid").child(
         text("Decks")
-            .text_base()
-            .font_weight(FontWeight::SEMIBOLD)
+            .role_section_title()
             .text_color(tokens::foreground),
     );
     if decks.is_empty() {
@@ -1110,7 +1124,7 @@ fn deck_card(
     };
 
     let title = text(deck.name.clone())
-        .text_sm()
+        .role_body()
         .font_weight(FontWeight::MEDIUM)
         .text_color(tokens::foreground)
         .truncate();
@@ -1151,7 +1165,8 @@ fn deck_card(
             )
             .child(
                 text(format!("{}/{} learned", deck.learned, deck.total_prompts))
-                    .text_xs()
+                    .role_meta()
+                    .role_numeric()
                     .text_color(tokens::muted_foreground),
             )
     } else {
@@ -1164,11 +1179,12 @@ fn deck_card(
                 plural(deck.total_cards, "note", "notes")
             )
         };
-        view()
-            .w_full()
-            .gap_2()
-            .child(empty_progress_track())
-            .child(text(caption).text_xs().text_color(tokens::muted_foreground))
+        view().w_full().gap_2().child(empty_progress_track()).child(
+            text(caption)
+                .role_meta()
+                .role_numeric()
+                .text_color(tokens::muted_foreground),
+        )
     };
 
     let mut card = interactive_card(|| false, move || hovered.get())

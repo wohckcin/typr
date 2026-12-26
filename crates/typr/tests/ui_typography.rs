@@ -3,10 +3,14 @@ use nsh_core::platform::ColorScheme;
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
+use typr::pages::dashboard::dashboard;
+use typr::pages::trash::trash_with_dialog;
 use typr::ui::data_table::{Column, data_table};
 use typr::ui::rows::inline_heading_button;
 use typr::ui::status::{badge, empty, keycap};
 use typr::ui::typography::{self, TypographyExt};
+use typr_core::model::{CardSummary, DayActivity, Deck, Snapshot};
+use typr_core::time::DAY_MS;
 
 #[component]
 fn RolesShowcase() -> impl IntoElement {
@@ -158,4 +162,98 @@ fn ui_components_carry_spec_typography() {
 
     let body_cell = app.screen().span_style("text:alfa").unwrap();
     assert!(body_cell.font_variant.has(FontVariant::TABULAR_NUMS));
+}
+
+#[component]
+fn DashboardProbe() -> impl IntoElement {
+    typr::ui::tokens::install();
+    // 2026-11-12T12:00:00Z (day 20769 since 1970-01-01)
+    let day_epoch_ms = 20_769 * DAY_MS;
+    let now_ms = day_epoch_ms + 12 * 60 * 60 * 1000;
+    let mut snapshot = Snapshot::default();
+    snapshot.decks = vec![Deck::new(1, "Spanish")];
+    let mut card = CardSummary::default();
+    card.id = 10;
+    card.deck = 1;
+    card.prompts = 1;
+    card.unscheduled = 0;
+    card.due_at = Some(now_ms - 1_000);
+    snapshot.cards = vec![card];
+    let activity = vec![DayActivity::new(day_epoch_ms, 14, 2)];
+
+    let snapshot = signal(snapshot);
+    let activity = signal(activity);
+    let new_available = signal(Some(3));
+    let year = signal(2026);
+    let closed = computed(|| false);
+
+    view().flex_1().child(dashboard(
+        snapshot,
+        activity,
+        new_available,
+        year,
+        closed,
+        move || now_ms,
+        0,
+        |_| {},
+    ))
+}
+
+#[component]
+fn TrashProbe() -> impl IntoElement {
+    typr::ui::tokens::install();
+    let mut card = CardSummary::default();
+    card.id = 1;
+    card.deck = 1;
+    card.preview = "Deleted card".into();
+    card.trashed_at = Some(1_700_000_000_000);
+    let mut snapshot = Snapshot::default();
+    snapshot.decks = vec![Deck::new(1, "Spanish")];
+    snapshot.cards = vec![card];
+
+    view().flex_1().child(trash_with_dialog(
+        signal(snapshot),
+        signal(false),
+        || {},
+        |_| {},
+        || {},
+    ))
+}
+
+#[test]
+fn dashboard_and_trash_use_spec_typography() {
+    let mut config = EngineConfig::new(Root::of::<DashboardProbe>());
+    config.environment.color_scheme = ColorScheme::Light;
+    config.viewport = Size::new(px(1280.0), px(800.0));
+    let mut dash_app = Headless::start(config).expect("dashboard starts");
+    dash_app.wait_for("text:Home").expect("Home renders");
+    dash_app
+        .wait_for("text:Activity")
+        .expect("Activity renders");
+
+    let home = dash_app.screen().span_style("text:Home").unwrap();
+    assert_eq!(home.font_size.0, 28.0);
+    assert_eq!(home.font_weight, FontWeight::BOLD.0);
+    assert!((home.letter_spacing.0 - (-0.6)).abs() < 1e-3);
+
+    let stat = dash_app.screen().span_style("text:/^14$/").unwrap();
+    assert_eq!(stat.font_size.0, 28.0);
+    assert_eq!(stat.font_weight, FontWeight::BOLD.0);
+    assert!((stat.letter_spacing.0 - (-0.6)).abs() < 1e-3);
+    assert!(stat.font_variant.has(FontVariant::TABULAR_NUMS));
+
+    let activity = dash_app.screen().span_style("text:Activity").unwrap();
+    assert_eq!(activity.font_weight, FontWeight::SEMIBOLD.0);
+    assert!((activity.letter_spacing.0 - (-0.2)).abs() < 1e-3);
+
+    let mut trash_config = EngineConfig::new(Root::of::<TrashProbe>());
+    trash_config.environment.color_scheme = ColorScheme::Light;
+    trash_config.viewport = Size::new(px(1280.0), px(800.0));
+    let mut trash_app = Headless::start(trash_config).expect("trash starts");
+    trash_app.wait_for("text:Trash").expect("Trash renders");
+
+    let trash_title = trash_app.screen().span_style("text:Trash").unwrap();
+    assert_eq!(trash_title.font_size.0, 28.0);
+    assert_eq!(trash_title.font_weight, FontWeight::BOLD.0);
+    assert!((trash_title.letter_spacing.0 - (-0.6)).abs() < 1e-3);
 }

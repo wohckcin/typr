@@ -23,6 +23,7 @@ use crate::ui::{
     rows::{sidebar_section_header, sidebar_trigger, sidebar_utility_button},
     size, tokens,
     tooltip::tooltip,
+    typography::TypographyExt,
 };
 
 /// What the column asks of its owner: a row chosen, a dialog opened, or a deck or view changed.
@@ -637,7 +638,7 @@ fn sections_view(state: Sidebar, act: impl Fn(&Action) + Clone + 'static) -> imp
                     section = section.child(
                         view().px_3().py_1().child(
                             text("No saved views")
-                                .text_xs()
+                                .role_meta()
                                 .text_color(tokens::muted_foreground),
                         ),
                     );
@@ -699,7 +700,7 @@ fn naming_row(state: Sidebar, group: Group, act: impl Fn(&Action) + Clone + 'sta
             .child(
                 view().px_1().child(
                     text("Enter to save · blank to cancel")
-                        .text_xs()
+                        .role_meta()
                         .text_color(tokens::muted_foreground),
                 ),
             )
@@ -774,7 +775,7 @@ fn footer(state: Sidebar, act: impl Fn(&Action) + Clone + 'static) -> impl IntoE
         Some(why) => view()
             .px_3()
             .pt_1()
-            .child(text(why).text_sm().text_color(tokens::destructive))
+            .child(text(why).role_body_pretty().text_color(tokens::destructive))
             .into_element(),
         None => view().into_element(),
     });
@@ -813,7 +814,7 @@ fn library_state(state: Sidebar) -> impl IntoElement {
         Some(why) => SharedString::from(format!("Library closed: {why}")),
         None => SharedString::from("Library closed"),
     })
-    .text_sm()
+    .role_body()
     .text_color(tokens::destructive)
 }
 

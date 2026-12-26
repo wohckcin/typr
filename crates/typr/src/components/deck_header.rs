@@ -18,7 +18,7 @@ use crate::scope::filter::{Filter, offers_new_card};
 use crate::scope::key::{deck_of_key, view_of_key};
 use crate::scope::{Crumb, crumbs, title_of};
 use crate::ui::{
-    button::{Variant, button, crumb_button, icon_button},
+    button::{ButtonState, Variant, button, crumb_button, icon_button},
     icons::{self, IconSize},
     input::{Input, InputSubmit, InputValueChange, input},
     menu::{Entry, menu_of},
@@ -27,6 +27,7 @@ use crate::ui::{
     toggle::{ToggleVariant, toggle, toggle_group},
     tokens,
     tooltip::tooltip,
+    typography::TypographyExt,
 };
 
 /// What the header asks of its owner.
@@ -131,11 +132,11 @@ pub fn deck_header(
                                     .flex_shrink_0()
                                     .test_id("crumb-icon:Home"),
                             )
-                            .child(text(crumb.label).text_sm())
+                            .child(text(crumb.label).role_body())
                             .into_element()
                     } else {
                         text(crumb.label)
-                            .text_sm()
+                            .role_body()
                             .text_color(tokens::muted_foreground)
                             .into_element()
                     });
@@ -156,12 +157,7 @@ pub fn deck_header(
     let heading = {
         let on_action = on_action.clone();
         dynamic(move || {
-            let big = |label: String| {
-                text(label)
-                    .text_size(tokens::deck_title_size())
-                    .font_weight(FontWeight::BOLD)
-                    .text_color(tokens::foreground)
-            };
+            let big = |label: String| text(label).role_page_title().text_color(tokens::foreground);
             let Some(id) = deck.get() else {
                 return big(title.get()).into_element();
             };
@@ -225,9 +221,20 @@ pub fn deck_header(
             let off = inbox && matches!(action, HeaderAction::Cram);
             button()
                 .variant(Variant::Inverted)
-                .label(label)
+                .accessible(Some(SharedString::from(label.clone())))
                 .disabled(off)
                 .on_press(move || on_action(action.clone()))
+                .render(move |state: &ButtonState| {
+                    Size::Md
+                        .text(label.clone())
+                        .font_weight(FontWeight::MEDIUM)
+                        .role_numeric()
+                        .text_color(if state.disabled || state.pending {
+                            tokens::disabled_foreground()
+                        } else {
+                            tokens::inverted_foreground()
+                        })
+                })
                 .into_element()
         })
     };
@@ -353,7 +360,7 @@ pub fn deck_header(
                 .child(dynamic(move || {
                     deck_gone.get().then(|| {
                         text("This view's deck was deleted, so it shows every card.")
-                            .text_sm()
+                            .role_body_pretty()
                             .text_color(tokens::muted_foreground)
                     })
                 })),

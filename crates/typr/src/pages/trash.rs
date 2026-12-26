@@ -11,6 +11,7 @@ use crate::ui::{
     size::Size,
     status::{EmptyAlign, badge, empty},
     tokens,
+    typography::TypographyExt,
 };
 
 /// One trashed card as the screen lists it.
@@ -95,8 +96,7 @@ pub fn trash_with_dialog(
                         .gap_3()
                         .child(
                             text("Trash")
-                                .text_size(tokens::deck_title_size())
-                                .font_weight(FontWeight::BOLD)
+                                .role_page_title()
                                 .text_color(tokens::foreground),
                         );
                     if !rows.is_empty() {
@@ -121,7 +121,7 @@ pub fn trash_with_dialog(
                                     .message("Trash is empty")
                                     .child(
                                         text("Deleted cards stay here until you empty the trash")
-                                            .text_xs()
+                                            .role_body_pretty()
                                             .text_color(tokens::muted_foreground),
                                     ),
                             )
@@ -143,7 +143,8 @@ pub fn trash_with_dialog(
                         }
                         meta = meta.child(
                             text(format_trashed_at(row.trashed_at))
-                                .text_xs()
+                                .role_meta()
+                                .role_numeric()
                                 .text_color(tokens::muted_foreground),
                         );
 
@@ -165,7 +166,7 @@ pub fn trash_with_dialog(
                                         .gap_1()
                                         .child(
                                             text(preview)
-                                                .text_sm()
+                                                .role_body()
                                                 .text_color(tokens::foreground)
                                                 .truncate(),
                                         )
@@ -211,7 +212,8 @@ pub fn trash_with_dialog(
                         "Destroy {count} {}? This cannot be undone.",
                         if count == 1 { "card" } else { "cards" }
                     ))
-                    .text_sm()
+                    .role_body_pretty()
+                    .role_numeric()
                     .text_color(tokens::foreground),
                 ))
                 .child(dialog_footer(

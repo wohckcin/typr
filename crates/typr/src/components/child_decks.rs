@@ -8,6 +8,7 @@ use crate::ui::{
     button::tile,
     icons::{self, IconSize, Lucide},
     tokens,
+    typography::TypographyExt,
 };
 
 /// A wrapping row of one tile per child deck, each opening its deck. An empty list draws nothing.
@@ -29,17 +30,19 @@ pub fn child_decks_strip(
             } else {
                 format!("{} cards", deck.cards)
             };
-            let mut meta = view()
-                .flex_row()
-                .items_center()
-                .gap_1()
-                .child(text(count).text_xs().text_color(tokens::muted_foreground));
+            let mut meta = view().flex_row().items_center().gap_1().child(
+                text(count)
+                    .role_meta()
+                    .role_numeric()
+                    .text_color(tokens::muted_foreground),
+            );
             if deck.due > 0 {
                 meta = meta
-                    .child(text("·").text_xs().text_color(tokens::muted_foreground))
+                    .child(text("·").role_meta().text_color(tokens::muted_foreground))
                     .child(
                         text(format!("{} due", deck.due))
-                            .text_xs()
+                            .role_meta()
+                            .role_numeric()
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(tokens::link),
                     );
@@ -77,7 +80,7 @@ pub fn child_decks_strip(
                                                     )
                                                     .child(
                                                         text(deck.name.clone())
-                                                            .text_sm()
+                                                            .role_body()
                                                             .font_weight(FontWeight::MEDIUM)
                                                             .text_color(tokens::foreground),
                                                     ),

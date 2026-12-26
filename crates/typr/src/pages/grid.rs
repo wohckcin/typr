@@ -26,6 +26,7 @@ use crate::ui::{
     toggle::toggle,
     tokens,
     tooltip::tooltip,
+    typography::TypographyExt,
 };
 
 /// The key of the trailing New card slot: no card has it, so the list's keys stay unique.
@@ -404,7 +405,7 @@ fn tile_cell(
             let source = preview();
             if source.trim().is_empty() {
                 text("Untitled card")
-                    .text_sm()
+                    .role_body()
                     .text_color(tokens::muted_foreground)
                     .into_element()
             } else {
@@ -440,7 +441,8 @@ fn tile_cell(
         .focus_within(|s| s.opacity(0.0_f32))
         .child(
             text(schedule)
-                .text_xs()
+                .role_meta()
+                .role_numeric()
                 .text_color(tokens::muted_foreground),
         )
         .child(dynamic(move || {
@@ -572,7 +574,8 @@ fn tile_cell(
                                         format!("{n} hidden sides")
                                     };
                                     text(label)
-                                        .text_xs()
+                                        .role_meta()
+                                        .role_numeric()
                                         .text_color(tokens::muted_foreground)
                                         .into_element()
                                 }))
