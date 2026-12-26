@@ -10,6 +10,7 @@ use crate::ui::{
     status::keycap,
     tokens,
     tooltip::tooltip,
+    typography::TypographyExt,
 };
 
 /// The group every sidebar section heading's hover-revealed controls answer to.
@@ -148,7 +149,7 @@ pub fn sidebar_section_header(
                 .text_color(tokens::muted_foreground)
                 .hover(|s| s.text_color(tokens::foreground))
                 .focus_visible(tokens::focus_ring)
-                .child(text(label).text_xs().font_weight(FontWeight::MEDIUM))
+                .child(text(label).role_eyebrow())
                 .child(chevron),
         )
         .children(trailing.map(section_hover_control))
@@ -232,6 +233,7 @@ pub fn sidebar_utility_button(
             text(count)
                 .flex_shrink_0()
                 .text_xs()
+                .role_numeric()
                 .text_color(tokens::muted_foreground),
         );
     }
@@ -256,8 +258,7 @@ pub fn inline_heading_button(
         .focus_visible(tokens::focus_ring)
         .child(
             text(title.into())
-                .text_size(tokens::deck_title_size())
-                .font_weight(FontWeight::BOLD)
+                .role_page_title()
                 .text_color(tokens::foreground),
         );
     if reduce_motion() {
@@ -402,8 +403,7 @@ pub fn settings_section(
     if let Some(heading) = title {
         let mut head = view().px_2().gap_0p5().child(
             text(heading)
-                .text_sm()
-                .font_weight(FontWeight::SEMIBOLD)
+                .role_subsection_title()
                 .text_color(tokens::foreground),
         );
         if let Some(sub) = subtitle {

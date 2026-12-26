@@ -4,7 +4,7 @@ use nsh_base::editor as base_editor;
 use nsh_base::editor::{Editor, EditorApi};
 use nsh_core::prelude::*;
 
-use crate::ui::tokens;
+use crate::ui::{tokens, typography};
 
 /// A handle on a source editor, so a screen can type into it at its caret.
 pub fn editor_handle() -> ComponentRef<Editor> {
@@ -55,6 +55,8 @@ pub fn editor_with_min_height(
         .language("markdown")
         .soft_wrap(true)
         .read_only(read_only)
+        .font_size(typography::editor_font_size())
+        .line_height(typography::editor_line_height())
         .accessibility_label("Card source")
         .on_change(move |text: &SharedString| {
             value.set(text.to_string());

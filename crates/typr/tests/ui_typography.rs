@@ -3,6 +3,9 @@ use nsh_core::platform::ColorScheme;
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
+use typr::ui::data_table::{Column, data_table};
+use typr::ui::rows::inline_heading_button;
+use typr::ui::status::{badge, empty, keycap};
 use typr::ui::typography::{self, TypographyExt};
 
 #[component]
@@ -102,4 +105,57 @@ fn typography_roles_scale_with_font_scale_and_editor_tokens_hold() {
     assert_eq!(typography::editor_font_size().0, 14.0);
     assert_eq!(typography::editor_line_height().0, 25.0);
     assert!(app.screen().shows("monospace"));
+}
+
+#[component]
+fn ComponentsShowcase() -> impl IntoElement {
+    typr::ui::tokens::install();
+    view()
+        .flex_1()
+        .child(keycap().chord("⌘K"))
+        .child(badge().label("17"))
+        .child(empty().message("No cards yet").child(text("Add")))
+        .child(inline_heading_button("Deck Title", "Biology", || {}))
+        .child(
+            data_table()
+                .accessibility_label(Some("Cards".into()))
+                .columns(vec![
+                    Column::new("name", "HeaderCol", Points(120.0)),
+                    Column::new("due", "DueCol", Points(80.0)),
+                ])
+                .rows(vec![vec!["alfa".into(), "42".into()]])
+                .row_ids(vec![1]),
+        )
+}
+
+#[test]
+fn ui_components_carry_spec_typography() {
+    let mut config = EngineConfig::new(Root::of::<ComponentsShowcase>());
+    config.environment.color_scheme = ColorScheme::Light;
+    let mut app = Headless::start(config).expect("starts");
+    app.wait_for("text:HeaderCol")
+        .expect("table header renders");
+    app.wait_for("text:alfa").expect("table cell renders");
+
+    let keycap_style = app.screen().span_style("text:⌘K").unwrap();
+    assert!(keycap_style.font_family.is_some());
+    assert!(keycap_style.font_variant.has(FontVariant::TABULAR_NUMS));
+
+    let badge_style = app.screen().span_style("text:17").unwrap();
+    assert!(badge_style.font_variant.has(FontVariant::TABULAR_NUMS));
+
+    let empty_style = app.screen().span_style("text:No cards yet").unwrap();
+    assert!((empty_style.line_height_multiple - 1.5).abs() < 1e-3);
+
+    let heading_style = app.screen().span_style("text:Biology").unwrap();
+    assert_eq!(heading_style.font_size.0, 28.0);
+    assert_eq!(heading_style.font_weight, FontWeight::BOLD.0);
+    assert!((heading_style.letter_spacing.0 - (-0.6)).abs() < 1e-3);
+
+    let header_cell = app.screen().span_style("text:HeaderCol").unwrap();
+    assert_eq!(header_cell.font_weight, FontWeight::MEDIUM.0);
+    assert!((header_cell.letter_spacing.0 - 0.2).abs() < 1e-3);
+
+    let body_cell = app.screen().span_style("text:alfa").unwrap();
+    assert!(body_cell.font_variant.has(FontVariant::TABULAR_NUMS));
 }

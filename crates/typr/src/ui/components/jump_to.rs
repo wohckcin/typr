@@ -9,7 +9,7 @@ use nsh_icon_lucide::Lucide;
 
 use crate::ui::command::{CommandAction, CommandEntry, CommandEvent, CommandItem};
 use crate::ui::icons::{self, IconSize};
-use crate::ui::{status::keycap, tokens};
+use crate::ui::{status::keycap, tokens, typography::TypographyExt};
 
 /// A Jump-to list's props.
 #[derive(Clone, PartialEq, Props)]
@@ -115,8 +115,7 @@ pub fn JumpTo(props: JumpToProps, cx: Scope<CommandEvent>) -> impl IntoElement {
                 .pb_1()
                 .child(
                     text(group.heading.clone())
-                        .text_xs()
-                        .font_weight(FontWeight::MEDIUM)
+                        .role_eyebrow()
                         .text_color(tokens::muted_foreground),
                 )
                 .into_element()
@@ -126,7 +125,7 @@ pub fn JumpTo(props: JumpToProps, cx: Scope<CommandEvent>) -> impl IntoElement {
         .empty(
             view().p_4().child(
                 text("No matches")
-                    .text_sm()
+                    .role_body_pretty()
                     .text_color(tokens::muted_foreground),
             ),
         )

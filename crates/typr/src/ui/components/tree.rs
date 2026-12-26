@@ -11,6 +11,7 @@ use crate::ui::{
     glass,
     icons::{self, IconSize, Lucide},
     motion, tokens,
+    typography::TypographyExt,
 };
 
 /// An item of a [`Tree`], with the items under it.
@@ -319,7 +320,8 @@ fn row(
                 .child(
                     text(badge)
                         .flex_shrink_0()
-                        .text_xs()
+                        .role_meta()
+                        .role_numeric()
                         .text_color(tokens::muted_foreground),
                 ),
         );

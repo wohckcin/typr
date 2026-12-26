@@ -17,6 +17,7 @@ use typr_core::model::Id;
 
 use crate::ui::checkbox::checkbox;
 use crate::ui::tokens;
+use crate::ui::typography::TypographyExt;
 
 /// A column of a [`DataTable`].
 #[derive(Clone, Debug, Default, PartialEq, JsObject)]
@@ -132,7 +133,7 @@ fn styles() -> DataTableStyles {
     styles.header_cell = part(
         StyleRefinement::default()
             .px_3()
-            .text_xs()
+            .role_eyebrow()
             .text_color(tokens::muted_foreground()),
     );
     styles.row = part(
@@ -148,7 +149,8 @@ fn styles() -> DataTableStyles {
     styles.cell = part(
         StyleRefinement::default()
             .px_3()
-            .text_sm()
+            .role_body()
+            .role_numeric()
             .text_color(tokens::foreground()),
     );
     styles

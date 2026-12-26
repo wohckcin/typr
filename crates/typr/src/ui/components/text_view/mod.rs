@@ -10,6 +10,7 @@ use nsh_core::element::Prop;
 use nsh_core::prelude::*;
 
 use crate::ui::tokens;
+use crate::ui::typography::TypographyExt;
 
 /// A prose block's props.
 #[derive(Clone, PartialEq, Props)]
@@ -41,6 +42,7 @@ pub fn TextView(props: TextViewProps) -> impl IntoElement {
         .extensions(extensions::extensions())
         .render_custom(extensions::render)
         .text_sm()
+        .role_prose()
         .text_color(tokens::foreground)
 }
 
@@ -60,6 +62,7 @@ pub fn text_view_with_blocks<B: Fn(&CodeBlock) -> AnyElement + 'static>(
         .render_custom(extensions::render)
         .gap_3()
         .text_sm()
+        .role_prose()
         .text_color(tokens::foreground)
         .render_code_block(move |code: &CodeBlock| block(code))
 }
