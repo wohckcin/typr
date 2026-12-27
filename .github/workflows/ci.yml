@@ -49,7 +49,7 @@ jobs:
 
       # mise.toml pins Rust and the nsh CLI; the action installs both and puts their shims on PATH.
       - name: Install the tools
-        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
 
       # The registry and the workspace's own artifacts, pruned to what a fresh build needs: the
       # action drops incremental state, old dependency builds and the app's own stale output. Only
@@ -116,7 +116,7 @@ jobs:
           pkg-config --modversion gtk4 gstreamer-1.0
 
       - name: Install the tools
-        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
 
       # A cache of its own: this job builds the Linux development host as well as the crate.
       - name: Cache the build
