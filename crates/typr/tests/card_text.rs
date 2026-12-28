@@ -572,6 +572,20 @@ fn FromDocument() -> impl IntoElement {
 }
 
 fn nodes_of(app: &mut Headless) -> Vec<String> {
+    // The built-in syntax highlighter loads syntect grammars on a blocking thread on first use,
+    // so `settle` can return before the Rust code block receives its highlighted spans.
+    app.wait_until(
+        "code block highlighted",
+        std::time::Duration::from_secs(10),
+        |screen| {
+            screen.layout_nodes().iter().any(|node| {
+                node.text
+                    .as_ref()
+                    .is_some_and(|t| t.text.text == "fn main() {}" && t.text.spans.len() > 1)
+            })
+        },
+    )
+    .expect("code block should highlight");
     app.settle();
     app.screen()
         .layout_nodes()
